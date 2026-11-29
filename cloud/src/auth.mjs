@@ -1,16 +1,23 @@
 import { createLocalJWKSet, createRemoteJWKSet, jwtVerify } from "jose";
 import { timingSafeEqual } from "node:crypto";
+import { DEFAULT_CID_AUDIENCES } from "./config.mjs";
 import { HttpError } from "./errors.mjs";
 
 /**
- * Cumulus://ID (CID) and Keycloak JWT checks.
+ * Cumulus://ID (CID) bearer checks, plus the older Keycloak and Supabase JWT modes.
+ * People sign in with Cumulus://ID (issuer https://id.cumuluscloud.app/realms/cumulus);
+ * `createCidVerifier` is the default. The others stay for existing deployments that set
+ * CUMULUS_AUTH_MODE explicitly.
  * InfinitumCorp/eidetic@dfa7d1a was not readable from this environment (repository
  * not found), so this is the contract William named — CID claim, RS256, issuer,
  * audience, expiry, purpose — not a line-level copy of that commit.
  * A CID string by itself is not authentication.
  */
 
-const CID = /^cid_[a-z0-9_]{1,64}$/;
+// Cumulus ID mints `cid_<uuid>`; older realms used `cid_<lowercase_word>`.
+const CID = /^cid_[a-z0-9_-]{1,64}$/;
+const OPAQUE = /^[A-Za-z0-9_-]{20,200}$/;
+const ALL_PURPOSES = ["drive.read", "drive.write", "drive.share"];
 
 function headerValue(headers, name) {
   const raw = headers[name] ?? headers[name.toLowerCase()];
@@ -34,9 +41,103 @@ export function cidFromSupabasePayload(payload) {
   }
   return {
     cid,
-    purposes: ["drive.read", "drive.write", "drive.share"],
+    purposes: [...ALL_PURPOSES],
     sub: typeof payload.sub === "string" ? payload.sub : "",
   };
+}
+
+/**
+ * Cumulus://ID verifier (the default). Cumulus://ID is an OIDC issuer
+ * (`https://id.cumuluscloud.app/realms/cumulus`). Its access tokens are ES256
+ * JWTs with `typ: at+jwt`, `sub` = the cid and `aud` = the client id that
+ * obtained them; there is no `tenant_id` claim, so the verified `sub` is the
+ * tenant.
+ *
+ * A JWT is checked offline against the issuer's JWKS (signature, `typ`, `iss`,
+ * `aud` in `audiences`, `exp`), then the issuer's `/userinfo` is asked whether
+ * its session (`sid`) is still live, so sign-out takes effect at once instead of
+ * at expiry. `/userinfo` must name the same subject. Opaque tokens from the
+ * older `/api/id/token` compatibility route have no signature to check and are
+ * accepted only on `/userinfo`'s word. A person owns their own Drive, so a
+ * verified cid gets every Drive purpose. Answers are cached for a short time
+ * per token so a page of requests is one round trip.
+ *
+ * `issuer` is configurable (CID_ISSUER) so a mirror can be used.
+ */
+export function createCidVerifier({
+  issuer,
+  audiences = DEFAULT_CID_AUDIENCES,
+  jwks,
+  jwksUrl,
+  fetchImpl = fetch,
+  cacheMs = 30_000,
+  now = () => Date.now(),
+}) {
+  const base = String(issuer || "").replace(/\/+$/, "");
+  if (!/^https:\/\//.test(base) && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(base)) {
+    throw new Error("CID issuer must be an https origin");
+  }
+  if (!Array.isArray(audiences) || audiences.length === 0) throw new Error("CID audiences are required");
+  const oidc = `${base}/protocol/openid-connect`;
+  const keys = jwks ? createLocalJWKSet(jwks) : createRemoteJWKSet(new URL(jwksUrl || `${oidc}/certs`));
+  const cache = new Map();
+
+  async function verifySignature(token) {
+    let payload;
+    try {
+      ({ payload } = await jwtVerify(token, keys, {
+        issuer: base,
+        audience: audiences,
+        algorithms: ["ES256"],
+        typ: "at+jwt",
+        requiredClaims: ["sub", "exp"],
+        currentDate: new Date(now()),
+      }));
+    } catch {
+      throw new HttpError(401, "InvalidToken", "Cumulus ID token was rejected");
+    }
+    if (typeof payload.sub !== "string" || !CID.test(payload.sub)) {
+      throw new HttpError(401, "InvalidToken", "CID claim is required");
+    }
+    return payload.sub;
+  }
+
+  async function liveSubject(token) {
+    let res;
+    try {
+      res = await fetchImpl(`${oidc}/userinfo`, {
+        headers: { authorization: `Bearer ${token}`, accept: "application/json" },
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch {
+      throw new HttpError(503, "ServiceUnavailable", "Cumulus ID could not be reached");
+    }
+    if (res.status === 401 || res.status === 403) {
+      cache.delete(token);
+      throw new HttpError(401, "InvalidToken", "Cumulus ID token was rejected");
+    }
+    if (!res.ok) throw new HttpError(503, "ServiceUnavailable", "Cumulus ID could not be reached");
+    const profile = await res.json().catch(() => null);
+    const sub = typeof profile?.sub === "string" && profile.sub ? profile.sub : profile?.cid;
+    if (typeof sub !== "string" || !CID.test(sub)) {
+      throw new HttpError(401, "InvalidToken", "CID claim is required");
+    }
+    return sub;
+  }
+
+  async function verifyCid(token) {
+    const hit = cache.get(token);
+    if (hit && hit.until > now()) return hit.principal;
+    const signed = token.split(".").length === 3 ? await verifySignature(token) : null;
+    const cid = await liveSubject(token);
+    if (signed && signed !== cid) throw new HttpError(401, "InvalidToken", "Cumulus ID token was rejected");
+    const principal = { cid, purposes: [...ALL_PURPOSES], sub: cid };
+    if (cache.size > 5000) cache.clear();
+    cache.set(token, { principal, until: now() + cacheMs });
+    return principal;
+  }
+  verifyCid.acceptsOpaque = true;
+  return verifyCid;
 }
 
 /**
@@ -89,13 +190,13 @@ export async function authenticate(req, { verifier, bootstrapToken, allowBootstr
     throw new HttpError(401, "AccessDenied", "Missing bearer token");
   }
   const token = header.slice("Bearer ".length).trim();
-  if (token.split(".").length === 3) {
+  if (allowBootstrap && token.split(".").length !== 3 && safeEqual(token, bootstrapToken)) {
+    return { kind: "bootstrap" };
+  }
+  if (token.split(".").length === 3 || (verifier.acceptsOpaque && OPAQUE.test(token))) {
     const principal = await verifier(token);
     const hinted = headerValue(req.headers, "x-cumulus-tenant");
     return { kind: "user", ...principal, hintedTenant: hinted || null };
-  }
-  if (allowBootstrap && safeEqual(token, bootstrapToken)) {
-    return { kind: "bootstrap" };
   }
   throw new HttpError(401, "InvalidToken", "Credential was rejected");
 }
@@ -109,9 +210,9 @@ export function requirePurpose(principal, purpose, action) {
     throw new HttpError(403, "AccessDenied", "Purpose is not granted on this CID");
   }
   const allowed = {
-    "drive.read": ["object.get", "object.list", "usage.get"],
-    "drive.write": ["object.get", "object.list", "object.put", "object.delete", "usage.get"],
-    "drive.share": ["share.create", "share.revoke", "object.get", "object.list"],
+    "drive.read": ["object.get", "object.list", "usage.get", "parity.read"],
+    "drive.write": ["object.get", "object.list", "object.put", "object.delete", "usage.get", "parity.read", "parity.write"],
+    "drive.share": ["share.create", "share.revoke", "object.get", "object.list", "parity.read"],
   };
   const actions = allowed[purpose] ?? [];
   if (!actions.includes(action)) {

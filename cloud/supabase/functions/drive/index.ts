@@ -1,24 +1,32 @@
 import { createRemoteJWKSet, jwtVerify } from "npm:jose@6.2.9";
+import { CID, CidError, cidAudiences, cidIssuer, cidJwksUrl, createCidVerifier } from "./cid.ts";
+import { functionPath } from "./path.ts";
+import { newTenantRow } from "./tenant.ts";
+import { ParityError, SECURITY_REPORT, hashSharePassword, parseParity, sharePasswordMatches, uploadMeta, viewFilter, type UploadMeta } from "./parity.ts";
 
 /**
  * Cumulus Drive on Supabase Edge Functions.
- * Metadata goes through PostgREST so row level security applies.
- * cid is loaded from cumulus.identities by the verified JWT sub.
- * The project-wide access token hook is not enabled. A cid on the token is ignored.
+ * CUMULUS_AUTH_MODE=cid (the default): people sign in with Cumulus://ID. The function
+ * checks the Cumulus ID access token itself (see ./cid.ts); the verified sub is the cid.
+ * PostgREST does not accept Cumulus ID tokens, so metadata calls use the service role,
+ * and every query is filtered by the tenant row that matches the verified cid.
+ * CUMULUS_AUTH_MODE=supabase (opt-in): Supabase Auth JWTs. Metadata goes through
+ * PostgREST as the user so row level security applies, and cid is loaded from
+ * cumulus.identities by the verified JWT sub.
+ * The project-wide access token hook is not enabled. A cid claim on a Supabase token is ignored.
  * Blob keys match the Node S3 driver: tenants/<tenantId>/<blobId>
  * in the private bucket cumulus-drive. This file is not deployed by CI.
  */
 
-const CID = /^cid_[a-z0-9_]{1,64}$/;
 const SUB = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BUCKET = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
 const FILE_CAP = 50_000_000;
 const STORAGE_BUCKET = "cumulus-drive";
 const PURPOSES = ["drive.read", "drive.write", "drive.share"];
 const ACTIONS: Record<string, string[]> = {
-  "drive.read": ["object.get", "usage.get"],
-  "drive.write": ["object.put", "object.delete", "usage.get"],
-  "drive.share": ["share.create", "object.get"],
+  "drive.read": ["object.get", "usage.get", "parity.read"],
+  "drive.write": ["object.put", "object.delete", "usage.get", "parity.read", "parity.write"],
+  "drive.share": ["share.create", "object.get", "parity.read"],
 };
 
 class ApiError extends Error {
@@ -31,46 +39,68 @@ class ApiError extends Error {
   }
 }
 
+function hostedSupabaseUrl() {
+  return (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/+$/, "");
+}
+
 function refuseLive(value: string) {
   const textValue = value.toLowerCase();
   const hit = ["supabase.co", "supabase.com", "ivqiskeziohbbtkcvlun", "pooler.supabase"].find((needle) => textValue.includes(needle));
   if (!hit) return;
-  if (Deno.env.get("CUMULUS_ALLOW_SUPABASE") !== "I-understand-this-touches-prod") {
-    throw new Error(`Refusing live Supabase target (${hit})`);
-  }
+  if (Deno.env.get("CUMULUS_ALLOW_SUPABASE") === "I-understand-this-touches-prod") return;
+  // Hosted Edge Functions inject SUPABASE_URL; that is this project's runtime, not a local accident.
+  if (hostedSupabaseUrl()) return;
+  throw new Error(`Refusing live Supabase target (${hit})`);
 }
 
-const restUrl = (Deno.env.get("CUMULUS_REST_URL") ?? "http://kong:8000/rest/v1").replace(/\/+$/, "");
+const hosted = hostedSupabaseUrl();
+const restUrl = (Deno.env.get("CUMULUS_REST_URL") ?? (hosted ? `${hosted}/rest/v1` : "http://kong:8000/rest/v1")).replace(/\/+$/, "");
 const s3Endpoint = Deno.env.get("CUMULUS_S3_ENDPOINT") ?? "";
-const jwksUrl = Deno.env.get("CUMULUS_JWKS_URL") ?? "";
-const issuer = Deno.env.get("CUMULUS_JWT_ISSUER") ?? "";
-const anonKey = Deno.env.get("CUMULUS_ANON_KEY") ?? "";
-const serviceKey = Deno.env.get("CUMULUS_SERVICE_ROLE_KEY") ?? "";
+const jwksUrl = Deno.env.get("CUMULUS_JWKS_URL") ?? (hosted ? `${hosted}/auth/v1/.well-known/jwks.json` : "");
+const issuer = Deno.env.get("CUMULUS_JWT_ISSUER") ?? (hosted ? `${hosted}/auth/v1` : "");
+const anonKey = Deno.env.get("CUMULUS_ANON_KEY") ?? Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+const serviceKey = Deno.env.get("CUMULUS_SERVICE_ROLE_KEY") ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const accessKey = Deno.env.get("CUMULUS_S3_ACCESS_KEY") ?? "";
 const secretKey = Deno.env.get("CUMULUS_S3_SECRET_KEY") ?? "";
 const region = Deno.env.get("CUMULUS_S3_REGION") ?? "local";
 const shareSecret = Deno.env.get("CUMULUS_SHARE_SECRET") ?? "";
-const publicBase = (Deno.env.get("CUMULUS_PUBLIC_BASE_URL") ?? "https://cloud.cumuluscloud.app").replace(/\/+$/, "");
+const publicBase = (Deno.env.get("CUMULUS_PUBLIC_BASE_URL") ?? "https://drive.cumuluscloud.app").replace(/\/+$/, "");
 for (const value of [restUrl, s3Endpoint, jwksUrl, issuer]) refuseLive(value);
-const jwks = createRemoteJWKSet(new URL(jwksUrl));
+const authMode = Deno.env.get("CUMULUS_AUTH_MODE") || "cid";
+if (authMode !== "cid" && authMode !== "supabase") throw new Error("CUMULUS_AUTH_MODE must be cid or supabase");
+const jwks = authMode === "supabase" && jwksUrl ? createRemoteJWKSet(new URL(jwksUrl)) : null;
+const verifyCid = authMode === "cid" ? cidVerifier() : null;
 
-type Principal = { token: string; cid: string; sub: string; purpose: string; hint: string | null };
+function cidVerifier() {
+  const base = cidIssuer(Deno.env.get("CID_ISSUER"));
+  return createCidVerifier({
+    issuer: base,
+    audiences: cidAudiences(Deno.env.get("CID_AUDIENCES")),
+    keys: createRemoteJWKSet(new URL(cidJwksUrl(base, Deno.env.get("CID_JWKS_URL")))),
+    jwtVerify: jwtVerify as never,
+  });
+}
+
+/** `db` is the bearer and apikey for PostgREST: the user's own token in supabase mode, the service role in cid mode. */
+type Principal = { cid: string; sub: string; purpose: string; hint: string | null; db: { token: string; key: string } };
 
 Deno.serve(async (req) => {
   const url = new URL(req.url);
   const path = functionPath(url.pathname);
   try {
     if (req.method === "GET" && path === "/healthz") return json(200, { ok: true, service: "cumulus-drive" });
-    if (req.method === "GET" && path === "/v1/shared") return await shared(url);
+    if (req.method === "GET" && path === "/v1/shared") return await shared(req, url);
     const principal = await verify(req);
     if (req.method === "GET" && path === "/v1/usage") return json(200, await usage(principal));
     if (req.method === "POST" && path === "/v1/shares") return json(201, await createShare(principal, await req.json()));
+    if (path === "/v1/parity") return await parity(principal, req, url);
     const located = objectPath(path);
     if (!located) return json(404, { error: { code: "NotFound", message: "Unknown route" } });
     if (req.method === "PUT" && located.key) {
-      return json(200, await putObject(principal, located.bucket, located.key, new Uint8Array(await req.arrayBuffer())));
+      return json(200, await putObject(principal, located.bucket, located.key, new Uint8Array(await req.arrayBuffer()), uploadMeta(req.headers)));
     }
     if (req.method === "GET" && located.key) return await download(principal, located.bucket, located.key);
+    if (req.method === "GET" && !located.key) return json(200, await listObjects(principal, located.bucket, url.searchParams.get("view")));
     if (req.method === "DELETE" && located.key) {
       await deleteObject(principal, located.bucket, located.key);
       return new Response(null, { status: 204 });
@@ -82,14 +112,6 @@ Deno.serve(async (req) => {
     return json(mapped.status, { error: { code: mapped.code, message: mapped.status === 500 ? "Internal error" : mapped.message } });
   }
 });
-
-function functionPath(pathname: string) {
-  for (const prefix of ["/functions/v1/drive", "/drive"]) {
-    if (pathname === prefix) return "/";
-    if (pathname.startsWith(`${prefix}/`)) return pathname.slice(prefix.length);
-  }
-  return pathname.startsWith("/") ? pathname : `/${pathname}`;
-}
 
 function objectPath(path: string) {
   const prefix = "/v1/objects/";
@@ -124,6 +146,20 @@ async function verify(req: Request): Promise<Principal> {
   const header = req.headers.get("authorization") ?? "";
   if (!header.startsWith("Bearer ")) throw new ApiError(401, "AccessDenied", "Missing bearer token");
   const token = header.slice(7).trim();
+  const purpose = req.headers.get("x-cumulus-purpose") ?? "";
+  const hint = req.headers.get("x-cumulus-tenant");
+  if (verifyCid) {
+    if (!serviceKey) throw new ApiError(500, "Config", "Drive auth is not configured");
+    let cid: string;
+    try {
+      cid = await verifyCid(token);
+    } catch (error) {
+      if (error instanceof CidError) throw new ApiError(error.status, error.code, error.message);
+      throw error;
+    }
+    return { cid, sub: cid, purpose, hint, db: { token: serviceKey, key: serviceKey } };
+  }
+  if (!jwks || !issuer || !anonKey) throw new ApiError(500, "Config", "Drive auth is not configured");
   let payload;
   try {
     payload = (await jwtVerify(token, jwks, { issuer, algorithms: ["ES256", "RS256"] })).payload;
@@ -135,12 +171,28 @@ async function verify(req: Request): Promise<Principal> {
   const rows = await rest(token, anonKey, `/identities?user_id=eq.${encodeURIComponent(sub)}&select=cid`);
   const cid = rows?.[0]?.cid;
   if (typeof cid !== "string" || !CID.test(cid)) throw new ApiError(401, "InvalidToken", "CID is not bound to this user");
-  return { token, cid, sub, purpose: req.headers.get("x-cumulus-purpose") ?? "", hint: req.headers.get("x-cumulus-tenant") };
+  return { cid, sub, purpose, hint, db: { token, key: anonKey } };
 }
 
 async function tenant(principal: Principal) {
-  const rows = await rest(principal.token, anonKey, `/tenants?cid=eq.${encodeURIComponent(principal.cid)}&select=id,used_bytes,max_bytes`);
-  const row = rows?.[0];
+  const lookup = `/tenants?cid=eq.${encodeURIComponent(principal.cid)}&select=id,used_bytes,max_bytes`;
+  let row = (await rest(principal.db.token, principal.db.key, lookup))?.[0];
+  if (!row && verifyCid) {
+    // cid mode: first use of Drive by a verified Cumulus ID gets the free tenant.
+    // ignore-duplicates on cid makes a racing second request a no-op; read back either way.
+    const fresh = newTenantRow(
+      principal.cid,
+      { maxBytes: Deno.env.get("CUMULUS_FREE_MAX_BYTES"), maxObjects: Deno.env.get("CUMULUS_FREE_MAX_OBJECTS") },
+      hex(crypto.getRandomValues(new Uint8Array(12))),
+      new Date(),
+    );
+    await rest(principal.db.token, principal.db.key, "/tenants?on_conflict=cid", {
+      method: "POST",
+      headers: { prefer: "resolution=ignore-duplicates,return=minimal" },
+      body: JSON.stringify(fresh),
+    });
+    row = (await rest(principal.db.token, principal.db.key, lookup))?.[0];
+  }
   if (!row) throw new ApiError(403, "AccessDenied", "CID is not bound to a tenant");
   if (principal.hint && principal.hint !== row.id) throw new ApiError(403, "AccessDenied", "Tenant hint does not match the CID");
   return row as { id: string; used_bytes: number | string; max_bytes: number | string };
@@ -152,44 +204,109 @@ async function usage(principal: Principal) {
   return { usedBytes: Number(row.used_bytes), maxBytes: Number(row.max_bytes), maxFileBytes: FILE_CAP };
 }
 
-async function putObject(principal: Principal, bucket: string, key: string, bytes: Uint8Array) {
+async function putObject(principal: Principal, bucket: string, key: string, bytes: Uint8Array, meta: UploadMeta) {
   requirePurpose(principal, "object.put");
   assertBucket(bucket);
   assertKey(key);
   if (bytes.byteLength > FILE_CAP) throw new ApiError(413, "EntityTooLarge", "Object exceeds the per-file cap");
   const owner = await tenant(principal);
+  const where = `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}`;
+  const existing = await rest(
+    principal.db.token,
+    principal.db.key,
+    `${where}&select=blob_id,size_bytes,sha256,plaintext_sha256,content_type,envelope_json,created_at`,
+  );
+  const previous = existing?.[0] as
+    | { blob_id: string; size_bytes: number | string; sha256: string; plaintext_sha256: string; content_type: string; envelope_json: string; created_at: string }
+    | undefined;
   const blobId = hex(crypto.getRandomValues(new Uint8Array(16)));
   const sealed = await seal(bytes, `${owner.id}\n${blobId}`);
   const objectKey = `tenants/${owner.id}/${blobId}`;
   await s3("PUT", objectKey, sealed.ciphertext);
+  const now = new Date().toISOString();
+  const ciphertextSha = await sha256(sealed.ciphertext);
+  const plaintextSha = await sha256(bytes);
+  let retained = false;
+  let versionId: string | null = null;
   try {
-    const existing = await rest(principal.token, anonKey, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=blob_id`);
-    if (existing?.[0]) {
-      await rest(principal.token, anonKey, `/shares?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}`, { method: "DELETE" });
-      await rest(principal.token, anonKey, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}`, { method: "DELETE" });
-    }
-    await rest(principal.token, anonKey, "/objects", {
-      method: "POST",
-      headers: { prefer: "return=minimal" },
-      body: JSON.stringify({
-        tenant_id: owner.id,
-        bucket,
-        object_key: key,
+    if (previous && meta.keepVersion) {
+      const history = await rest(
+        principal.db.token,
+        principal.db.key,
+        `/versions?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=id`,
+      );
+      if ((history ?? []).length >= 20) throw new ApiError(409, "VersionLimit", "Version history is capped at 20");
+      await retainBytes(owner.id, bytes.byteLength);
+      retained = true;
+      versionId = `ver_${hex(crypto.getRandomValues(new Uint8Array(8)))}`;
+      await rest(principal.db.token, principal.db.key, "/versions", {
+        method: "POST",
+        headers: { prefer: "return=minimal" },
+        body: JSON.stringify({
+          id: versionId,
+          tenant_id: owner.id,
+          bucket,
+          object_key: key,
+          size_bytes: Number(previous.size_bytes),
+          blob_id: previous.blob_id,
+          sha256: previous.sha256,
+          plaintext_sha256: previous.plaintext_sha256,
+          content_type: previous.content_type,
+          envelope_json: previous.envelope_json,
+          created_at: previous.created_at,
+        }),
+      });
+      const patch: Record<string, unknown> = {
         size_bytes: bytes.byteLength,
         blob_id: blobId,
-        sha256: await sha256(sealed.ciphertext),
-        plaintext_sha256: await sha256(bytes),
-        content_type: "application/octet-stream",
+        sha256: ciphertextSha,
+        plaintext_sha256: plaintextSha,
+        content_type: meta.contentType,
         envelope_json: JSON.stringify(sealed.envelope),
-        created_at: new Date().toISOString(),
-      }),
-    });
-    if (existing?.[0]) await s3("DELETE", `tenants/${owner.id}/${existing[0].blob_id}`).catch(() => undefined);
+        created_at: now,
+      };
+      if (meta.previewClass) patch.preview_class = meta.previewClass;
+      if (meta.sealedName) patch.sealed_name = meta.sealedName;
+      await rest(principal.db.token, principal.db.key, where, {
+        method: "PATCH",
+        headers: { prefer: "return=minimal" },
+        body: JSON.stringify(patch),
+      });
+    } else {
+      if (previous) {
+        await rest(principal.db.token, principal.db.key, `/shares?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}`, { method: "DELETE" });
+        await rest(principal.db.token, principal.db.key, where, { method: "DELETE" });
+      }
+      await rest(principal.db.token, principal.db.key, "/objects", {
+        method: "POST",
+        headers: { prefer: "return=minimal" },
+        body: JSON.stringify({
+          tenant_id: owner.id,
+          bucket,
+          object_key: key,
+          size_bytes: bytes.byteLength,
+          blob_id: blobId,
+          sha256: ciphertextSha,
+          plaintext_sha256: plaintextSha,
+          content_type: meta.contentType,
+          preview_class: meta.previewClass,
+          sealed_name: meta.sealedName,
+          envelope_json: JSON.stringify(sealed.envelope),
+          created_at: now,
+        }),
+      });
+      if (previous) await s3("DELETE", `tenants/${owner.id}/${previous.blob_id}`).catch(() => undefined);
+    }
   } catch (error) {
+    if (versionId) {
+      await rest(serviceKey, serviceKey, `/versions?id=eq.${encodeURIComponent(versionId)}`, { method: "DELETE" }).catch(() => undefined);
+    }
+    if (retained) await retainBytes(owner.id, -bytes.byteLength).catch(() => undefined);
     await s3("DELETE", objectKey).catch(() => undefined);
     throw error;
   }
-  return { size: bytes.byteLength, sha256: await sha256(bytes) };
+  await activity(principal, owner.id, "upload", key);
+  return { size: bytes.byteLength, sha256: plaintextSha };
 }
 
 async function download(principal: Principal, bucket: string, key: string) {
@@ -197,9 +314,31 @@ async function download(principal: Principal, bucket: string, key: string) {
   assertBucket(bucket);
   assertKey(key);
   const owner = await tenant(principal);
-  const rows = await rest(principal.token, anonKey, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=blob_id,envelope_json,content_type,sha256,plaintext_sha256`);
-  if (!rows?.[0]) throw new ApiError(404, "NoSuchKey", "Object not found");
-  return await plaintextResponse(owner.id, rows[0]);
+  const rows = await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=blob_id,envelope_json,content_type,sha256,plaintext_sha256`);
+  if (rows?.[0]) return await plaintextResponse(owner.id, rows[0]);
+  const grants = await rest(
+    serviceKey,
+    serviceKey,
+    `/grants?grantee_cid=eq.${encodeURIComponent(principal.cid)}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&revoked_at=is.null&select=tenant_id&limit=1`,
+  );
+  const grant = grants?.[0] as { tenant_id: string } | undefined;
+  if (!grant) throw new ApiError(404, "NoSuchKey", "Object not found");
+  const sharedRows = await rest(
+    serviceKey,
+    serviceKey,
+    `/objects?tenant_id=eq.${encodeURIComponent(grant.tenant_id)}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&trashed_at=is.null&select=blob_id,envelope_json,content_type,sha256,plaintext_sha256`,
+  );
+  if (!sharedRows?.[0]) throw new ApiError(404, "NoSuchKey", "Object not found");
+  return await plaintextResponse(grant.tenant_id, sharedRows[0]);
+}
+
+/** One list view: active (default), trash, starred or photos (see parity.ts viewFilter). */
+async function listObjects(principal: Principal, bucket: string, view: string | null) {
+  requirePurpose(principal, "object.get");
+  assertBucket(bucket);
+  const owner = await tenant(principal);
+  const rows = await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}${viewFilter(view)}&select=object_key,size_bytes,content_type,created_at,starred,trashed_at,preview_class,sealed_name&order=object_key.asc`);
+  return { objects: rows ?? [] };
 }
 
 async function deleteObject(principal: Principal, bucket: string, key: string) {
@@ -207,14 +346,26 @@ async function deleteObject(principal: Principal, bucket: string, key: string) {
   assertBucket(bucket);
   assertKey(key);
   const owner = await tenant(principal);
-  const rows = await rest(principal.token, anonKey, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=blob_id`);
+  const rows = await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=blob_id`);
   if (!rows?.[0]) throw new ApiError(404, "NoSuchKey", "Object not found");
-  await rest(principal.token, anonKey, `/shares?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}`, { method: "DELETE" });
-  await rest(principal.token, anonKey, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}`, { method: "DELETE" });
+  const versions = await rest(
+    serviceKey,
+    serviceKey,
+    `/versions?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=id,blob_id,size_bytes`,
+  );
+  for (const version of versions ?? []) {
+    await retainBytes(owner.id, -Number(version.size_bytes));
+    await rest(serviceKey, serviceKey, `/versions?id=eq.${encodeURIComponent(version.id)}`, { method: "DELETE" });
+    await s3("DELETE", `tenants/${owner.id}/${version.blob_id}`).catch(() => undefined);
+  }
+  await rest(principal.db.token, principal.db.key, `/shares?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}`, { method: "DELETE" });
+  await rest(principal.db.token, principal.db.key, `/grants?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}`, { method: "DELETE" });
+  await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}`, { method: "DELETE" });
   await s3("DELETE", `tenants/${owner.id}/${rows[0].blob_id}`).catch(() => undefined);
+  await activity(principal, owner.id, "delete", key);
 }
 
-async function createShare(principal: Principal, body: { bucket?: string; key?: string; ttlSeconds?: number }) {
+async function createShare(principal: Principal, body: { bucket?: string; key?: string; ttlSeconds?: number; password?: unknown; maxDownloads?: unknown }) {
   requirePurpose(principal, "share.create");
   const bucket = body.bucket ?? "";
   const key = body.key ?? "";
@@ -223,12 +374,21 @@ async function createShare(principal: Principal, body: { bucket?: string; key?: 
   if (!Number.isInteger(body.ttlSeconds) || (body.ttlSeconds ?? 0) < 1 || (body.ttlSeconds ?? 0) > 900) {
     throw new ApiError(400, "InvalidTtl", "Share links expire in 1 to 900 seconds");
   }
+  const password = typeof body.password === "string" && body.password.length > 0 ? body.password : null;
+  if (password && (password.length < 4 || password.length > 128)) {
+    throw new ApiError(400, "InvalidPassword", "Share password is not valid");
+  }
+  const maxDownloads = body.maxDownloads == null ? null : Number(body.maxDownloads);
+  if (maxDownloads != null && (!Number.isInteger(maxDownloads) || maxDownloads < 1 || maxDownloads > 10000)) {
+    throw new ApiError(400, "InvalidLimit", "Download limit is not valid");
+  }
   const owner = await tenant(principal);
-  const rows = await rest(principal.token, anonKey, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=blob_id`);
+  const rows = await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=blob_id`);
   if (!rows?.[0]) throw new ApiError(404, "NoSuchKey", "Object not found");
   const id = `shr_${hex(crypto.getRandomValues(new Uint8Array(8)))}`;
   const exp = Math.floor(Date.now() / 1000) + (body.ttlSeconds as number);
-  await rest(principal.token, anonKey, "/shares", {
+  const passwordHash = password ? await hashSharePassword(password) : null;
+  await rest(principal.db.token, principal.db.key, "/shares", {
     method: "POST",
     headers: { prefer: "return=minimal" },
     body: JSON.stringify({
@@ -239,13 +399,153 @@ async function createShare(principal: Principal, body: { bucket?: string; key?: 
       expires_at: new Date(exp * 1000).toISOString(),
       revoked_at: null,
       created_at: new Date().toISOString(),
+      password_hash: passwordHash,
+      max_downloads: maxDownloads,
+      download_count: 0,
     }),
   });
   const sig = await hmacHex(text(shareSecret), `${id}.${exp}`);
-  return { shareId: id, expiresAt: new Date(exp * 1000).toISOString(), url: `${publicBase}/v1/shared?shareId=${encodeURIComponent(id)}&exp=${exp}&sig=${sig}` };
+  await activity(principal, owner.id, "share", key);
+  return {
+    shareId: id,
+    expiresAt: new Date(exp * 1000).toISOString(),
+    hasPassword: Boolean(passwordHash),
+    maxDownloads,
+    url: `${publicBase}/v1/shared?shareId=${encodeURIComponent(id)}&exp=${exp}&sig=${sig}`,
+  };
 }
 
-async function shared(url: URL) {
+/** Star, trash, restore, versions, activity and security for the console's cloud Drive. */
+async function parity(principal: Principal, req: Request, url: URL) {
+  if (req.method !== "GET" && req.method !== "POST") throw new ApiError(405, "MethodNotAllowed", "Method is not allowed");
+  let body: Record<string, unknown> | null = null;
+  if (req.method === "POST") {
+    try {
+      body = await req.json();
+    } catch {
+      throw new ApiError(400, "InvalidBody", "Body must be JSON");
+    }
+  }
+  let call;
+  try {
+    call = parseParity(req.method, url.searchParams, body);
+  } catch (error) {
+    if (error instanceof ParityError) throw new ApiError(error.status, error.code, error.message);
+    throw error;
+  }
+  const reading = call.op === "activity" || call.op === "security" || call.op === "versions" || call.op === "shared";
+  requirePurpose(principal, reading ? "parity.read" : "parity.write");
+  if (call.op === "security") return json(200, SECURITY_REPORT);
+  const owner = await tenant(principal);
+  if (call.op === "activity") {
+    const events = await rest(principal.db.token, principal.db.key, `/activity?tenant_id=eq.${owner.id}&select=id,action,object_key,at&order=at.desc&limit=50`);
+    return json(200, { events: events ?? [] });
+  }
+  if (call.op === "shared") {
+    const grants = await rest(serviceKey, serviceKey, `/grants?grantee_cid=eq.${encodeURIComponent(principal.cid)}&revoked_at=is.null&select=id,tenant_id,bucket,object_key,role&order=created_at.desc`);
+    return json(200, { grants: grants ?? [] });
+  }
+  assertBucket(call.bucket);
+  assertKey(call.key);
+  const where = `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(call.bucket)}&object_key=eq.${encodeURIComponent(call.key)}`;
+  const rows = await rest(principal.db.token, principal.db.key, `${where}&select=object_key,size_bytes,blob_id,sha256,plaintext_sha256,content_type,envelope_json,created_at`);
+  if (!rows?.[0]) throw new ApiError(404, "NoSuchKey", "Object not found");
+  if (call.op === "versions") {
+    const versions = await rest(principal.db.token, principal.db.key, `/versions?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(call.bucket)}&object_key=eq.${encodeURIComponent(call.key)}&select=id,size_bytes,content_type,created_at&order=created_at.desc`);
+    return json(200, { versions: versions ?? [] });
+  }
+  if (call.op === "invite") {
+    if (call.cid === principal.cid) throw new ApiError(400, "InvalidCid", "Cannot invite the owner");
+    const id = `gr_${hex(crypto.getRandomValues(new Uint8Array(8)))}`;
+    await rest(principal.db.token, principal.db.key, "/grants", {
+      method: "POST",
+      headers: { prefer: "return=minimal" },
+      body: JSON.stringify({
+        id,
+        tenant_id: owner.id,
+        bucket: call.bucket,
+        object_key: call.key,
+        grantee_cid: call.cid,
+        role: call.role,
+        created_at: new Date().toISOString(),
+        revoked_at: null,
+      }),
+    });
+    await activity(principal, owner.id, "invite", call.key);
+    return json(201, { id, role: call.role, cid: call.cid });
+  }
+  if (call.op === "restore-version") {
+    const found = await rest(principal.db.token, principal.db.key, `/versions?id=eq.${encodeURIComponent(call.versionId)}&tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(call.bucket)}&object_key=eq.${encodeURIComponent(call.key)}&select=id,size_bytes,blob_id,sha256,plaintext_sha256,content_type,envelope_json,created_at`);
+    const version = found?.[0];
+    if (!version) throw new ApiError(404, "NoSuchVersion", "Version not found");
+    const current = rows[0];
+    await rest(principal.db.token, principal.db.key, "/versions", {
+      method: "POST",
+      headers: { prefer: "return=minimal" },
+      body: JSON.stringify({
+        id: `ver_${hex(crypto.getRandomValues(new Uint8Array(8)))}`,
+        tenant_id: owner.id,
+        bucket: call.bucket,
+        object_key: call.key,
+        size_bytes: Number(current.size_bytes),
+        blob_id: current.blob_id,
+        sha256: current.sha256,
+        plaintext_sha256: current.plaintext_sha256,
+        content_type: current.content_type,
+        envelope_json: current.envelope_json,
+        created_at: current.created_at,
+      }),
+    });
+    await rest(principal.db.token, principal.db.key, `/versions?id=eq.${encodeURIComponent(version.id)}`, { method: "DELETE" });
+    await rest(principal.db.token, principal.db.key, where, {
+      method: "PATCH",
+      headers: { prefer: "return=minimal" },
+      body: JSON.stringify({
+        size_bytes: Number(version.size_bytes),
+        blob_id: version.blob_id,
+        sha256: version.sha256,
+        plaintext_sha256: version.plaintext_sha256,
+        content_type: version.content_type,
+        envelope_json: version.envelope_json,
+        created_at: version.created_at,
+        trashed_at: null,
+      }),
+    });
+    await activity(principal, owner.id, "version", call.key);
+    return json(200, { ok: true });
+  }
+  const patch = call.op === "star"
+    ? { starred: call.starred }
+    : { trashed_at: call.op === "trash" ? new Date().toISOString() : null };
+  await rest(principal.db.token, principal.db.key, where, {
+    method: "PATCH",
+    headers: { prefer: "return=minimal" },
+    body: JSON.stringify(patch),
+  });
+  await activity(principal, owner.id, call.op === "star" ? (call.starred ? "star" : "unstar") : call.op, call.key);
+  return json(200, { ok: true });
+}
+
+/** Best effort: an activity row that fails to write never fails the Drive call. */
+async function activity(principal: Principal, tenantId: string, action: string, objectKey: string | null) {
+  await rest(principal.db.token, principal.db.key, "/activity", {
+    method: "POST",
+    headers: { prefer: "return=minimal" },
+    body: JSON.stringify({ id: `act_${hex(crypto.getRandomValues(new Uint8Array(8)))}`, tenant_id: tenantId, action, object_key: objectKey, at: new Date().toISOString() }),
+  }).catch((error) => console.error(JSON.stringify({ msg: "activity", err: error instanceof Error ? error.message : "unknown" })));
+}
+
+/** Charge or release bytes that stay on disk outside the current object row. service_role only. */
+async function retainBytes(tenantId: string, delta: number) {
+  if (!delta) return;
+  await rest(serviceKey, serviceKey, "/rpc/note_retained_bytes", {
+    method: "POST",
+    headers: { prefer: "return=minimal" },
+    body: JSON.stringify({ p_tenant: tenantId, p_delta: delta }),
+  });
+}
+
+async function shared(req: Request, url: URL) {
   const shareId = url.searchParams.get("shareId") ?? "";
   const exp = Number(url.searchParams.get("exp"));
   const sig = url.searchParams.get("sig") ?? "";
@@ -253,11 +553,24 @@ async function shared(url: URL) {
     throw new ApiError(403, "AccessDenied", "Share link is not valid");
   }
   if (Math.floor(Date.now() / 1000) > exp) throw new ApiError(403, "ExpiredToken", "Share link has expired");
-  const shares = await rest(serviceKey, serviceKey, `/shares?id=eq.${encodeURIComponent(shareId)}&select=tenant_id,bucket,object_key,expires_at,revoked_at`);
+  const shares = await rest(serviceKey, serviceKey, `/shares?id=eq.${encodeURIComponent(shareId)}&select=tenant_id,bucket,object_key,expires_at,revoked_at,password_hash,max_downloads,download_count`);
   const share = shares?.[0];
   if (!share || share.revoked_at || Date.parse(share.expires_at) !== exp * 1000) throw new ApiError(403, "AccessDenied", "Share link is not valid");
-  const objects = await rest(serviceKey, serviceKey, `/objects?tenant_id=eq.${share.tenant_id}&bucket=eq.${encodeURIComponent(share.bucket)}&object_key=eq.${encodeURIComponent(share.object_key)}&select=blob_id,envelope_json,content_type,sha256,plaintext_sha256`);
-  if (!objects?.[0]) throw new ApiError(404, "NoSuchKey", "Object not found");
+  const supplied = url.searchParams.get("password") ?? req.headers.get("x-share-password") ?? "";
+  if (share.password_hash && !(await sharePasswordMatches(supplied, share.password_hash))) {
+    throw new ApiError(401, "PasswordRequired", "Share password is required");
+  }
+  if (share.max_downloads != null && Number(share.download_count) >= Number(share.max_downloads)) {
+    throw new ApiError(403, "DownloadLimit", "Share download limit was reached");
+  }
+  await rest(serviceKey, serviceKey, `/shares?id=eq.${encodeURIComponent(shareId)}`, {
+    method: "PATCH",
+    headers: { prefer: "return=minimal" },
+    body: JSON.stringify({ download_count: Number(share.download_count ?? 0) + 1 }),
+  });
+  const objects = await rest(serviceKey, serviceKey, `/objects?tenant_id=eq.${share.tenant_id}&bucket=eq.${encodeURIComponent(share.bucket)}&object_key=eq.${encodeURIComponent(share.object_key)}&select=blob_id,envelope_json,content_type,sha256,plaintext_sha256,trashed_at`);
+  // A file in the trash stops serving its links; restoring it brings them back.
+  if (!objects?.[0] || objects[0].trashed_at) throw new ApiError(404, "NoSuchKey", "Object not found");
   return await plaintextResponse(share.tenant_id, objects[0]);
 }
 
@@ -313,7 +626,7 @@ async function s3(method: "PUT" | "GET" | "DELETE", key: string, body?: Uint8Arr
       "x-amz-content-sha256": payloadHash,
       "x-amz-date": amzdate,
     },
-    body: method === "PUT" ? body : undefined,
+    body: method === "PUT" && body ? own(body) : undefined,
   });
   if (!response.ok) {
     const detail = await response.text();
@@ -335,7 +648,7 @@ async function seal(plaintext: Uint8Array, aad: string) {
   const dek = crypto.getRandomValues(new Uint8Array(32));
   const nonce = crypto.getRandomValues(new Uint8Array(12));
   const dataKey = await crypto.subtle.importKey("raw", dek, "AES-GCM", false, ["encrypt"]);
-  const encrypted = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: text(aad) }, dataKey, plaintext));
+  const encrypted = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: text(aad) }, dataKey, own(plaintext)));
   return {
     ciphertext: encrypted.slice(0, -16),
     envelope: { v: 1, alg: "AES-256-GCM", nonce: b64(nonce), tag: b64(encrypted.slice(-16)), wrappedDek: await wrapKey(dek) },
@@ -356,7 +669,7 @@ async function open(ciphertext: Uint8Array, envelope: { v: number; alg: string; 
 async function wrapKey(dek: Uint8Array) {
   const nonce = crypto.getRandomValues(new Uint8Array(12));
   const key = await crypto.subtle.importKey("raw", masterKey(), "AES-GCM", false, ["encrypt"]);
-  const encrypted = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, key, dek));
+  const encrypted = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, key, own(dek)));
   return `v1:${b64(concat(concat(nonce, encrypted.slice(-16)), encrypted.slice(0, -16)))}`;
 }
 
@@ -374,7 +687,7 @@ function masterKey() {
 }
 
 async function hmacRaw(key: Uint8Array, value: string) {
-  const cryptoKey = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const cryptoKey = await crypto.subtle.importKey("raw", own(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return new Uint8Array(await crypto.subtle.sign("HMAC", cryptoKey, text(value)));
 }
 
@@ -383,11 +696,16 @@ async function hmacHex(key: Uint8Array, value: string) {
 }
 
 async function sha256(bytes: Uint8Array) {
-  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
+  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", own(bytes))));
 }
 
 function json(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+}
+
+/** Web Crypto and fetch take ArrayBuffer-backed bytes; copy only if a view ever sits on shared memory. */
+function own(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
+  return bytes.buffer instanceof ArrayBuffer ? (bytes as Uint8Array<ArrayBuffer>) : new Uint8Array(bytes);
 }
 
 function text(value: string) {
