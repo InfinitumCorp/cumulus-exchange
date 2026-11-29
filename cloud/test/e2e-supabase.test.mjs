@@ -64,6 +64,8 @@ test(
     assert.equal(bobDelete.status, 404);
     await assertIsolated(bobClaims, adaClaims);
 
+    await assertParity(adaToken, bobToken);
+
     const share = await drive("POST", "/v1/shares", adaToken, "drive.share", Buffer.from(JSON.stringify({
       bucket: "docs",
       key: "hello.txt",
@@ -71,15 +73,73 @@ test(
     })), "application/json");
     assert.equal(share.status, 201, share.body);
     const shareUrl = new URL(JSON.parse(share.body).url);
-    assert.equal(shareUrl.host, "cloud.cumuluscloud.app");
+    assert.equal(shareUrl.host, "drive.cumuluscloud.app");
     const shared = await fetch(`${DRIVE}${shareUrl.pathname}${shareUrl.search}`);
     assert.equal(shared.status, 200);
     assert.equal(await shared.text(), "hello-from-ada");
+    const trashed = await parityCall(adaToken, "drive.write", { op: "trash", key: "hello.txt" });
+    assert.equal(trashed.status, 200, trashed.body);
+    const trashedLink = await fetch(`${DRIVE}${shareUrl.pathname}${shareUrl.search}`);
+    assert.equal(trashedLink.status, 404);
+    assert.equal((await trashedLink.text()).includes("hello-from-ada"), false);
+    const restored = await parityCall(adaToken, "drive.write", { op: "restore", key: "hello.txt" });
+    assert.equal(restored.status, 200, restored.body);
+    const restoredLink = await fetch(`${DRIVE}${shareUrl.pathname}${shareUrl.search}`);
+    assert.equal(restoredLink.status, 200);
+    assert.equal(await restoredLink.text(), "hello-from-ada");
+
+    const replaced = await drive(
+      "PUT",
+      "/v1/objects/docs/hello.txt",
+      adaToken,
+      "drive.write",
+      Buffer.from("hello-v2"),
+      "text/plain",
+      { "x-cumulus-keep-version": "1" },
+    );
+    assert.equal(replaced.status, 200, replaced.body);
+    const versions = await parityCall(adaToken, "drive.write", { op: "versions", key: "hello.txt" });
+    assert.equal(versions.status, 200, versions.body);
+    const history = JSON.parse(versions.body).versions;
+    assert.equal(history.length, 1);
+    const restoredVersion = await parityCall(adaToken, "drive.write", {
+      op: "restore-version",
+      key: "hello.txt",
+      versionId: history[0].id,
+    });
+    assert.equal(restoredVersion.status, 200, restoredVersion.body);
+    const rolled = await drive("GET", "/v1/objects/docs/hello.txt", adaToken, "drive.read");
+    assert.equal(rolled.raw.toString("utf8"), "hello-from-ada");
+
+    const invite = await parityCall(adaToken, "drive.write", { op: "invite", key: "hello.txt", cid: bob.cid, role: "viewer" });
+    assert.equal(invite.status, 201, invite.body);
+    const viaGrant = await drive("GET", "/v1/objects/docs/hello.txt", bobToken, "drive.read");
+    assert.equal(viaGrant.status, 200, viaGrant.body);
+    assert.equal(viaGrant.raw.toString("utf8"), "hello-from-ada");
+
+    const lockedShare = await drive("POST", "/v1/shares", adaToken, "drive.share", Buffer.from(JSON.stringify({
+      bucket: "docs",
+      key: "hello.txt",
+      ttlSeconds: 120,
+      password: "share-secret",
+      maxDownloads: 1,
+    })), "application/json");
+    assert.equal(lockedShare.status, 201, lockedShare.body);
+    const lockedUrl = new URL(JSON.parse(lockedShare.body).url);
+    const denied = await fetch(`${DRIVE}${lockedUrl.pathname}${lockedUrl.search}`);
+    assert.equal(denied.status, 401);
+    const opened = await fetch(`${DRIVE}${lockedUrl.pathname}${lockedUrl.search}&password=share-secret`);
+    assert.equal(opened.status, 200);
+    assert.equal(await opened.text(), "hello-from-ada");
+    const limited = await fetch(`${DRIVE}${lockedUrl.pathname}${lockedUrl.search}&password=share-secret`);
+    assert.equal(limited.status, 403);
 
     const over = await drive("PUT", "/v1/objects/docs/big.bin", adaToken, "drive.write", Buffer.alloc(30));
     assert.equal(over.status, 403, over.body);
     assert.equal(JSON.parse(over.body).error.code, "QuotaExceeded");
 
+    const photoGone = await drive("DELETE", "/v1/objects/docs/pic.png", adaToken, "drive.write");
+    assert.equal(photoGone.status, 204, photoGone.body);
     const removed = await drive("DELETE", "/v1/objects/docs/hello.txt", adaToken, "drive.write");
     assert.equal(removed.status, 204);
     const gone = await drive("GET", "/v1/objects/docs/hello.txt", adaToken, "drive.read");
@@ -323,16 +383,82 @@ async function storageCall(method, path, token, body) {
   return { status: response.status, text: await response.text() };
 }
 
-async function drive(method, path, token, purpose, body, contentType) {
+async function drive(method, path, token, purpose, body, contentType, extraHeaders) {
   const response = await fetch(`${DRIVE}${path}`, {
     method,
     headers: {
       authorization: `Bearer ${token}`,
       "x-cumulus-purpose": purpose,
       ...(body && contentType ? { "content-type": contentType } : {}),
+      ...(extraHeaders ?? {}),
     },
     body,
   });
   const raw = Buffer.from(await response.arrayBuffer());
   return { status: response.status, body: raw.toString("utf8"), raw };
+}
+
+async function listView(token, view) {
+  const listed = await drive("GET", `/v1/objects/docs?view=${view}`, token, "drive.read");
+  assert.equal(listed.status, 200, listed.body);
+  return JSON.parse(listed.body).objects;
+}
+
+async function parityCall(token, purpose, payload) {
+  return drive("POST", "/v1/parity", token, purpose, Buffer.from(JSON.stringify({ bucket: "docs", ...payload })), "application/json");
+}
+
+async function assertParity(adaToken, bobToken) {
+  const photo = await fetch(`${DRIVE}/v1/objects/docs/pic.png`, {
+    method: "PUT",
+    headers: {
+      authorization: `Bearer ${adaToken}`,
+      "x-cumulus-purpose": "drive.write",
+      "content-type": "image/png",
+      "x-cumulus-preview-class": "image",
+      "x-cumulus-sealed-name": "v1:c2VhbGVk",
+    },
+    body: Buffer.from("png!!"),
+  });
+  assert.equal(photo.status, 200, await photo.text());
+
+  const active = await listView(adaToken, "active");
+  assert.deepEqual(active.map((o) => o.object_key).sort(), ["hello.txt", "pic.png"]);
+  const pic = active.find((o) => o.object_key === "pic.png");
+  assert.equal(pic.content_type, "image/png");
+  assert.equal(pic.preview_class, "image");
+  assert.equal(pic.sealed_name, "v1:c2VhbGVk");
+  assert.equal(pic.starred, false);
+  assert.deepEqual((await listView(adaToken, "photos")).map((o) => o.object_key), ["pic.png"]);
+
+  const star = await parityCall(adaToken, "drive.write", { op: "star", key: "hello.txt", starred: 1 });
+  assert.equal(star.status, 200, star.body);
+  assert.deepEqual((await listView(adaToken, "starred")).map((o) => o.object_key), ["hello.txt"]);
+
+  const readOnly = await parityCall(adaToken, "drive.read", { op: "trash", key: "hello.txt" });
+  assert.equal(readOnly.status, 403, readOnly.body);
+  const trash = await parityCall(adaToken, "drive.write", { op: "trash", key: "hello.txt" });
+  assert.equal(trash.status, 200, trash.body);
+  assert.deepEqual((await listView(adaToken, "active")).map((o) => o.object_key), ["pic.png"]);
+  assert.deepEqual((await listView(adaToken, "trash")).map((o) => o.object_key), ["hello.txt"]);
+  assert.deepEqual(await listView(adaToken, "starred"), []);
+  const restore = await parityCall(adaToken, "drive.write", { op: "restore", key: "hello.txt" });
+  assert.equal(restore.status, 200, restore.body);
+  assert.deepEqual(await listView(adaToken, "trash"), []);
+
+  const bobStar = await parityCall(bobToken, "drive.write", { op: "star", key: "hello.txt", starred: 1 });
+  assert.equal(bobStar.status, 404, bobStar.body);
+  assert.deepEqual(await listView(bobToken, "active"), []);
+
+  const events = await drive("GET", "/v1/parity?op=activity", adaToken, "drive.read");
+  assert.equal(events.status, 200, events.body);
+  const actions = JSON.parse(events.body).events.map((e) => e.action);
+  for (const action of ["upload", "star", "trash", "restore"]) assert.ok(actions.includes(action), `${action} in ${actions}`);
+  const bobEvents = await drive("GET", "/v1/parity?op=activity", bobToken, "drive.read");
+  assert.equal(JSON.parse(bobEvents.body).events.some((e) => e.object_key === "hello.txt" || e.object_key === "pic.png"), false);
+
+  const security = await drive("GET", "/v1/parity?op=security", adaToken, "drive.read");
+  assert.equal(security.status, 200, security.body);
+  assert.equal(JSON.parse(security.body).versions, "kept");
+  assert.equal(JSON.parse(security.body).grants, "cid");
 }
