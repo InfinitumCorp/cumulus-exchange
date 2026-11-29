@@ -3,13 +3,25 @@
  * created here. `https://cumuluscloud.app` is the only Cumulus origin this
  * process trusts, and only as that exact string.
  *
- * Cumulus://ID is not a second session in this repository. Sign-in is this
- * app's Better Auth session (`/api/auth/*`). Nothing here accepts a token,
- * cookie, or mailbox from another Infinitum product. The browser demo ledger
- * is a separate hardcoded label and is not that session.
+ * People sign in with Cumulus ID (id.cumuluscloud.app) through this app's
+ * Better Auth (`/api/auth/*`, see `cumulus-id.ts`); the session cookie is this
+ * origin's own. Nothing here accepts a cookie or mailbox from another Infinitum
+ * product. The browser demo ledger is a separate hardcoded label and is not
+ * that session.
  */
 export const CANONICAL_ORIGIN = "https://cumuluscloud.app";
 export const CANONICAL_HOST = "cumuluscloud.app";
+
+/**
+ * Origins that serve this app. drive.cumuluscloud.app is the canonical Drive
+ * host. exchange.cumuluscloud.app is the Data Exchange host. Cookies stay
+ * host-only; listing an origin here does not redirect any other host.
+ */
+export const SERVING_ORIGINS = [
+  CANONICAL_ORIGIN,
+  "https://drive.cumuluscloud.app",
+  "https://exchange.cumuluscloud.app",
+] as const;
 
 /** Not trusted origins, not cookie domains, and not live DNS from this repo. */
 export const PROPOSED_HOSTS = {
@@ -28,8 +40,8 @@ export function buildTrustedOrigins(input: {
 }): string[] {
   const preview = input.previewHosts.flatMap((host) => [host, `https://${host}`, `http://${host}`]);
   const listed = input.explicitBaseURL
-    ? [input.explicitBaseURL, CANONICAL_ORIGIN, ...input.localOrigins]
-    : [CANONICAL_ORIGIN, ...preview, ...input.localOrigins];
+    ? [input.explicitBaseURL, ...SERVING_ORIGINS, ...input.localOrigins]
+    : [...SERVING_ORIGINS, ...preview, ...input.localOrigins];
   const unique = [...new Set(listed.map((origin) => origin.trim()).filter(Boolean))];
   for (const origin of unique) {
     if (origin.includes("*") && origin.includes("cumuluscloud.app")) {

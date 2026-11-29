@@ -1,6 +1,10 @@
 /**
- * Free Cloudflare Worker. Serves the Vite console as static assets and proxies
- * Drive API calls to the Supabase Edge Function. No KV, D1, or R2.
+ * Drive API proxy to the Supabase Edge Function. No KV, D1, or R2.
+ * The deployed cumulus-cloud Worker is the console's own server build
+ * (NITRO_PRESET=cloudflare-module); `server/middleware/drive-proxy.ts` calls
+ * `driveProxy` so only Drive API paths reach the function and everything else,
+ * `/api/auth/*` included, stays with the console. `handleRequest` keeps the
+ * older static-assets mode for tests and local use.
  * This module does not call the live project unless SUPABASE_FUNCTION_URL is set
  * at deploy time. Tests pass their own fetch implementation.
  */
@@ -19,7 +23,17 @@ const HOP = new Set([
   "host",
 ]);
 
-const FORWARD = ["authorization", "x-cumulus-purpose", "x-cumulus-tenant", "content-type", "accept"];
+const FORWARD = [
+  "authorization",
+  "x-cumulus-purpose",
+  "x-cumulus-tenant",
+  "x-cumulus-keep-version",
+  "x-cumulus-preview-class",
+  "x-cumulus-sealed-name",
+  "x-share-password",
+  "content-type",
+  "accept",
+];
 const RESPONSE_PASS = new Set([
   "content-type",
   "content-disposition",
@@ -32,18 +46,25 @@ const METHODS = new Set(["GET", "HEAD", "PUT", "POST", "DELETE", "OPTIONS"]);
 
 const DEFAULT_ORIGINS = [
   "https://id.cumuluscloud.app",
+  "https://drive.cumuluscloud.app",
   "https://cloud.cumuluscloud.app",
   "https://mail.cumuluscloud.app",
 ];
+const CANONICAL_DRIVE_HOST = "drive.cumuluscloud.app";
+const LEGACY_CLOUD_HOST = "cloud.cumuluscloud.app";
 
 export function corsAllowlist(env) {
   const raw = env.CUMULUS_CORS_ORIGINS;
   if (raw == null || raw === "") {
-    return [
+    const origins = [
       originForHost(env.CUMULUS_ID_HOST, "id.cumuluscloud.app"),
-      originForHost(env.CUMULUS_CLOUD_HOST, "cloud.cumuluscloud.app"),
+      originForHost(env.CUMULUS_DRIVE_HOST, CANONICAL_DRIVE_HOST),
+      originForHost(env.CUMULUS_CLOUD_HOST, LEGACY_CLOUD_HOST),
       originForHost(env.CUMULUS_MAIL_HOST, "mail.cumuluscloud.app"),
     ];
+    const canonical = `https://${CANONICAL_DRIVE_HOST}`;
+    if (!origins.includes(canonical)) origins.push(canonical);
+    return origins;
   }
   const items = raw.split(",").map((item) => item.trim()).filter(Boolean);
   if (items.length === 0) return null;
@@ -91,11 +112,18 @@ export function functionBase(env) {
 
 export function route(url, env) {
   const path = url.pathname;
-  const cloudHost = String(env.CUMULUS_CLOUD_HOST || "cloud.cumuluscloud.app").toLowerCase();
-  const onCloud = url.hostname.toLowerCase() === cloudHost;
-  if (path === "/api" || path.startsWith("/api/")) {
-    const rest = path === "/api" ? "/" : path.slice("/api".length);
-    return { kind: "proxy", path: rest.startsWith("/") ? rest : `/${rest}` };
+  const host = url.hostname.toLowerCase();
+  const named = [env.CUMULUS_DRIVE_HOST, env.CUMULUS_CLOUD_HOST]
+    .map((item) => String(item || "").trim().toLowerCase())
+    .filter(Boolean);
+  // drive.cumuluscloud.app is the canonical storage host. cloud.cumuluscloud.app
+  // stays a Drive API host. Neither host is redirected to the other.
+  const onCloud = host === CANONICAL_DRIVE_HOST || host === LEGACY_CLOUD_HOST || named.includes(host);
+  // Only Drive API calls leave the console: /api/drive/v1/* (the console's cloud
+  // Drive) and /api/healthz. Other /api paths (/api/auth, the console's own
+  // /api/drive routes) belong to the console server.
+  if (path === "/api/healthz" || path.startsWith("/api/drive/v1/")) {
+    return { kind: "proxy", path: path.slice("/api".length) };
   }
   if (onCloud && (path === "/healthz" || path === "/v1" || path.startsWith("/v1/"))) {
     return { kind: "proxy", path };
@@ -155,6 +183,14 @@ function applyCors(headers, origin, allowlist) {
   for (const [name, value] of Object.entries(corsHeaders(origin, allowlist))) {
     headers.set(name, value);
   }
+}
+
+/** The Drive proxy response for a Drive API path, or null to let the console handle it. */
+export async function driveProxy(request, env) {
+  const url = new URL(request.url);
+  const decision = route(url, env);
+  if (decision.kind === "asset") return null;
+  return proxy(request, env, url, decision.path);
 }
 
 export async function handleRequest(request, env) {
