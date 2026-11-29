@@ -1,0 +1,8 @@
+# Context is the repository root; send only what cloud/Dockerfile copies.
+*
+!cloud/package.json
+!cloud/package-lock.json
+!cloud/src
+!cloud/migrations
+!src/lib/geo
+**/node_modules
