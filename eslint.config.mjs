@@ -17,6 +17,8 @@ export default tseslint.config(
       "src/routeTree.gen.ts",
       // Copy of infinitum-nexus/packages/firm/suite, linted and tested there.
       "src/lib/firm/firm-suite.js",
+      // Vendored, minified Amplitude Browser SDK (official build, not ours to lint).
+      "**/*.vendor.js",
     ],
   },
   js.configs.recommended,
