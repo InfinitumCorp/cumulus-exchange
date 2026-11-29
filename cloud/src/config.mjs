@@ -4,6 +4,8 @@
  * hosts. It does not call Cloudflare or change DNS.
  */
 
+import { isGeoEnabled } from "../../src/lib/geo/hook.mjs";
+
 export const DEFAULT_ROOT_DOMAIN = "cumuluscloud.app";
 /** Cumulus://ID client ids (cumulus-id `src/clients.ts`) whose access tokens Drive accepts. */
 export const DEFAULT_CID_AUDIENCES = ["cumulus-cloud", "cumulus-exchange", "cumulus-mail"];
@@ -80,6 +82,7 @@ export function loadConfig(env = process.env) {
     publicBaseUrl,
     corsOrigins,
     mailAddressDomain: rootDomain,
+    geoEnabled: isGeoEnabled(env),
   };
 }
 

@@ -42,8 +42,8 @@ services:
 
   drive:
     build:
-      context: ..
-      dockerfile: Dockerfile
+      context: ../..
+      dockerfile: cloud/Dockerfile
     environment:
       CUMULUS_BIND: 0.0.0.0
       CUMULUS_PORT: "8092"
