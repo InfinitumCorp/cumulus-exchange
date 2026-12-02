@@ -460,8 +460,10 @@ function SessionDriveView() {
   }
 
   // Back from Cumulus ID the session cookie is already set, so look for files at once.
+  // Runs once on mount only: `refresh` is rebuilt every render, so listing it would loop.
   useEffect(() => {
     void refresh().catch(() => setSignedIn(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Cumulus ID never gives this page a password, so sealing uses a separate Drive passphrase

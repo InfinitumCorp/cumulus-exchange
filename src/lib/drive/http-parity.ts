@@ -112,6 +112,10 @@ export async function driveOps(request: Request): Promise<Response> {
       await revokeGrant(owner, String(body.id ?? ""));
       return json(200, { revoked: body.id });
     }
+    if (action === "revoke-session") {
+      await revokeSession(owner, String(body.id ?? ""));
+      return json(200, { revoked: body.id });
+    }
     if (action === "identity") return json(200, await setIdentity(owner, String(body.cid ?? "")));
     if (action === "mail") {
       return json(201, await mailHandoff({

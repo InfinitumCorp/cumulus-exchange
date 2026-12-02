@@ -37,11 +37,6 @@ async function audit(actor: string, action: string, objectId: string | null) {
   );
 }
 
-function requireUuid(value: unknown, code: string): string {
-  if (typeof value !== "string" || !UUID.test(value)) throw new DriveError(400, code);
-  return value;
-}
-
 export interface DriveFolder {
   id: string;
   parentId: string | null;

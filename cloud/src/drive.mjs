@@ -66,7 +66,6 @@ export function createDrive(options) {
   const db = options.db;
   const storage = options.storage;
   const now = options.now ?? (() => new Date());
-  const metrics = options.metrics;
 
   async function putObject(tenant, bucket, objectKey, plaintext, contentType, extras = {}) {
     assertBucket(bucket);

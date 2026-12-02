@@ -301,6 +301,16 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   const sessionBody = (await sessions.json()) as { sessions: { id: string; token?: string }[] };
   assert.ok(sessionBody.sessions.length > 0);
   assert.equal("token" in sessionBody.sessions[0], false);
+  // A session belongs to its owner: another user's revoke finds nothing, and an unknown id is a 404.
+  const sessionId = sessionBody.sessions[0].id;
+  const strangerRevoke = await ops.driveOps(
+    authed("http://localhost:8080/api/drive/ops", cookieB, "POST", JSON.stringify({ op: "revoke-session", id: sessionId })),
+  );
+  assert.equal(strangerRevoke.status, 404);
+  const unknownRevoke = await ops.driveOps(
+    authed("http://localhost:8080/api/drive/ops", cookieA, "POST", JSON.stringify({ op: "revoke-session", id: randomUUID() })),
+  );
+  assert.equal(unknownRevoke.status, 404);
   const audit = await ops.driveOps(authed("http://localhost:8080/api/drive/ops?op=audit", cookieA));
   const events = ((await audit.json()) as { events: { action: string }[] }).events;
   assert.equal(events.some((event) => event.action === "upload_stored"), true);
