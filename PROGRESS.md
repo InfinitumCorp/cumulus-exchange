@@ -1,5 +1,34 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 14
+
+### Done
+- **`termExpiry` reads long duration words** (`src/lib/exchange/model.ts`). The round 13 finding is fixed: `30 days`,
+  `1 day`, `1 year` and `2 years` were silently read as the one-year fallback. The regex now accepts the long
+  forms after the short unit letter. The short forms (`30d`, `2y`, `CDAT-…-1y`) read exactly as before.
+  Words that only start with a unit letter (`10 dogs`) are still not read as a duration.
+- **Tests** (`src/lib/exchange/model.test.ts`, 2 new cases in the `termExpiry` block). They cover the long forms
+  and the unrelated-word case. No licensing, consent, split or UI code changed. The seeded terms all use `-1y`,
+  so no existing license changes its expiry.
+
+### Gates on this round
+- `npm run typecheck`: clean.
+- `npm run lint`: clean.
+- `npm test`: 205/205 (node suite) and 143/143 (strip-types suite, +2 new).
+- Production bundle and `npm run build`: not run. `npm run build` chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / next candidates
+- `suggestPrice` returns the upper middle of an even-sized peer set, not the arithmetic median (`[10, 20]` gives 20).
+  Left alone: changing it changes the price a seller is shown.
+- `dollarsToCents` rounds a half-cent input down (`1.005` gives 100 cents). Fixing it means choosing between
+  round-half-up and refusing sub-cent input, which is a product decision.
+- Partial scope withdrawal read gate (round 3 open finding). Still needs the a/b product decision.
+- Browser check of the Devices control (carried from rounds 9 to 13).
+- Sharing with another Cumulus ID still returns 501 by design.
+- Drive and Exchange as one product: no concrete slice identified that can be finished without a product decision.
+
 ## Round 13
 
 ### Done

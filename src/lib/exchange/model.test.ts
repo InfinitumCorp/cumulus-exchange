@@ -57,6 +57,17 @@ describe("termExpiry", () => {
     assert.equal(termExpiry("2y", from), new Date(Date.parse(from) + 2 * 365 * DAY).toISOString());
   });
 
+  it("reads the long unit words as well as the short form", () => {
+    assert.equal(termExpiry("30 days", from), "2026-01-31T00:00:00.000Z");
+    assert.equal(termExpiry("1 day", from), "2026-01-02T00:00:00.000Z");
+    assert.equal(termExpiry("1 year", from), "2027-01-01T00:00:00.000Z");
+    assert.equal(termExpiry("2 years", from), new Date(Date.parse(from) + 2 * 365 * DAY).toISOString());
+  });
+
+  it("does not read a duration out of an unrelated word", () => {
+    assert.equal(termExpiry("10 dogs may visit", from), new Date(Date.parse(from) + 365 * DAY).toISOString());
+  });
+
   it("falls back to one year when the terms name no duration", () => {
     assert.equal(termExpiry("perpetual research use", from), new Date(Date.parse(from) + 365 * DAY).toISOString());
   });

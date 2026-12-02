@@ -388,7 +388,8 @@ export function firmamentPreviewAppend(
 }
 
 export function termExpiry(terms: string, fromIso: string): string {
-  const match = terms.match(/(\d+)\s*(y|d)\b/i);
+  // Accepts the short form (`30d`, `2y`, `CDAT-x-1y`) and the long words (`30 days`, `1 year`, `2 years`).
+  const match = terms.match(/(\d+)\s*(y|d)(?:ears?|ays?)?\b/i);
   const start = Date.parse(fromIso);
   const day = 24 * 60 * 60 * 1000;
   const span = !match
