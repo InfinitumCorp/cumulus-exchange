@@ -442,6 +442,45 @@ describe("licensing guards", () => {
   });
 });
 
+describe("offer guards", () => {
+  const at = "2026-11-04T00:00:00.000Z";
+
+  it("the owner cannot offer on their own dataset, and nothing is recorded", () => {
+    const books = recordExistingListing(emptyBooks(), sample());
+    assert.throws(
+      () => offerLicense(books, { actorCid: "cid_alex", datasetId: "ds_unit", at }),
+      /does not offer to license their own dataset/,
+    );
+    assert.equal(books.licenses.length, 0);
+  });
+
+  it("one licensee holds one open offer at a time, and a second offer records nothing", () => {
+    let books = recordExistingListing(emptyBooks(), sample());
+    books = offerLicense(books, { actorCid: "cid_harbor", datasetId: "ds_unit", at });
+    const auditBefore = books.audit.filter((event) => event.action === "offer").length;
+    assert.throws(
+      () => offerLicense(books, { actorCid: "cid_harbor", datasetId: "ds_unit", at }),
+      /An open offer already exists/,
+    );
+    assert.equal(books.licenses.length, 1);
+    assert.equal(books.audit.filter((event) => event.action === "offer").length, auditBefore);
+    books = offerLicense(books, { actorCid: "cid_kepler", datasetId: "ds_unit", at });
+    assert.equal(books.licenses.length, 2);
+  });
+
+  it("refuses a zero, negative or fractional offer amount, and records nothing", () => {
+    const books = recordExistingListing(emptyBooks(), sample());
+    for (const amountCents of [0, -5, 1.5]) {
+      assert.throws(
+        () => offerLicense(books, { actorCid: "cid_harbor", datasetId: "ds_unit", at, amountCents }),
+        /positive integer number of cents/,
+      );
+    }
+    assert.equal(books.licenses.length, 0);
+    assert.equal(books.audit.filter((event) => event.action === "offer").length, 0);
+  });
+});
+
 describe("owner share guards", () => {
   const at = "2026-11-05T00:00:00.000Z";
 

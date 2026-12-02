@@ -1,5 +1,30 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 12
+
+### Done
+- **Offer guard tests** (`src/lib/exchange/lifecycle.test.ts`, new `offer guards` block, 3 cases). These pin
+  `offerLicense` guards that no test covered. No lifecycle code changed:
+  - the owner cannot offer on their own dataset (`does not offer to license their own dataset`), and nothing is recorded;
+  - a licensee holds one open offer at a time (`An open offer already exists`), a repeat records no license and no
+    audit row, and a different licensee can still offer;
+  - a zero, negative or fractional offer amount is refused (`positive integer number of cents`), and nothing is recorded.
+
+### Gates on this round
+- `npm run typecheck`: clean.
+- `npm run lint`: clean.
+- `npm test`: 205/205 (node suite) and 119/119 (strip-types suite, +3 new).
+- Production bundle and `npm run build`: not run this round. `npm run build` chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / next candidates
+- Partial scope withdrawal read gate (round 3 open finding). Still needs the a/b product decision. Option (a) is the
+  fail-closed choice, but it changes licensee-visible reads, so it was left alone again.
+- Browser check of the Devices control (carried from rounds 9 to 11).
+- Sharing with another Cumulus ID still returns 501 by design.
+- Drive and Exchange as one product: no concrete slice identified that can be finished without a product decision.
+
 ## Round 11
 
 ### Done
