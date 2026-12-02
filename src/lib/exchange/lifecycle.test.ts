@@ -150,6 +150,68 @@ describe("consent", () => {
     assert.equal(books.sales[0]?.status, "refunded");
     assert.equal(books.wallets.cid_harbor, 500_000);
   });
+
+  it("revoking a scope narrows an open offer so it can still be accepted", () => {
+    let books = recordExistingListing(emptyBooks(), sample("cid_kepler"));
+    books = offerLicense(books, {
+      actorCid: "cid_harbor",
+      datasetId: "ds_unit",
+      at: "2026-11-03T00:00:00.000Z",
+    });
+    books = setScope(books, {
+      actorCid: "cid_kepler",
+      datasetId: "ds_unit",
+      scope: "workflow_stats",
+      grant: false,
+      at: "2026-11-03T01:00:00.000Z",
+    });
+    const offer = books.licenses[0];
+    assert.ok(offer);
+    assert.equal(offer.phase, "offered");
+    assert.deepEqual(offer.scopes, ["usage_metrics"]);
+    books = acceptLicense(books, {
+      actorCid: "cid_kepler",
+      licenseId: offer.id,
+      at: "2026-11-03T02:00:00.000Z",
+    });
+    assert.equal(books.licenses[0]?.phase, "accepted");
+    assert.deepEqual(books.licenses[0]?.scopes, ["usage_metrics"]);
+  });
+
+  it("revoking the last scope an open offer names closes that offer", () => {
+    let books = recordExistingListing(emptyBooks(), sample("cid_kepler"));
+    books = setScope(books, {
+      actorCid: "cid_kepler",
+      datasetId: "ds_unit",
+      scope: "usage_metrics",
+      grant: false,
+      at: "2026-11-03T00:00:00.000Z",
+    });
+    books = offerLicense(books, {
+      actorCid: "cid_harbor",
+      datasetId: "ds_unit",
+      at: "2026-11-03T01:00:00.000Z",
+    });
+    const offer = books.licenses[0];
+    assert.deepEqual(offer?.scopes, ["workflow_stats"]);
+    books = setScope(books, {
+      actorCid: "cid_kepler",
+      datasetId: "ds_unit",
+      scope: "usage_metrics",
+      grant: true,
+      at: "2026-11-03T02:00:00.000Z",
+    });
+    books = setScope(books, {
+      actorCid: "cid_kepler",
+      datasetId: "ds_unit",
+      scope: "workflow_stats",
+      grant: false,
+      at: "2026-11-03T03:00:00.000Z",
+    });
+    assert.equal(books.licenses[0]?.phase, "revoked");
+    assert.equal(books.datasets[0]?.status, "listed");
+    assert.equal(books.wallets.cid_harbor, 500_000);
+  });
 });
 
 describe("tenant isolation", () => {

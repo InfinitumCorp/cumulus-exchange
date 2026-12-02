@@ -567,10 +567,13 @@ export function setScope(
     }
     return next;
   }
-  const accepted = next.licenses.filter(
-    (license) => license.datasetId === dataset.id && license.phase === "accepted",
+  // Open offers name the scopes they were made for. Narrow them the same way as
+  // accepted CDATs, so an offer never names a scope the owner has withdrawn.
+  const open = next.licenses.filter(
+    (license) =>
+      license.datasetId === dataset.id && (license.phase === "accepted" || license.phase === "offered"),
   );
-  for (const license of accepted) {
+  for (const license of open) {
     const kept = license.scopes.filter((scope) => scopes.includes(scope));
     if (kept.length === 0) {
       next = revokeLicense(next, { actorCid: input.actorCid, licenseId: license.id, at: input.at });
