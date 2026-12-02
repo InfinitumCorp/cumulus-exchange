@@ -1,5 +1,41 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 3
+
+### Done
+- **Licensing guard tests** (`src/lib/exchange/lifecycle.test.ts`, new `licensing guards` block, 5 cases).
+  These pin invariants the lifecycle already enforced but no test covered:
+  - only the owner can accept an offer or change consent (`TenantIsolationError` for the licensee);
+  - a third party cannot revoke someone else's license;
+  - accept refuses when the licensee's preview balance is short;
+  - a sold dataset takes no second offer until the owner re-opts in;
+  - a fully withdrawn dataset is unlisted, and relists when a scope is granted again, with offers
+    naming only the regranted scope.
+  No lifecycle code changed; all five pass against current behaviour.
+
+### Gates on this round
+- `npm run typecheck`: clean.
+- `npm run lint`: 0 errors, 0 warnings.
+- `npm test`: 205/205 (node suite) and 101/101 (strip-types suite, +5 new).
+- Production bundle: `vite build` via `with-app-env.mjs` succeeds. `npm run build` was not run because it
+  chains `db:migrate`. `npm exec` was used to put `vite` on PATH for the wrapper.
+- `src/routeTree.gen.ts` was already modified in the working tree before this round and is not part of
+  this commit.
+
+### Open finding (needs a product decision, not changed)
+- **Partial scope withdrawal does not stop a licensee's reads.** `readRows` in `lifecycle.ts` gates on an
+  active token only. When the owner withdraws one scope from an accepted license, `setScope` narrows
+  `license.scopes` and keeps the CDAT alive, so the licensee still reads every row of the dataset.
+  Rows carry no per-scope tag, so the code cannot filter by scope. The options are: (a) deny reads for
+  any narrowed license, or (b) tag rows by scope and filter. Either changes licensee-visible behaviour,
+  so this round leaves it alone. The brief asks that opt-in stay exactly as designed.
+
+### Not done / next candidates
+- Resolve the partial-withdrawal read gate above (decide a/b, then add a test).
+- Drive sign-out-this-device control (`revoke-session` op is routed; no UI calls it). Keep it inside the
+  existing layout.
+- Sharing with another Cumulus ID returns 501 by design (`drive-client.ts` refusal copy). Still open.
+
 ## Round 2
 
 ### Done

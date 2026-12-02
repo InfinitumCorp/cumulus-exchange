@@ -361,6 +361,85 @@ describe("license lifecycle", () => {
   });
 });
 
+describe("licensing guards", () => {
+  const at = "2026-11-04T00:00:00.000Z";
+
+  it("only the owner can accept an offer or change consent", () => {
+    let books = recordExistingListing(emptyBooks(), sample());
+    books = offerLicense(books, { actorCid: "cid_harbor", datasetId: "ds_unit", at });
+    const offer = books.licenses[0];
+    assert.ok(offer);
+    assert.throws(
+      () => acceptLicense(books, { actorCid: "cid_harbor", licenseId: offer.id, at }),
+      TenantIsolationError,
+    );
+    assert.throws(
+      () =>
+        setScope(books, {
+          actorCid: "cid_harbor",
+          datasetId: "ds_unit",
+          scope: "usage_metrics",
+          grant: false,
+          at,
+        }),
+      TenantIsolationError,
+    );
+  });
+
+  it("a third party cannot revoke someone else's license", () => {
+    let books = recordExistingListing(emptyBooks(), sample());
+    books = offerLicense(books, { actorCid: "cid_harbor", datasetId: "ds_unit", at });
+    const offer = books.licenses[0];
+    assert.ok(offer);
+    assert.throws(
+      () => revokeLicense(books, { actorCid: "cid_kepler", licenseId: offer.id, at }),
+      TenantIsolationError,
+    );
+  });
+
+  it("refuses to accept when the licensee's preview balance is short", () => {
+    let books = recordExistingListing(emptyBooks(), sample());
+    books = offerLicense(books, { actorCid: "cid_harbor", datasetId: "ds_unit", at });
+    const offer = books.licenses[0];
+    assert.ok(offer);
+    books = { ...books, wallets: { ...books.wallets, cid_harbor: 0 } };
+    assert.throws(
+      () => acceptLicense(books, { actorCid: "cid_alex", licenseId: offer.id, at }),
+      /balance is short/,
+    );
+  });
+
+  it("a sold dataset takes no second offer until the owner re-opts in", () => {
+    let books = recordExistingListing(emptyBooks(), sample());
+    books = offerLicense(books, { actorCid: "cid_harbor", datasetId: "ds_unit", at });
+    const offer = books.licenses[0];
+    assert.ok(offer);
+    books = acceptLicense(books, { actorCid: "cid_alex", licenseId: offer.id, at });
+    assert.equal(books.datasets[0]?.status, "sold");
+    assert.throws(
+      () => offerLicense(books, { actorCid: "cid_kepler", datasetId: "ds_unit", at }),
+      /Only a listed dataset/,
+    );
+  });
+
+  it("a fully withdrawn dataset is unlisted, then relisted when a scope is granted again", () => {
+    let books = recordExistingListing(emptyBooks(), sample());
+    for (const scope of ["usage_metrics", "workflow_stats"]) {
+      books = setScope(books, { actorCid: "cid_alex", datasetId: "ds_unit", scope, grant: false, at });
+    }
+    assert.equal(books.datasets[0]?.status, "revoked");
+    assert.throws(
+      () => offerLicense(books, { actorCid: "cid_harbor", datasetId: "ds_unit", at }),
+      /Only a listed dataset/,
+    );
+    books = setScope(books, { actorCid: "cid_alex", datasetId: "ds_unit", scope: "usage_metrics", grant: true, at });
+    assert.equal(books.datasets[0]?.status, "listed");
+    assert.deepEqual(books.datasets[0]?.scopes, ["usage_metrics"]);
+    books = offerLicense(books, { actorCid: "cid_harbor", datasetId: "ds_unit", at });
+    assert.deepEqual(books.licenses[0]?.scopes, ["usage_metrics"]);
+  });
+});
+
 describe("seed chain and catalog stream", () => {
   it("links the preview ledger and places an open offer on Alex's listing", () => {
     const books = seedBooks();
