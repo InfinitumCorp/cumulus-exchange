@@ -1,5 +1,31 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 7
+
+### Done
+- No code change this round. I looked for the next unfinished item and found only items that need a
+  product decision or a larger UI change, so I did not start them overnight:
+  - **Partial scope withdrawal read gate** (round 3 open finding). Still blocked on the a/b decision.
+    `readRows` only checks for an active token. A narrowed license keeps reading all rows. Option (a)
+    would change what licensees can read after a withdrawal, which the brief forbids without a decision.
+  - **Drive "sign out this device"**. The `sessions` and `revoke-session` ops are routed
+    (`src/lib/drive/http-parity.ts`), but `drive.tsx` calls neither. Wiring it needs a new control inside
+    the existing layout and a browser check. Neither was done here.
+  - **Sharing with another Cumulus ID** returns 501 by design (`drive-client.test.ts` pins the copy).
+  - **Scope registry for `publishDataset`**. There is still no registry to validate against.
+- Grep for TODO, FIXME and stub markers in `src/`, `cloud/` and `docs/` found no unfinished code.
+
+### Gates on this round
+- `npm run typecheck`: clean.
+- `npm run lint`: clean.
+- `npm test`: 205/205 (node suite) and 112/112 (strip-types suite).
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids.
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Decision needed before the next round
+- Choose (a) deny reads for any narrowed license, or (b) tag rows by scope and filter. Then the
+  partial-withdrawal read gate can be built with a test.
+
 ## Round 6
 
 ### Done
