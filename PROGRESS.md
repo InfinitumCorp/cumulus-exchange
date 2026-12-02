@@ -1,5 +1,30 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 4
+
+### Done
+- **Soulbound CDAT guard tests** (`src/lib/exchange/lifecycle.test.ts`, new `soulbound CDAT guards`
+  block, 4 cases). These pin enforcement the lifecycle already had but no test covered:
+  - a third party cannot record a rejected transfer (`TenantIsolationError`), and the audit log is unchanged;
+  - an unknown CDAT id is refused (`LifecycleError`);
+  - a rejected transfer leaves the licensee and the burn state unchanged, and the licensee can still read;
+  - once the owner revokes and the CDAT burns, the licensee loses read access (`TenantIsolationError`).
+  No lifecycle code changed.
+
+### Gates on this round
+- `npm run typecheck`: clean.
+- `npm run lint`: clean.
+- `npm test`: 205/205 (node suite) and 105/105 (strip-types suite, +4 new).
+- Production bundle: `vite build` through `with-app-env.mjs` succeeds. `npm run build` was not run because
+  it chains `db:migrate`, which the brief forbids.
+- `src/routeTree.gen.ts` is still modified in the working tree from earlier rounds and is not part of this commit.
+
+### Not done / next candidates
+- Partial scope withdrawal read gate (round 3 open finding). Still needs a product decision (a or b).
+- Drive "sign out this device" control. Still open, and it must stay inside the existing layout.
+- Sharing with another Cumulus ID still returns 501 by design.
+- 85% owner share: the split math and its tests already exist. Nothing sets `revSharePct` away from `REV_SHARE`.
+
 ## Round 3
 
 ### Done

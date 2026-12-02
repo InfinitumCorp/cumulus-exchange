@@ -4,6 +4,7 @@ import {
   acceptLicense,
   auditVisibleTo,
   emptyBooks,
+  LifecycleError,
   offerLicense,
   readRows,
   recordExistingListing,
@@ -437,6 +438,79 @@ describe("licensing guards", () => {
     assert.deepEqual(books.datasets[0]?.scopes, ["usage_metrics"]);
     books = offerLicense(books, { actorCid: "cid_harbor", datasetId: "ds_unit", at });
     assert.deepEqual(books.licenses[0]?.scopes, ["usage_metrics"]);
+  });
+});
+
+describe("soulbound CDAT guards", () => {
+  const at = "2026-11-07T00:00:00.000Z";
+
+  function acceptedBooks() {
+    let books = recordExistingListing(emptyBooks(), sample());
+    books = offerLicense(books, { actorCid: "cid_harbor", datasetId: "ds_unit", at });
+    const offer = books.licenses[0];
+    assert.ok(offer);
+    books = acceptLicense(books, { actorCid: "cid_alex", licenseId: offer.id, at });
+    return { books, offerId: offer.id };
+  }
+
+  it("a third party cannot record a rejected transfer, and nothing is audited", () => {
+    const { books } = acceptedBooks();
+    const token = books.tokens[0];
+    assert.ok(token);
+    const auditBefore = books.audit.length;
+    assert.throws(
+      () =>
+        recordRejectedTransfer(books, {
+          actorCid: "cid_kepler",
+          tokenId: token.tokenId,
+          toCid: "cid_kepler",
+          at,
+        }),
+      TenantIsolationError,
+    );
+    assert.equal(books.audit.length, auditBefore);
+    assert.equal(books.tokens[0]?.licensee, "cid_harbor");
+  });
+
+  it("an unknown CDAT cannot be the subject of a transfer record", () => {
+    const { books } = acceptedBooks();
+    assert.throws(
+      () =>
+        recordRejectedTransfer(books, {
+          actorCid: "cid_harbor",
+          tokenId: "tok_missing",
+          toCid: "cid_north",
+          at,
+        }),
+      LifecycleError,
+    );
+  });
+
+  it("a rejected transfer leaves the licensee's read access unchanged", () => {
+    const { books } = acceptedBooks();
+    const token = books.tokens[0];
+    assert.ok(token);
+    const rejected = recordRejectedTransfer(books, {
+      actorCid: "cid_harbor",
+      tokenId: token.tokenId,
+      toCid: "cid_north",
+      at,
+    });
+    assert.equal(rejected.tokens[0]?.licensee, "cid_harbor");
+    assert.equal(rejected.tokens[0]?.burned, false);
+    assert.equal(readRows(rejected, "cid_harbor", "ds_unit").length, 2);
+  });
+
+  it("the licensee loses read access once the CDAT is burned", () => {
+    const { books, offerId } = acceptedBooks();
+    assert.equal(readRows(books, "cid_harbor", "ds_unit").length, 2);
+    const revoked = revokeLicense(books, {
+      actorCid: "cid_alex",
+      licenseId: offerId,
+      at: "2026-11-07T05:00:00.000Z",
+    });
+    assert.equal(revoked.tokens[0]?.burned, true);
+    assert.throws(() => readRows(revoked, "cid_harbor", "ds_unit"), TenantIsolationError);
   });
 });
 
