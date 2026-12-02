@@ -1,5 +1,42 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 19
+
+### Done
+- **Tests for the upload gate** (`src/lib/drive/magic.test.ts`, new, 16 cases, added to the strip-types list in
+  `package.json`). `src/lib/drive/magic.ts` decides which bytes are accepted (`service.ts` refuses a file unless
+  `isAllowedType` and `magicMatches` both pass) and how display names are cleaned (`http.ts`, `parity.ts`). Only one
+  MP4/WebM case was pinned before, in `seal.test.ts`. The new cases pin:
+  - `isAllowedType`: allowlisted types pass; SVG, executables, case variants and empty strings are refused;
+  - `magicMatches` for JPEG, PNG, GIF (87a/89a), WebP (RIFF plus WEBP at offset 8), PDF, WebM, the sealed format
+    (version byte 1, at least 33 bytes) and MP4 (needs more than 12 bytes and an `ftyp` box);
+  - text and CSV refuse NUL bytes, invalid UTF-8 and HTML or SVG markup, including after leading whitespace and in
+    mixed case; JSON must parse;
+  - `sanitizeDisplayName`: removes `/`, `\` and control characters, strips `..`, falls back to `file`, caps at 180;
+  - `acceptDisplayName`: keeps a well-formed `cmls1.` sealed label, sanitises anything that only looks sealed.
+  No code, UI, layout or branding changed.
+
+### Checked and left alone
+- `src/lib/drive/http.ts` and `src/lib/drive/parity.ts` already route display names through these helpers. No gap found.
+- The open product decisions are unchanged: `suggestPrice` upper middle, `dollarsToCents` half-cent rounding,
+  and the Devices browser check. None was changed this round.
+- Still untested, and not pure logic: `src/lib/exchange/conjure.ts` (a server-function wrapper around an external
+  service) and `src/lib/drive/sync-design.ts` (a deferred stub).
+
+### Gates on this round
+- `npm run typecheck`: clean.
+- `npm run lint`: clean.
+- `npm test`: 205/205 (node suite) and 188/188 (strip-types suite, +16 new). The new file also passes on its own (16/16).
+- Production bundle and `npm run build`: not run. `npm run build` chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / next candidates
+- Product decisions still open: `suggestPrice` median, `dollarsToCents` half-cent rounding.
+- Browser check of the Devices control (carried from rounds 9 to 18).
+- Sharing with another Cumulus ID still returns 501 by design.
+- Drive and Exchange as one product: no concrete slice identified that can be finished without a product decision.
+
 ## Round 18
 
 ### Done
