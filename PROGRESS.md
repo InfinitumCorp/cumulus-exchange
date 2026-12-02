@@ -1,5 +1,37 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 24
+
+### Done
+- **Tests for the local blob store** (`src/lib/drive/local-blob.test.ts`, new, 11 cases, added to the
+  `test:drive` script in `package.json`, which registers the `@/` alias hook). `src/lib/drive/local-blob.ts` holds
+  the filesystem jail for Drive bytes and had no test. The new cases pin:
+  - `prepareBlobRoot`: refuses a relative path, refuses a directory inside the repo, creates a `0700` directory
+    outside the repo, and refuses a root that is a symlink;
+  - `localBlobStore`: put/get/exists round trip; objects written `0600`; a second put to the same key is refused
+    with `409 object_collision` and the first bytes survive; remove is idempotent; distinct keys stay separate;
+    keys outside the `drive/<sha256>/<uuid>` shape (traversal, absolute paths, empty) are rejected with
+    `object_key_rejected`; a symlink planted at the object path is refused with `storage_path_rejected` and the
+    file it points to is not written.
+  No production code, UI, layout or branding changed.
+
+### Gates on this round
+- `npm run typecheck`: clean.
+- `npm run lint`: clean.
+- `npm test`: 205/205 (node suite) and 206/206 (strip-types suite). The new file is not in `npm test`; it runs in
+  `npm run test:drive`: 16/16 (the 11 new cases plus the existing 5).
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / next candidates
+- Product decisions still open: `suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding.
+- `src/lib/drive/config.ts` (`readDriveConfig`) has no test. It reads env vars, so it needs a save and restore
+  of `process.env` around each case. Next candidate.
+- Browser check of the Devices control (carried from rounds 9 to 23).
+- Sharing with another Cumulus ID still returns 501 by design.
+- Drive and Exchange as one product: no concrete slice identified that can be finished without a product decision.
+
 ## Round 23
 
 ### Done
