@@ -1,5 +1,33 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 11
+
+### Done
+- **Publish consent scope validation** (`src/lib/exchange/lifecycle.ts`, `publishDataset`). This closes the
+  "publish accepts any scope string" gap from round 6. A listing now:
+  - keeps each scope once (`[...new Set(scopes)]`). Before, a duplicate scope created two consent
+    decisions and two `scope_grant` audit rows for the same scope;
+  - refuses any scope that is not plain snake_case (`/^[a-z][a-z0-9_]{0,63}$/`) with `Invalid scope name`,
+    and records nothing. The UI's scope list comes from the seed templates, which all match this pattern.
+- **Tests** (`src/lib/exchange/lifecycle.test.ts`, inside `publish opt-in guards`, 2 new cases): duplicate
+  scopes collapse to one decision and one audit row, and five malformed names are refused with no records.
+  No UI, layout, branding or consent-model change.
+
+### Gates on this round
+- `npm run typecheck`: clean.
+- `npm run lint`: clean.
+- `npm test`: 205/205 (node suite) and 116/116 (strip-types suite, +2 new).
+- Production bundle: `npm exec -- node scripts/with-app-env.mjs vite build` succeeds. `npm run build` was not run
+  because it chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / next candidates
+- Partial scope withdrawal read gate (round 3 open finding). Still needs the a/b product decision.
+- Browser check of the Devices control (carried from rounds 9 and 10).
+- Sharing with another Cumulus ID still returns 501 by design.
+- The Cloud Drive view has no device list (its sessions are not in the cloud plane's session store).
+
 ## Round 10
 
 ### Done

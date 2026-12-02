@@ -539,6 +539,23 @@ describe("publish opt-in guards", () => {
     assert.equal(books.licenses.length, 0);
     assert.equal(books.sales.length, 0);
   });
+
+  it("keeps each consent scope once, so a duplicate cannot leave a second grant behind", () => {
+    const books = publishDataset(emptyBooks(), { ...base, scopes: ["usage_metrics", "usage_metrics"] });
+    const dataset = books.datasets[0];
+    assert.deepEqual(dataset?.scopes, ["usage_metrics"]);
+    assert.equal(books.consents[0]?.decisions.length, 1);
+    assert.equal(books.audit.filter((event) => event.action === "scope_grant").length, 1);
+  });
+
+  it("refuses a scope name that is not plain snake_case, and records nothing", () => {
+    for (const scope of ["Usage Metrics", "usage-metrics", "../secrets", "", "a".repeat(65)]) {
+      const books = emptyBooks();
+      assert.throws(() => publishDataset(books, { ...base, scopes: [scope] }), /Invalid scope name/, scope);
+      assert.equal(books.datasets.length, 0);
+      assert.equal(books.consents.length, 0);
+    }
+  });
 });
 
 describe("soulbound CDAT guards", () => {

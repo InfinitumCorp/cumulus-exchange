@@ -214,6 +214,8 @@ export function recordExistingListing(books: Books, dataset: Dataset, at = datas
   };
 }
 
+const SCOPE_NAME = /^[a-z][a-z0-9_]{0,63}$/;
+
 export function publishDataset(
   books: Books,
   input: {
@@ -234,6 +236,12 @@ export function publishDataset(
 ): Books {
   assertPreviewTenant(input.actorCid);
   if (input.scopes.length === 0) throw new LifecycleError("Opt in to at least one scope");
+  // Scope names are the consent vocabulary. Keep each once, and refuse anything that is not a
+  // plain snake_case name, so a listing can never carry a malformed or duplicated consent scope.
+  const scopes = [...new Set(input.scopes)];
+  for (const scope of scopes) {
+    if (!SCOPE_NAME.test(scope)) throw new LifecycleError(`Invalid scope name: ${JSON.stringify(scope)}`);
+  }
   const rows = applyRecipe(input.rows, input.recipe);
   const columns = columnsOf(rows);
   if (columns.length === 0) {
@@ -259,7 +267,7 @@ export function publishDataset(
     revSharePct: REV_SHARE,
     status: "listed",
     createdAt: input.at,
-    scopes: input.scopes.slice(),
+    scopes,
     region: input.region,
     modality: input.modality,
     topics: input.topics,
