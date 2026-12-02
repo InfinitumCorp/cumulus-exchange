@@ -1,5 +1,46 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 20
+
+### Done
+- **Tests for the @conjure client** (`src/lib/exchange/conjure-client.test.ts`, new, 17 cases, added to the
+  strip-types list in `package.json`). The client is `server/conjure/conjure.mjs`, a vendored copy that
+  `src/lib/exchange/conjure.ts` wraps. Its pure helpers and the request path had no test. The new cases pin:
+  - `parseConjureMention`: the question after the mention, the text before it when nothing follows (with the
+    before-text kept as context when a question follows), a bare mention, emails and longer handles ignored,
+    non-string input, whitespace collapse, and the 500-character cap;
+  - `formatForecast`: a finished forecast (percent, drivers and signals capped at three), a failed forecast and
+    a running one;
+  - `createConjure`: the constructor refuses a missing url or key; `handleMention` returns null with no call when
+    there is no mention, and asks for a question without a call when the mention is bare; `wait: false` posts
+    once with the bearer key and the merged context; polling reaches `done` and formats the reply; a 429 becomes
+    a `ConjureApiError` with the service message.
+  The tests inject a fake `fetch` and a 1 ms poll interval, so no network is used. `server/conjure/conjure.mjs`
+  is not edited (its header says the source of truth is the Conjure repo).
+
+### Checked and left alone
+- `src/lib/exchange/conjure.ts` (the server-function wrapper) still has no test. It needs the TanStack server
+  function runtime and the auth middleware, so it is not pure logic.
+- `src/lib/drive/sync-design.ts` is a deferred stub. Nothing to test yet.
+- The open product decisions are unchanged: `suggestPrice` upper middle, `dollarsToCents` half-cent rounding,
+  and the Devices browser check. None was changed this round.
+
+### Gates on this round
+- `npm run typecheck`: clean.
+- `npm run lint`: clean.
+- `npm test`: 205/205 (node suite) and 205/205 (strip-types suite, +17 new).
+- `npm exec -- node scripts/with-app-env.mjs vite build`: succeeds. `npm run build` was not run because it chains
+  `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / next candidates
+- Product decisions still open: `suggestPrice` median, `dollarsToCents` half-cent rounding.
+- Browser check of the Devices control (carried from rounds 9 to 19).
+- Partial scope withdrawal read gate (round 3 open finding). Still needs the a/b product decision.
+- Sharing with another Cumulus ID still returns 501 by design.
+- Drive and Exchange as one product: no concrete slice identified that can be finished without a product decision.
+
 ## Round 19
 
 ### Done
