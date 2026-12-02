@@ -1,5 +1,38 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 17
+
+### Done
+- **Tests for the catalog preview feed** (`src/lib/exchange/stream.test.ts`, new, 13 cases, added to the
+  strip-types list in `package.json`). `src/lib/exchange/stream.ts` had no test, and the catalog map uses it
+  (`src/components/exchange/catalog-map.tsx`). The new cases pin:
+  - `positionOf`: bounding-box centre, and the region-centre fallback;
+  - `assetFixes`: only `listed` and `sold` datasets are kept; aggregates are `dataset`, other modalities `asset`;
+  - `drift`: aggregates never move; asset steps are bounded and repeat every eight ticks;
+  - `encodeSse` / `decodeSse`: round trip, and `null` for no data line, bad JSON, wrong types, and a missing
+    timestamp defaulting to `""`;
+  - `createPreviewFeed`: ticks arrive on the interval, none after `stop()`, and `snapshot()` returns copies.
+  No stream, UI, layout or branding code changed.
+
+### Checked and left alone
+- The open product decisions are unchanged: `suggestPrice` upper middle, `dollarsToCents` half-cent rounding,
+  and the Devices browser check. None was changed this round.
+- The only "501" in `src/` is the deliberate Cumulus ID sharing refusal, pinned by `drive-client.test.ts`.
+
+### Gates on this round
+- `npm run typecheck`: clean.
+- `npm run lint`: clean.
+- `npm test`: 205/205 (node suite) and 160/160 (strip-types suite, +13 new).
+- Production bundle and `npm run build`: not run. `npm run build` chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / next candidates
+- Product decisions still open: `suggestPrice` median, `dollarsToCents` half-cent rounding.
+- Browser check of the Devices control (carried from rounds 9 to 16).
+- Sharing with another Cumulus ID still returns 501 by design.
+- Drive and Exchange as one product: no concrete slice identified that can be finished without a product decision.
+
 ## Round 16
 
 ### Done
