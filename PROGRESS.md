@@ -1,5 +1,33 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 16
+
+### Done
+- **Regression test for a non-JSON gateway reply** (`src/lib/exchange/scalvs.test.ts`, 1 new case). A 502 HTML body
+  from the OpenClaw gateway must come back as a readable `error` and must not echo the gateway token. The test passes
+  today: the route layer turns the upstream failure into a JSON error before `askScalvsFor` parses it. No code changed.
+  The test pins that behaviour so a future change to the route cannot leak a raw body or a parse exception.
+
+### Checked and left alone
+- `src/lib/exchange/search-core.ts`, `mentions.ts`, `scalvs-core.ts`: same route-level handling as above. No gap found.
+- `model.ts` helpers (`termExpiry`, `filterRows`, `rollup`, `applyRecipe`, `canRead`): re-read, no new defect found.
+- The open product decisions are unchanged: `suggestPrice` upper middle, `dollarsToCents` half-cent rounding,
+  and the Devices browser check. None was changed this round.
+
+### Gates on this round
+- `npm run typecheck`: clean.
+- `npm run lint`: clean.
+- `npm test`: 205/205 (node suite) and 147/147 (strip-types suite, +1 new).
+- Production bundle and `npm run build`: not run. `npm run build` chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / next candidates
+- Product decisions still open: `suggestPrice` median, `dollarsToCents` half-cent rounding.
+- Browser check of the Devices control (carried from rounds 9 to 15).
+- Sharing with another Cumulus ID still returns 501 by design.
+- Drive and Exchange as one product: no concrete slice identified that can be finished without a product decision.
+
 ## Round 15
 
 ### Done

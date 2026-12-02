@@ -37,6 +37,14 @@ describe("@scalvs / @scalus in the Exchange catalog search", () => {
     assert.match(out.error ?? "", /OPENCLAW_GATEWAY_URL/);
   });
 
+  it("returns a readable error when the gateway answers with a non-JSON body", async () => {
+    const fetchImpl = (async () => new Response("<html>502 Bad Gateway</html>", { status: 502 })) as unknown as typeof fetch;
+    const out = await askScalvsFor(ENV, { text: "@scalvs book Friday", user: "u_1" }, { fetch: fetchImpl });
+    assert.equal(typeof out.error, "string");
+    assert.ok(out.error && out.error.length > 0);
+    assert.ok(!JSON.stringify(out).includes("tok_secret"));
+  });
+
   it("asks for a task after a bare @scalvs", async () => {
     const out = await askScalvsFor(ENV, { text: "@scalvs", user: "u_1" }, { fetch: (async () => new Response("{}")) as unknown as typeof fetch });
     assert.match(out.error ?? "", /Tell SCALVS what to do/);
