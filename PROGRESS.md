@@ -1,5 +1,41 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 13
+
+### Done
+- **Pure model helper tests** (`src/lib/exchange/model.test.ts`, new, 22 cases, added to the strip-types list in
+  `package.json`). Until now no test covered these helpers in `src/lib/exchange/model.ts`:
+  - `termExpiry`: `CDAT-…-1y`, `7d`, `2y`, and the one-year fallback when the terms name no duration;
+  - `isActiveToken` and `canRead`: owner read, active soulbound token, burned or expired token, another dataset,
+    and a stranger. `canRead` agrees with the licensee gate in `readRows`;
+  - `splitAmount` / `splitRevenueCents` edges: 0% and 100% owner share, negative amounts, out-of-range percentages;
+  - `filterRows`: empty expression, equality, numeric comparisons, `and`, `contains`, bare-word search, and
+    refusal of numeric comparisons on text and of unknown fields;
+  - `rollup`, `applyRecipe` (drop, redact, bucket, source rows untouched), `columnsOf`;
+  - `suggestPrice` (fallback, revoked peers ignored), `meaningScore` ordering, `enclaveReceipt` determinism.
+  No model code changed; no UI, layout or branding change.
+
+### Observed, not changed (needs a decision)
+- `termExpiry` only reads `Nd` / `Ny` tokens (word boundary after the unit). Terms such as `30 days` silently
+  fall back to one year. Every seeded term uses the `-1y` form, so nothing breaks today.
+- `suggestPrice` returns the upper middle of an even-sized peer set, not the arithmetic median (`[10, 20]` gives 20).
+- `dollarsToCents` uses `toFixed(2)`, so a half-cent input such as `1.005` rounds down to `100` cents.
+
+### Gates on this round
+- `npm run typecheck`: clean.
+- `npm run lint`: clean.
+- `npm test`: 205/205 (node suite) and 141/141 (strip-types suite, +22 new).
+- Production bundle: `npm exec -- node scripts/with-app-env.mjs vite build` succeeds. `npm run build` was not run
+  because it chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / next candidates
+- Partial scope withdrawal read gate (round 3 open finding). Still needs the a/b product decision.
+- Browser check of the Devices control (carried from rounds 9 to 12).
+- Sharing with another Cumulus ID still returns 501 by design.
+- Drive and Exchange as one product: no concrete slice identified that can be finished without a product decision.
+
 ## Round 12
 
 ### Done
