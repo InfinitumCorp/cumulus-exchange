@@ -216,6 +216,69 @@ describe("consent", () => {
   });
 });
 
+describe("partial withdrawal read gate", () => {
+  it("a licensee loses read access when the owner withdraws one scope from an accepted CDAT", () => {
+    let books = recordExistingListing(emptyBooks(), sample());
+    books = offerLicense(books, { actorCid: "cid_harbor", datasetId: "ds_unit", at: "2026-11-05T00:00:00.000Z" });
+    const offer = books.licenses[0];
+    assert.ok(offer);
+    books = acceptLicense(books, { actorCid: "cid_alex", licenseId: offer.id, at: "2026-11-05T01:00:00.000Z" });
+    assert.equal(readRows(books, "cid_harbor", "ds_unit").length, 2);
+    books = setScope(books, {
+      actorCid: "cid_alex",
+      datasetId: "ds_unit",
+      scope: "workflow_stats",
+      grant: false,
+      at: "2026-11-05T02:00:00.000Z",
+    });
+    assert.equal(books.licenses[0]?.phase, "accepted");
+    assert.equal(books.tokens[0]?.burned, false);
+    assert.throws(() => readRows(books, "cid_harbor", "ds_unit"), TenantIsolationError);
+    assert.equal(readRows(books, "cid_alex", "ds_unit").length, 2);
+  });
+
+  it("regranting the withdrawn scope does not restore a narrowed CDAT's reads", () => {
+    let books = recordExistingListing(emptyBooks(), sample());
+    books = offerLicense(books, { actorCid: "cid_harbor", datasetId: "ds_unit", at: "2026-11-05T00:00:00.000Z" });
+    const offer = books.licenses[0];
+    assert.ok(offer);
+    books = acceptLicense(books, { actorCid: "cid_alex", licenseId: offer.id, at: "2026-11-05T01:00:00.000Z" });
+    books = setScope(books, {
+      actorCid: "cid_alex",
+      datasetId: "ds_unit",
+      scope: "workflow_stats",
+      grant: false,
+      at: "2026-11-05T02:00:00.000Z",
+    });
+    books = setScope(books, {
+      actorCid: "cid_alex",
+      datasetId: "ds_unit",
+      scope: "workflow_stats",
+      grant: true,
+      at: "2026-11-05T03:00:00.000Z",
+    });
+    assert.deepEqual(books.licenses[0]?.scopes, ["usage_metrics"]);
+    assert.throws(() => readRows(books, "cid_harbor", "ds_unit"), TenantIsolationError);
+  });
+
+  it("an offer narrowed by a withdrawal can be accepted, but its licensee reads nothing", () => {
+    let books = recordExistingListing(emptyBooks(), sample());
+    books = offerLicense(books, { actorCid: "cid_harbor", datasetId: "ds_unit", at: "2026-11-05T00:00:00.000Z" });
+    books = setScope(books, {
+      actorCid: "cid_alex",
+      datasetId: "ds_unit",
+      scope: "workflow_stats",
+      grant: false,
+      at: "2026-11-05T01:00:00.000Z",
+    });
+    const offer = books.licenses[0];
+    assert.ok(offer);
+    books = acceptLicense(books, { actorCid: "cid_alex", licenseId: offer.id, at: "2026-11-05T02:00:00.000Z" });
+    assert.equal(books.licenses[0]?.phase, "accepted");
+    assert.throws(() => readRows(books, "cid_harbor", "ds_unit"), TenantIsolationError);
+  });
+});
+
 describe("tenant isolation", () => {
   it("hides rows, consent changes, payouts, and audit from other tenants", () => {
     let books = recordExistingListing(emptyBooks(), sample());

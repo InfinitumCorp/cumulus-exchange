@@ -1,5 +1,43 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 15
+
+### Done
+- **Partial scope withdrawal read gate, fail-closed** (`src/lib/exchange/lifecycle.ts`, `readRows` and `setScope`;
+  `src/lib/exchange/model.ts`, `LicenseRecord.narrowed`). This is the round 3 open finding, closed on option (a).
+  Rows carry no scope tag, so a licensee could keep reading every row after the owner withdrew one scope. Now:
+  - when `setScope` withdraws a scope that an accepted CDAT or an open offer names, that license is marked
+    `narrowed`, and its scopes are narrowed as before;
+  - `readRows` refuses a licensee whose CDAT belongs to a narrowed license (`TenantIsolationError`, same as a
+    burned CDAT). The owner still reads their own rows, and the token is not burned;
+  - narrowing is permanent. Regranting the scope does not widen the license, so the licensee needs a new offer.
+- **Tests** (`src/lib/exchange/lifecycle.test.ts`, new `partial withdrawal read gate` block, 3 cases): the accepted
+  CDAT loses reads after a withdrawal, the regrant case stays denied, and an offer narrowed before acceptance is
+  accepted but reads nothing.
+
+### Decision made here (revert if the product wants option (b))
+- Option (a) changes what a licensee sees after a withdrawal. A narrowed offer can still be accepted, but its
+  licensee then reads nothing. I chose this because the consent withdrawal must stop reads. If the product
+  prefers that a narrowed offer is refused at accept, or that rows are tagged by scope and filtered (option (b)),
+  change `isNarrowed` in `readRows` and the accept path.
+
+### Gates on this round
+- `npm run typecheck`: clean.
+- `npm run lint`: clean.
+- `npm test`: 205/205 (node suite) and 146/146 (strip-types suite, +3 new).
+- Production bundle: `npm exec -- node scripts/with-app-env.mjs vite build` succeeds. `npm run build` was not run
+  because it chains `db:migrate`, which the brief forbids.
+- Browser check: not run. The brief forbids preview servers on 8080 or 20128, and the Devices control needs a signed-in
+  session that needs the Cumulus ID issuer.
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / next candidates
+- Browser check of the Devices control (carried from rounds 9 to 14).
+- `suggestPrice` upper-middle median (`[10, 20]` gives 20). Product decision, unchanged.
+- `dollarsToCents` half-cent rounding (`1.005` gives 100 cents). Product decision, unchanged.
+- Sharing with another Cumulus ID still returns 501 by design.
+- Drive and Exchange as one product: no concrete slice identified that can be finished without a product decision.
+
 ## Round 14
 
 ### Done

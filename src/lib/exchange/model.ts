@@ -130,6 +130,11 @@ export interface LicenseRecord {
   revokedBy?: string;
   cdatTokenId?: string;
   saleId?: string;
+  /**
+   * Set when the owner withdraws a scope from this license or its open offer. Rows carry no
+   * scope tag, so a narrowed license cannot be used to read the dataset (fail closed).
+   */
+  narrowed?: true;
   soulbound: true;
 }
 

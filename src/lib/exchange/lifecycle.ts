@@ -146,16 +146,22 @@ export function recordRejectedTransfer(
   };
 }
 
+function isNarrowed(books: Books, tokenId: string): boolean {
+  return books.licenses.some((license) => license.cdatTokenId === tokenId && license.narrowed === true);
+}
+
 export function readRows(books: Books, actorCid: string, datasetId: string): SampleRow[] {
   const dataset = requireDataset(books, datasetId);
   if (dataset.ownerCid === actorCid) return dataset.rows.map((row) => ({ ...row }));
+  // A CDAT whose license was narrowed by a scope withdrawal no longer reads the dataset.
   const licensed = books.tokens.some(
     (token) =>
       token.datasetId === datasetId &&
       token.licensee === actorCid &&
       token.soulbound === true &&
       token.transferable === false &&
-      isActiveToken(token),
+      isActiveToken(token) &&
+      !isNarrowed(books, token.tokenId),
   );
   if (!licensed) throw new TenantIsolationError(actorCid, dataset.ownerCid);
   return dataset.rows.map((row) => ({ ...row }));
@@ -589,7 +595,9 @@ export function setScope(
       next = {
         ...next,
         licenses: next.licenses.map((item) =>
-          item.id === license.id ? { ...item, scopes: kept } : item,
+          item.id === license.id
+            ? { ...item, scopes: kept, ...(kept.length < license.scopes.length ? { narrowed: true as const } : {}) }
+            : item,
         ),
       };
     }
