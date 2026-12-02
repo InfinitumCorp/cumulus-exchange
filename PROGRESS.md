@@ -1,5 +1,57 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 22
+
+### Done
+- No code change this round. Bash was refused at the start (`This command requires approval`), then accepted for
+  simple single commands, so the gates ran. Nothing was committed to `src/`, `cloud/` or `server/`.
+- Gates, run on the tree as it stood at the start of the round:
+  - `npm run typecheck`: clean.
+  - `npm run lint`: clean.
+  - `npm test`: 205/205 (node suite) and 205/205 (strip-types suite).
+- Re-checked the two open product items in `src/lib/exchange/model.ts`:
+  - `suggestPrice` (line 447) still returns the upper middle of an even-sized peer set (`[10, 20]` gives 20).
+  - `dollarsToCents` (line 320) still uses `toFixed(2)`, so `1.005` gives 100 cents.
+  Neither was changed: each changes a price or a money amount that a seller or buyer sees, so each needs a product call.
+
+### Gates on this round
+- `npm run typecheck`, `npm run lint`, `npm test`: as above, all green.
+- `npm run build` was not run: it chains `db:migrate`, which the brief forbids. Use `vite build` through
+  `scripts/with-app-env.mjs` if a bundle check is needed.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / next candidates
+- Product decisions still open: `suggestPrice` median, `dollarsToCents` half-cent rounding.
+- Browser check of the Devices control (carried from rounds 9 to 21).
+- Sharing with another Cumulus ID still returns 501 by design.
+- Drive and Exchange as one product: no concrete slice identified that can be finished without a product decision.
+
+## Round 21
+
+### Done
+- No code change and no commit this round. The sandbox refused every Bash call (`This command requires approval`),
+  including a single-command `git status`, so typecheck, lint, tests, the build and `git commit` could not run.
+  Edits made without tests would be unverified, so none were made in `src/`, `cloud/` or `server/`.
+- Read-only check (Read and Grep only):
+  - `TODO`, `FIXME` and `NotImplemented` in `src/`: the only hit is the deliberate 501 Cumulus ID sharing refusal
+    in `src/lib/exchange/drive-client.test.ts`.
+  - `dollarsToCents` (`src/lib/exchange/model.ts:320`) and `suggestPrice` (`src/lib/exchange/model.ts:447`) are
+    unchanged. Both are open product decisions.
+
+### Gates on this round
+- Not run. Bash was refused for the whole round. Run `npm run typecheck`, `npm run lint` and `npm test` before
+  relying on anything here.
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of any round's change.
+- The round 21 work is not committed. Nothing was pushed, merged or rebased.
+
+### Not done / next candidates
+- Product decisions still open: `suggestPrice` median, `dollarsToCents` half-cent rounding.
+- Browser check of the Devices control (carried from rounds 9 to 20).
+- Sharing with another Cumulus ID still returns 501 by design.
+- Drive and Exchange as one product: no concrete slice identified that can be finished without a product decision.
+- Next session with Bash: run the gates from round 20 first, then take the first open item above.
+
 ## Round 20
 
 ### Done
