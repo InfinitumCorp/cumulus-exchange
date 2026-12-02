@@ -316,7 +316,7 @@ export async function listAudit(userId: string) {
 export async function listSessions(userId: string, currentToken: string | null) {
   const pg = await db();
   const rows = await pg.query<{ id: string; createdAt: string | Date; expiresAt: string | Date; userAgent: string | null; token: string }>(
-    `select "id", "createdAt", "expiresAt", "userAgent", "token" from "session" where "userId" = $1 order by "createdAt" desc`,
+    `select "id", "createdAt", "expiresAt", "userAgent", "token" from "session" where "userId" = $1 and "expiresAt" > now() order by "createdAt" desc`,
     [userId],
   );
   return rows.rows.map((row) => ({

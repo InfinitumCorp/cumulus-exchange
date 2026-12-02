@@ -311,6 +311,17 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
     authed("http://localhost:8080/api/drive/ops", cookieA, "POST", JSON.stringify({ op: "revoke-session", id: randomUUID() })),
   );
   assert.equal(unknownRevoke.status, 404);
+  // An expired session is not a device the owner can act on, so the Devices list leaves it out.
+  const sql = await getSql();
+  const expiredId = randomUUID();
+  await sql.query(
+    `insert into "session" ("id", "expiresAt", "token", "updatedAt", "userAgent", "userId") values ($1, now() - interval '1 day', $2, now(), 'curl/8.4.0', (select "userId" from "session" where "id" = $3))`,
+    [expiredId, randomUUID(), sessionId],
+  );
+  const afterExpiry = await ops.driveOps(authed("http://localhost:8080/api/drive/ops?op=sessions", cookieA));
+  const liveIds = ((await afterExpiry.json()) as { sessions: { id: string }[] }).sessions.map((row) => row.id);
+  assert.equal(liveIds.includes(expiredId), false);
+  assert.equal(liveIds.includes(sessionId), true);
   const audit = await ops.driveOps(authed("http://localhost:8080/api/drive/ops?op=audit", cookieA));
   const events = ((await audit.json()) as { events: { action: string }[] }).events;
   assert.equal(events.some((event) => event.action === "upload_stored"), true);

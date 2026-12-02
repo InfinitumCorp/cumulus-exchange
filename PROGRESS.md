@@ -1,5 +1,41 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 10
+
+### Done
+- **Devices list hides expired sessions** (`src/lib/drive/parity.ts`, `listSessions`). The query now adds
+  `and "expiresAt" > now()`, so a device whose session has lapsed no longer appears in the Drive "Devices"
+  list, where its "Sign out" would do nothing useful. Live sessions and the `current` flag are unchanged.
+- **Test for it** (`src/lib/drive/parity.test.ts`, inside the existing session block). It inserts an expired
+  session row for the same owner and asserts it is absent from `op=sessions` while the live session stays.
+  No UI, layout or branding change.
+
+### Checked and left alone
+- Amplitude setup (`src/lib/infinitum-amplitude.ts`) already matches the brief: page views and sessions only,
+  no autocapture of forms or elements, no session replay, `ipAddress: false`, remote config and diagnostics off.
+- No Content-Security-Policy is defined anywhere in the repo, so there is no `connect-src` to edit.
+- No TODO, FIXME or stub markers remain in `src/`, `cloud/src/` or `server/`.
+
+### Gates on this round
+- `npm run typecheck`: clean.
+- `npm run lint`: clean.
+- `npm test`: 205/205 (node suite) and 114/114 (strip-types suite).
+- `npm run test:drive`: 5/5. This suite runs against the in-process PGlite database, so the new SQL and test
+  ran for real. It does not touch a remote database.
+- Production bundle: `npm exec -- node scripts/with-app-env.mjs vite build` succeeds. `npm run build` was not
+  run because it chains `db:migrate`, which the brief forbids.
+- Browser check: not run. The brief forbids preview servers on 8080 or 20128. The Devices control still
+  needs a browser check before it is relied on.
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / next candidates
+- Browser check of the Devices control (carried from round 9).
+- Partial scope withdrawal read gate (round 3 open finding). Still needs the a/b product decision. Option (a),
+  deny reads for any narrowed license, is the fail-closed choice, but it changes licensee-visible behaviour,
+  so it was not made unilaterally.
+- Sharing with another Cumulus ID still returns 501 by design.
+- The Cloud Drive view (`CloudDriveView`) has no device list. Its sessions are not in the cloud plane's session store.
+
 ## Round 9
 
 ### Done
