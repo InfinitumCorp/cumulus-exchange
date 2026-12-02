@@ -1,5 +1,38 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 18
+
+### Done
+- **Tests for the Drive preview helpers** (`src/lib/drive/preview-class.test.ts`, new, 12 cases, added to the
+  strip-types list in `package.json`). `src/lib/drive/preview-class.ts` had no test, yet its output is used on
+  both sides: the browser sends `x-preview-class` (`src/components/exchange/drive.tsx`), and the server accepts
+  it only if `isPreviewClass` passes (`src/lib/drive/http.ts`). The new cases pin:
+  - `previewClassFor`: image, PDF, video, text/CSV/JSON, `.note` names, the `other` fallback, and case-insensitive
+    media types;
+  - `isPreviewClass`: every known class is accepted, and unknown, empty or differently cased values are refused;
+  - `nameMatches`: empty query matches all, case-insensitive substring, trimmed query, and no-match.
+  No code, UI, layout or branding changed.
+
+### Checked and left alone
+- `src/lib/exchange/mentions.ts` already has coverage through `scalvs.test.ts` and `search.test.ts`.
+- `src/lib/drive/account-security.ts` is a constant with no logic, so a test would only restate it.
+- The open product decisions are unchanged: `suggestPrice` upper middle, `dollarsToCents` half-cent rounding,
+  and the Devices browser check. None was changed this round.
+
+### Gates on this round
+- `npm run typecheck`: clean.
+- `npm run lint`: clean.
+- `npm test`: 205/205 (node suite) and 172/172 (strip-types suite, +12 new).
+- Production bundle and `npm run build`: not run. `npm run build` chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / next candidates
+- Product decisions still open: `suggestPrice` median, `dollarsToCents` half-cent rounding.
+- Browser check of the Devices control (carried from rounds 9 to 17).
+- Sharing with another Cumulus ID still returns 501 by design.
+- Drive and Exchange as one product: no concrete slice identified that can be finished without a product decision.
+
 ## Round 17
 
 ### Done
