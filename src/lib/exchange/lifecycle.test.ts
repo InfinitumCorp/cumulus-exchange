@@ -6,6 +6,7 @@ import {
   emptyBooks,
   LifecycleError,
   offerLicense,
+  publishDataset,
   readRows,
   recordExistingListing,
   recordRejectedTransfer,
@@ -438,6 +439,105 @@ describe("licensing guards", () => {
     assert.deepEqual(books.datasets[0]?.scopes, ["usage_metrics"]);
     books = offerLicense(books, { actorCid: "cid_harbor", datasetId: "ds_unit", at });
     assert.deepEqual(books.licenses[0]?.scopes, ["usage_metrics"]);
+  });
+});
+
+describe("owner share guards", () => {
+  const at = "2026-11-05T00:00:00.000Z";
+
+  it("splits an 80.50 offer as 68.42 to the owner and 12.08 to the platform, in integer cents", () => {
+    let books = recordExistingListing(emptyBooks(), sample());
+    books = offerLicense(books, { actorCid: "cid_harbor", datasetId: "ds_unit", at, amountCents: 8050 });
+    const offer = books.licenses[0];
+    assert.ok(offer);
+    assert.equal(offer.ownerCents, 6842);
+    assert.equal(offer.platformCents, 1208);
+    books = acceptLicense(books, { actorCid: "cid_alex", licenseId: offer.id, at });
+    assert.equal(books.sales[0]?.ownerCents, 6842);
+    assert.equal(books.sales[0]?.platformCents, 1208);
+    assert.equal(books.platformCents, 1208);
+  });
+
+  it("refuses to accept when the dataset share no longer matches the stored split", () => {
+    let books = recordExistingListing(emptyBooks(), sample());
+    books = offerLicense(books, { actorCid: "cid_harbor", datasetId: "ds_unit", at });
+    const offer = books.licenses[0];
+    assert.ok(offer);
+    books = { ...books, datasets: books.datasets.map((item) => ({ ...item, revSharePct: 90 })) };
+    assert.throws(
+      () => acceptLicense(books, { actorCid: "cid_alex", licenseId: offer.id, at }),
+      /Stored split does not match integer 85\/15/,
+    );
+    assert.equal(books.sales.length, 0);
+    assert.equal(books.platformCents, 0);
+  });
+
+  it("refuses an offer when the dataset owner share is outside 0 to 100 percent", () => {
+    let books = recordExistingListing(emptyBooks(), sample());
+    books = { ...books, datasets: books.datasets.map((item) => ({ ...item, revSharePct: 101 })) };
+    assert.throws(
+      () => offerLicense(books, { actorCid: "cid_harbor", datasetId: "ds_unit", at }),
+      /owner share must be an integer percent/,
+    );
+    assert.equal(books.licenses.length, 0);
+  });
+});
+
+describe("publish opt-in guards", () => {
+  const at = "2026-11-06T00:00:00.000Z";
+  const base = {
+    actorCid: "cid_alex",
+    product: "cumulus" as const,
+    title: "Unit aggregates",
+    description: "Synthetic rows for the publish tests.",
+    rows: [
+      { category: "photos", count: 2 },
+      { category: "archive", count: 5 },
+    ],
+    scopes: ["usage_metrics"],
+    licenseTerms: "CDAT-research-1y",
+    priceUsd: 1,
+    region: "iad" as const,
+    modality: "aggregate" as const,
+    topics: { storage: 1 },
+    recipe: { drop: [], redact: [], bucket: [] },
+    at,
+  };
+
+  it("refuses to publish a listing with no opted-in scope, and records nothing", () => {
+    const books = emptyBooks();
+    assert.throws(() => publishDataset(books, { ...base, scopes: [] }), /Opt in to at least one scope/);
+    assert.equal(books.datasets.length, 0);
+    assert.equal(books.consents.length, 0);
+  });
+
+  it("refuses a zero price, and records nothing", () => {
+    const books = emptyBooks();
+    assert.throws(
+      () => publishDataset(books, { ...base, priceUsd: 0 }),
+      /Price must be a positive number of cents/,
+    );
+    assert.equal(books.datasets.length, 0);
+  });
+
+  it("refuses to publish as a tenant that is not in the preview roster", () => {
+    assert.throws(() => publishDataset(emptyBooks(), { ...base, actorCid: "cid_nobody" }), /Unknown preview tenant cid_nobody/);
+  });
+
+  it("consents only to the scopes chosen at publish, and keeps its own copy of them", () => {
+    const scopes = ["usage_metrics"];
+    const books = publishDataset(emptyBooks(), { ...base, scopes });
+    scopes.push("workflow_stats");
+    const dataset = books.datasets[0];
+    assert.ok(dataset);
+    assert.deepEqual(dataset.scopes, ["usage_metrics"]);
+    assert.equal(dataset.revSharePct, REV_SHARE);
+    assert.equal(dataset.status, "listed");
+    assert.equal(books.consents.length, 1);
+    assert.equal(books.consents[0]?.granted, true);
+    assert.deepEqual(books.consents[0]?.scopes, ["usage_metrics"]);
+    assert.equal(books.licenses.length, 0);
+    assert.equal(books.sales.length, 0);
   });
 });
 

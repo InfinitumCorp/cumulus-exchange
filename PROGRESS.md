@@ -1,5 +1,56 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 6
+
+### Done
+- **Publish opt-in guard tests** (`src/lib/exchange/lifecycle.test.ts`, new `publish opt-in guards` block, 4 cases).
+  `publishDataset` had no test coverage. These pin its consent and listing guards:
+  - a listing with no opted-in scope is refused (`Opt in to at least one scope`) and records nothing;
+  - a zero price is refused and records nothing;
+  - a publish from a tenant outside the preview roster is refused;
+  - a new listing consents only to the scopes chosen, keeps its own copy of that scope list, and starts
+    with no licenses or sales. The 85/15 share is set to `REV_SHARE`.
+  No lifecycle or model code changed. The `publishDataset` import was added to the test file.
+- **Round 5 gates verified.** Its three owner-share tests were uncommitted and unrun, and they pass now.
+
+### Gates on this round
+- `npm run typecheck`: clean.
+- `npm run lint`: clean.
+- `npm test`: 205/205 (node suite) and 112/112 (strip-types suite, +4 new this round and +3 from round 5 that
+  were previously unverified).
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids.
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / next candidates
+- Partial scope withdrawal read gate (round 3 open finding). Still needs a product decision (a or b).
+- Drive "sign out this device" control. Still open, and it must stay inside the existing layout.
+- Sharing with another Cumulus ID still returns 501 by design.
+- `publishDataset` accepts any scope string. There is no scope registry to check against, so this is left as is.
+
+## Round 5
+
+### Done
+- **Owner share guard tests** (`src/lib/exchange/lifecycle.test.ts`, new `owner share guards` block, 3 cases).
+  These pin the 85/15 invariants the lifecycle already enforces but no test covered:
+  - an 80.50 offer splits to 6842 owner / 1208 platform integer cents, and the accepted sale and the
+    platform balance carry the same split;
+  - accept refuses with `Stored split does not match integer 85/15` when the dataset share changes after
+    the offer, and no sale or platform credit is recorded;
+  - an offer is refused when the dataset share is outside 0 to 100 percent.
+  No lifecycle or model code changed.
+
+### Gates on this round
+- Not verified. The sandbox refused every Bash call (`requires approval`), so `npm run typecheck`,
+  `npm run lint`, `npm test` and the commit could not run in this round. The new tests were checked by
+  reading `lifecycle.ts` and `model.ts` only. Run `npm test` before merging.
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this round's change.
+
+### Not done / next candidates
+- Run the gates above and commit this round's test file and this note.
+- Partial scope withdrawal read gate (round 3 open finding). Still needs a product decision (a or b).
+- Drive "sign out this device" control. Still open, and it must stay inside the existing layout.
+- Sharing with another Cumulus ID still returns 501 by design.
+
 ## Round 4
 
 ### Done
