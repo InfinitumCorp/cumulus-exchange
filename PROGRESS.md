@@ -1,5 +1,31 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 23
+
+### Done
+- **Regression test for regranting a narrowed offer** (`src/lib/exchange/lifecycle.test.ts`, 1 new case in
+  `partial withdrawal read gate`). Round 15 narrowed open offers as well as accepted CDATs, but only the accepted
+  case was pinned. The new case shows that after a withdrawal and a regrant of the same scope, an offer keeps
+  `["usage_metrics"]` and `narrowed: true`, and the accepted CDAT still reads nothing for its licensee. No code changed.
+- **Stale PROGRESS entries corrected.** The partial scope withdrawal read gate was closed in round 15 (option a,
+  fail closed, `src/lib/exchange/lifecycle.ts` `readRows` and `setScope`). Rounds 16 to 22 still listed it as an
+  open product decision. It is not open. Option (b), tagging rows by scope, is not built and is not needed.
+
+### Gates on this round
+- `npm run typecheck`: clean.
+- `npm run lint`: clean (run on the edited test file; the repo-wide run was also clean at the start of the round).
+- `npm test`: 205/205 (node suite) and 206/206 (strip-types suite, +1 new).
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids.
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / next candidates
+- Product decisions still open: `suggestPrice` upper-middle median (`[10, 20]` gives 20), and `dollarsToCents`
+  half-cent rounding (`1.005` gives 100 cents). Both change an amount a person sees, so neither was changed.
+- Browser check of the Devices control (carried from rounds 9 to 22).
+- Sharing with another Cumulus ID still returns 501 by design.
+- Drive and Exchange as one product: no concrete slice identified that can be finished without a product decision.
+
 ## Round 22
 
 ### Done

@@ -277,6 +277,31 @@ describe("partial withdrawal read gate", () => {
     assert.equal(books.licenses[0]?.phase, "accepted");
     assert.throws(() => readRows(books, "cid_harbor", "ds_unit"), TenantIsolationError);
   });
+
+  it("regranting a withdrawn scope does not widen a narrowed offer before it is accepted", () => {
+    let books = recordExistingListing(emptyBooks(), sample());
+    books = offerLicense(books, { actorCid: "cid_harbor", datasetId: "ds_unit", at: "2026-11-05T00:00:00.000Z" });
+    books = setScope(books, {
+      actorCid: "cid_alex",
+      datasetId: "ds_unit",
+      scope: "workflow_stats",
+      grant: false,
+      at: "2026-11-05T01:00:00.000Z",
+    });
+    books = setScope(books, {
+      actorCid: "cid_alex",
+      datasetId: "ds_unit",
+      scope: "workflow_stats",
+      grant: true,
+      at: "2026-11-05T02:00:00.000Z",
+    });
+    const offer = books.licenses[0];
+    assert.deepEqual(offer?.scopes, ["usage_metrics"]);
+    assert.equal(offer?.narrowed, true);
+    books = acceptLicense(books, { actorCid: "cid_alex", licenseId: offer?.id ?? "", at: "2026-11-05T03:00:00.000Z" });
+    assert.deepEqual(books.licenses[0]?.scopes, ["usage_metrics"]);
+    assert.throws(() => readRows(books, "cid_harbor", "ds_unit"), TenantIsolationError);
+  });
 });
 
 describe("tenant isolation", () => {
