@@ -11,6 +11,7 @@ import {
 } from "@/lib/exchange/drive-client";
 import { nameMatches, previewClassFor } from "@/lib/drive/preview-class";
 import { deriveDriveKey, openContent, openName, SEAL_MEDIA_TYPE, sealContent, sealName, toArrayBuffer } from "@/lib/drive/seal";
+import { type DriveSessionRow, sessionActionLabel, sessionDeviceLabel } from "@/lib/drive/sessions";
 import { StoragePlans } from "./storage-plans";
 
 type ObjectRow = {
@@ -426,6 +427,7 @@ function SessionDriveView() {
   const [drivePassphrase, setDrivePassphrase] = useState("");
   const [quotaText, setQuotaText] = useState("");
   const [listView, setListView] = useState("files");
+  const [devices, setDevices] = useState<DriveSessionRow[] | null>(null);
 
   async function refresh(next: CryptoKey | null = driveKey, nextView = listView) {
     const query = nextView === "files" ? "" : `?view=${nextView}`;
@@ -554,6 +556,38 @@ function SessionDriveView() {
     setConsent(false);
   }
 
+  // Devices signed in to this account. The list never carries tokens; "this device" is the current cookie.
+  async function loadDevices() {
+    if (devices) {
+      setDevices(null);
+      return;
+    }
+    const response = await fetch("/api/drive/ops?op=sessions", { credentials: "include" });
+    if (!response.ok) {
+      setNotice("Devices could not be listed.");
+      return;
+    }
+    const body = (await response.json()) as { sessions?: DriveSessionRow[] };
+    setDevices(body.sessions ?? []);
+  }
+
+  // Signing out the current device ends this session, so the next refresh shows the sign-in state.
+  async function signOutDevice(sessionId: string) {
+    const response = await fetch("/api/drive/ops", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ op: "revoke-session", id: sessionId }),
+    });
+    if (!response.ok) {
+      const body = (await response.json().catch(() => ({}))) as { message?: string };
+      setNotice(body.message ?? "That device could not be signed out.");
+      return;
+    }
+    setDevices((current) => (current ?? []).filter((device) => device.id !== sessionId));
+    await refresh();
+  }
+
   async function revoke(objectId: string, shareId: string) {
     await fetch(`/api/drive/shares/${shareId}`, { method: "DELETE", credentials: "include" });
     setShares((current) => ({
@@ -608,6 +642,7 @@ function SessionDriveView() {
             ))}
             <input className="field" aria-label="Drive passphrase" placeholder="Drive passphrase" type="password" value={drivePassphrase} onChange={(event) => setDrivePassphrase(event.target.value)} />
             <button className="btn" type="button" onClick={() => void unlockDrive()}>{driveKey ? "Unlocked" : "Unlock"}</button>
+            <button className="btn" type="button" aria-expanded={devices !== null} onClick={() => void loadDevices()}>Devices</button>
             <label className="btn">
               Upload
               <input
@@ -634,6 +669,28 @@ function SessionDriveView() {
               onChange={(event) => setHours(Number(event.target.value))}
             />
           </div>
+          {devices ? (
+            <div className="list" aria-label="Signed-in devices">
+              {devices.length === 0 ? <p className="lede">No other devices.</p> : null}
+              {devices.map((device) => (
+                <div key={device.id} className="row">
+                  <span>
+                    <span className="row-title">{sessionDeviceLabel(device.userAgent)}</span>
+                    <span className="row-meta">
+                      {" "}
+                      signed in {device.createdAt.slice(0, 16)}
+                      {device.current ? " · this device" : ""}
+                    </span>
+                  </span>
+                  <span className="actions">
+                    <button className="btn" type="button" onClick={() => void signOutDevice(device.id)}>
+                      {sessionActionLabel(device)}
+                    </button>
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : null}
           <div className="list">
             {files.length === 0 ? <p className="lede">No files yet.</p> : null}
             {files.map((file) => (

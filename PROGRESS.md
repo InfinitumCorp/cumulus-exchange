@@ -1,5 +1,57 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 9
+
+### Done
+- **Drive "Devices" sign-out control** (the item left open since round 2). In the signed-in session view
+  (`src/components/exchange/drive.tsx`, `SessionDriveView`) there is a new `Devices` button in the existing
+  actions row. It lists the account's sessions from `GET /api/drive/ops?op=sessions` (no tokens returned) and
+  signs a device out through the already-routed `POST /api/drive/ops` `revoke-session` op. Signing out
+  this device ends the current session, so the view falls back to the sign-in state. No layout or styling
+  change; the list reuses the existing `list` / `row` / `btn` classes.
+- **Pure helpers** in `src/lib/drive/sessions.ts`: `sessionDeviceLabel` turns a stored user agent into a short
+  label ("Chrome on macOS") and never echoes the raw string; `sessionActionLabel` gives "Sign out this device"
+  for the current device. Covered by the new `src/lib/drive/sessions.test.ts` (2 cases), which is added to the
+  strip-types list in `package.json`.
+- The API side (`op=sessions`, `revoke-session`, owner scoping, 404 on unknown or foreign ids) was already tested
+  in `src/lib/drive/parity.test.ts`. Nothing there changed.
+
+### Gates on this round
+- `npm run typecheck`: clean.
+- `npm run lint`: clean.
+- `npm test`: 205/205 (node suite) and 114/114 (strip-types suite, +2 new).
+- Production bundle: `vite build` through `with-app-env.mjs` succeeds. `npm run build` was not run because it
+  chains `db:migrate`, which the brief forbids.
+- Browser check: not run. The brief forbids starting preview servers on 8080 or 20128, so the new Devices
+  control has not been rendered or clicked. Check it in the browser before relying on it.
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / next candidates
+- Browser check of the Devices control (see gates above).
+- Partial scope withdrawal read gate (round 3 open finding). Still needs the a/b product decision.
+- Sharing with another Cumulus ID still returns 501 by design.
+- The Cloud Drive view (`CloudDriveView`) has no device list. Its sessions are not in the cloud plane's session store.
+
+## Round 8
+
+### Done
+- No code change and no commit this round. The sandbox refused every Bash call (`This command requires approval`),
+  including a plain `git status`, so typecheck, lint, tests and `git commit` could not run. Edits this round
+  would have been unverified, so none were made in `src/`, `cloud/` or `server/`.
+- Read-only check: `src/lib/drive/http-parity.ts` still routes `op=sessions` (line 69) and `revoke-session`
+  (line 115). `src/lib/drive/parity.test.ts` covers both (lines 300-311). Nothing in the UI calls them yet.
+
+### Gates on this round
+- Not run. Bash was refused for the whole round. Run `npm run typecheck`, `npm run lint` and `npm test`
+  before relying on this note.
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of any round's change.
+
+### Not done / next candidates (unchanged from round 7)
+- Drive "sign out this device" control. The routes exist and are tested. The next step is a control inside
+  the existing `src/components/exchange/drive.tsx` layout, plus a browser check. It needs a working shell.
+- Partial scope withdrawal read gate (round 3 open finding). Still needs the a/b product decision.
+- Sharing with another Cumulus ID still returns 501 by design.
+
 ## Round 7
 
 ### Done
