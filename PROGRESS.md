@@ -1,5 +1,40 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 88 (overnight builder, round 37 of the 12h brief)
+
+### Done
+- **Triage only. No product code changed.** Re-read the brief, STORE-LAUNCH-RULES §0 to §5 and this log, then ran the gates.
+  - STORE-LAUNCH-RULES §0 (Cognito, brief top priority): still clean. The guard `src/lib/auth/no-cognito.test.ts` passes.
+    Negative test strings remain in `cloud/test/cid-auth.test.mjs`, `src/lib/auth/cumulus-id.test.ts`,
+    `scripts/account-delete-page.test.mjs` and `src/lib/auth/social-providers.test.ts`.
+  - Brief feature items (opt-in licensing, 85% owner share, soulbound CDAT) are covered by the existing tests noted in
+    rounds 65 to 75. Nothing new to add.
+  - `docs/play-data-safety.md` is still absent. Left absent on purpose: the rule is for an Android app, and this repo has
+    none (see the rounds that record it as "no native project here").
+
+### Why nothing was built
+- No unblocked item that is code-only and inside the brief's rules. Store §1 direct Google and Apple buttons wait on the
+  Cumulus ID `provider` hint in `infinitum-nexus`. Store §2 in-app Delete account waits on the ID deletion API. Store §3 in-app
+  privacy link needs a Settings or About placement, which is a layout change the brief forbids. Store §3 native items and §4
+  have no native project. Store §5 HRVST consent gate is William's decision.
+- `suggestPrice` (`src/lib/exchange/model.ts`) returns the upper middle for an even peer count, not the average of the two
+  middle prices. The name says median. Fixing it changes the price the store suggests to sellers, so it is a product call and
+  was left alone (open since round 51 in the list below).
+
+### Gates on this round
+- `npm run typecheck`: clean (`tsc --noEmit`, no output).
+- `npm run lint`: clean (`eslint .`, no output).
+- `npm test`: passes. The `&&` chain reached the cloud step, which ran 130/130 (node and strip-types steps exited 0).
+- `npm run build` not run (chains `db:migrate`, which the brief forbids). No browser check (no preview servers on 8080 or
+  20128, per the brief).
+- `src/routeTree.gen.ts` was already modified in the working tree before this round and is not part of this commit.
+
+### Not done / open (unchanged from round 87)
+- Store §1 direct Google and Apple buttons, §2 in-app Delete account, §3 in-app privacy link and native privacy items,
+  §4 platform items, §5 HRVST consent gate. See "Why nothing was built" above.
+- Product calls still open, not changed: settled-payout revoke case (round 51), `suggestPrice` median, `dollarsToCents`
+  rounding (`toFixed(2)`), `@conjure` fullwidth at sign, partial scope withdrawal read gate (round 3).
+
 ## Round 87 (overnight builder, round 36 of the 12h brief)
 
 ### Done
