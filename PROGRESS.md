@@ -1,5 +1,33 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 49
+
+### Done
+- **Fixed the cloud log envelope being overwritten by caller fields** (`cloud/src/log.mjs`). Round 45 found that the
+  envelope was spread before the caller's fields, so a field named `ts`, `level`, `msg` or `service` replaced the
+  envelope value. No current caller does this. The fix spreads the caller fields first and the envelope last, so the
+  envelope always wins. Caller fields that do not clash are unchanged.
+- **Test for the envelope guard** (`cloud/test/log.test.mjs`, one new case). It passes spoofed `ts`, `level`, `msg` and
+  `service` and checks that the real envelope values survive, that `ts` is still an ISO timestamp, and that an ordinary
+  field still comes through.
+- No UI, layout, branding, consent, licensing, CSP or sign-in path changed.
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test`: node suite 205/205 (8 skipped, pre-existing), strip-types suite 234/234, cloud suite 75/75 (+1 new).
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / open (unchanged from round 48, minus the log envelope item)
+- Store §2 in-app Delete account and `/account/delete`: blocked on a Cumulus ID account-deletion API.
+- Store §3 in-app privacy link: needs a Settings or About placement decision.
+- Store §1 direct Google and Apple buttons: need the Cumulus ID `provider` hint. Apple needs William's credentials.
+- Store §3 `PrivacyInfo.xcprivacy`, `docs/play-data-safety.md`, ATT and UMP; §4 targetSdk and iOS plist: no native project here.
+- Store §5 HRVST consent gate: William's decision.
+- Product decisions: `suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding.
+- Sharing with another Cumulus ID still returns 501 by design.
+
 ## Round 48
 
 ### Done

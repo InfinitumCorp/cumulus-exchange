@@ -92,6 +92,17 @@ test("non-string fields are passed through unchanged", () => {
   assert.deepEqual(out.nested, { a: 1 });
 });
 
+test("caller fields named ts, level, msg or service cannot overwrite the envelope", () => {
+  log("error", "real message", { ts: "fake", level: "info", msg: "spoof", service: "other", route: "/x" });
+  const out = JSON.parse(stderr[0]);
+  assert.equal(out.msg, "real message");
+  assert.equal(out.level, "error");
+  assert.equal(out.service, "cumulus-cloud");
+  assert.notEqual(out.ts, "fake");
+  assert.ok(!Number.isNaN(Date.parse(out.ts)), "ts must stay an ISO timestamp");
+  assert.equal(out.route, "/x", "other caller fields still survive");
+});
+
 test("a call with no fields still writes a valid line", () => {
   log("info", "bare");
   const out = lastStdout();

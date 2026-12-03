@@ -27,12 +27,14 @@ export function log(level, msg, fields = {}) {
     if (typeof value === "string" && value.length > 500) safe[key] = `${value.slice(0, 500)}…`;
     else safe[key] = value;
   }
+  // The envelope goes last so a caller field named ts, level, msg or service
+  // cannot overwrite it.
   const line = JSON.stringify({
+    ...safe,
     ts: new Date().toISOString(),
     level,
     msg,
     service: "cumulus-cloud",
-    ...safe,
   });
   if (level === "error") console.error(line);
   else console.log(line);
