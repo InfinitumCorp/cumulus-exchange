@@ -1,5 +1,40 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 76 (overnight builder, round 23 of the 12h brief)
+
+### Done
+- **Triage only. No product code changed.** Re-checked the brief's top priority and the open store items against the tree.
+  - STORE-LAUNCH-RULES §0 (Cognito): still removed. `src/lib/auth/no-cognito.test.ts` is the guard.
+  - Brief hard rule, Amplitude: `src/lib/amplitude-privacy.ts` still enables only `pageViews` and `sessions` in
+    autocapture, with `ipAddress`, `fetchRemoteConfig`, `remoteConfig` and `enableDiagnostics` all off. Its test
+    (`src/lib/amplitude-privacy.test.ts`) pins those values. Consistent with the module, so no fix needed.
+  - Brief hard rule, CSP: the repo still defines no Content-Security-Policy (`Content-Security-Policy` and `connect-src`
+    search returns only PROGRESS.md notes). There is no `connect-src` to extend with the two Amplitude hosts.
+  - In-app privacy link (STORE §3): `src/` still has no privacy link in any Settings or About surface. Adding one is a
+    layout change, which the brief forbids, so it was not added.
+
+### Why nothing was built
+- Same blockers as rounds 68 to 75. Store §1 direct Google and Apple buttons need the Cumulus ID `provider` hint in
+  infinitum-nexus, which is outside this clone. Store §2 in-app Delete account needs a Cumulus ID deletion API.
+  Store §3 native privacy items, §4 platform items and §5 HRVST consent are not in this repo or are William's decision.
+- Product calls still open: settled-payout revoke case (round 51), `suggestPrice` median, `dollarsToCents` rounding,
+  `@conjure` fullwidth at sign.
+
+### Gates on this round
+- `npm test`: node suite 130/130 pass, 0 fail (output tail read; the strip-types and cloud suites were not re-read).
+- `npm run typecheck`: clean (`tsc --noEmit`, no output).
+- `npm run lint`: clean (`eslint .`, no output).
+- `npm run build` not run (chains `db:migrate`, which the brief forbids). Browser check not run (no preview servers on
+  8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` was already modified in the working tree before this round and is not part of this commit.
+
+### Not done / open (unchanged from round 75)
+- Store §1 direct Google and Apple buttons, §2 in-app Delete account, §3 in-app privacy link and native privacy items,
+  §4 platform items, §5 HRVST consent gate. See "Why nothing was built" above.
+- Partial scope withdrawal read gate (round 3): a product decision (a or b).
+- Settled-payout revoke case (round 51), `suggestPrice` median, `dollarsToCents` rounding, `@conjure` fullwidth at sign: decisions.
+- Sharing with another Cumulus ID still returns 501 by design.
+
 ## Round 75 (overnight builder, round 21 of the 12h brief)
 
 ### Done
