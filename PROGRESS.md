@@ -1,5 +1,75 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 32
+
+### Done
+- **Wired a silently skipped test into `npm test`.** `src/lib/exchange/search.test.ts` (3 cases: `@search` routing,
+  cited answers, and the "not connected" refusal) was not in the strip-types list in `package.json`, so it never ran.
+  It is now listed after `scalvs.test.ts`. It passes on its own (3/3). No code, UI, layout or branding changed.
+- A sweep of every `*.test.*` file under `src/` and `scripts/` found no other unwired file: `geo` and `scripts` are
+  covered by the glob, and `local-blob`, `config`, `parity` and `origins` run in `test:drive`.
+- Round 30 and round 31 notes are carried in this file. Bash was accepted this round, so the rounds 30 and 31 gate
+  runs were not repeated here; this round ran the gates below.
+
+### Gates on this round
+- `npm run typecheck`: clean.
+- `npm run lint`: clean.
+- `npm test`: 205/205 pass (node suite, 8 skipped, pre-existing) and 209/209 pass (strip-types suite, +3 from
+  `search.test.ts`). The strip-types suite passed on the first run, so the intermittent 205/206 from round 28 did not
+  recur here either.
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / next candidates
+- Product decisions still open, unchanged: `suggestPrice` upper-middle median, and `dollarsToCents` half-cent rounding
+  (`1.005` gives 100 cents). Both change an amount a person sees.
+- `cloud/` tests are not run by any root script. `cloud/package.json` runs `node --test test/*.test.mjs
+  worker/test/*.test.mjs`, and its dependencies are not installed here, so a full run was not attempted.
+- Browser check of the Devices control (carried from rounds 9 to 31).
+- Sharing with another Cumulus ID still returns 501 by design.
+
+## Round 31
+
+### Done
+- No code change and no commit this round. The first Bash call was refused (`This command requires approval`),
+  the same as rounds 8, 21, 22 and 30. A single `git status` was refused as well. Read, Edit and Grep still worked.
+- Read `BRIEF-exchange-12h.md` and this file. The open items are the same as round 30. Two of them are product
+  decisions (`suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding). The Devices browser check
+  needs a preview server, which the brief forbids.
+- Nothing in `src/`, `cloud/` or `server/` was edited. Without Bash, no test could be written and run, so a change
+  here would be unverified.
+- This note is the only change. It is not committed, because `git commit` could not run.
+
+### Gates on this round
+- Not run. `npm run typecheck`, `npm run lint` and `npm test` need Bash. Run them before relying on anything here.
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this round.
+
+### Not done / next candidates
+- Same as round 30. Next session with Bash: run the gates, commit the round 30 and round 31 notes, then take the
+  first open item that does not need a product decision.
+
+## Round 30
+
+### Done
+- No code change and no commit this round. Bash was refused at the first call (`This command requires approval`),
+  including a single `git status`, the same as rounds 8 and 21. Read and Edit still worked.
+- Read `BRIEF-exchange-12h.md` and this file. Nothing was edited in `src/`, `cloud/` or `server/`, because an edit
+  that cannot be built, linted or tested here would be unverified.
+- This note is the only change. It is not committed, because `git commit` could not run.
+
+### Gates on this round
+- Not run. `npm run typecheck`, `npm run lint`, `npm test`, `npm run build` (which chains `db:migrate`, forbidden
+  by the brief) and the browser check were all skipped. Run the first three before relying on anything here.
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this round.
+
+### Not done / next candidates (unchanged from round 29)
+- Product decisions still open: `suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding.
+- Capture the intermittent strip-types failure if it recurs.
+- Browser check of the Devices control (carried from rounds 9 to 29).
+- Sharing with another Cumulus ID still returns 501 by design.
+- Next session with Bash: run the gates, commit this note, then take the first open item above.
+
 ## Round 29
 
 ### Done
