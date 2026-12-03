@@ -1,5 +1,36 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 147 (overnight builder, round 16 of the 12-hour brief)
+
+### Done
+- **Gates re-run on HEAD `8aa2e5c`.** `npm run typecheck` and `npm run lint` are clean. `npm test` passes:
+  node suite 224 tests / 216 pass / 0 fail / 8 skipped (environment-gated); strip-types suite 291 / 291;
+  cloud suite 140 / 140. `npm run build` was not run because it chains `db:migrate`, which the brief forbids.
+- **Top-priority Cognito removal (STORE-LAUNCH-RULES §0) re-checked.** A case-insensitive search for
+  `cognito|amplify|user_?pool|COGNITO_` outside `node_modules`, `.git` and `dist` finds only the negative tests
+  (`src/lib/auth/no-cognito.test.ts`, `social-providers.test.ts`, `cumulus-id.test.ts`, `cloud/test/cid-auth.test.mjs`,
+  `scripts/account-delete-page.test.mjs`) and the `package.json` test-list entry. No code change needed.
+- **Privacy policy URL exists for the in-app link.** `https://infinitumcorporation.ai/privacy-policy` already appears
+  in the landing pages (`landing/public/index.html`, `404.html`, `account/delete/index.html`). The app itself still has
+  no link to it. Only the placement is missing (see below).
+- **Working-tree note.** `src/routeTree.gen.ts` shows as modified before this round. The diff only reorders the
+  generated `/api/geo` route entries. It is generator output, not a content change, so it is left unstaged and out of
+  this commit.
+
+### Still blocked, not built this round
+- §2 in-app Delete account and §3 in-app privacy link: both need a Settings or About placement. The app has no
+  Settings or About screen, and the only account control is the identity chip in `src/lib/auth/gates.tsx`. Putting a
+  link or button there is a UI placement decision, and the brief says not to change layout. Delete also needs the
+  Cumulus ID deletion call in infinitum-nexus, which is another repo.
+- §1 direct Google and Apple buttons: need the `provider` hint in infinitum-nexus `packages/cid`.
+- §5 HRVST consent gate: William's decision. HRVST code is not changed.
+- Money rules (`suggestPrice` even-count rounding, `dollarsToCents` `toFixed(2)`): unchanged until William decides.
+
+### Next step
+- William to choose where the in-app privacy link and Delete account control go (Settings, About, or the identity
+  chip), and to confirm the Cumulus ID deletion endpoint. Once he does, the privacy link can be a small
+  follow-up with a test.
+
 ## Round 146 (overnight builder, round 15 of the 12-hour brief)
 
 ### Done
