@@ -1,5 +1,53 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 153 (overnight builder, round 22 of the 12-hour brief)
+
+### Done
+- **Audit of the open list against the code. No product code changed.** Several items that earlier rounds still
+  listed as open are already built and tested:
+  - *Drive sign-out-this-device control* (rounds 2 and 3 "open"): wired. `src/components/exchange/drive.tsx`
+    calls `op=sessions` and `revoke-session` (`signOutDevice`, the button near line 688). Labels come from
+    `src/lib/drive/sessions.ts`, pinned by `src/lib/drive/sessions.test.ts`.
+  - *Partial scope withdrawal read gate* (round 3): closed in round 136. `readRows` in
+    `src/lib/exchange/lifecycle.ts` denies any narrowed license. Tests: `regranting the withdrawn scope does not
+    restore a narrowed CDAT's reads` and `an offer narrowed by a withdrawal can be accepted, but its licensee reads
+    nothing` in `src/lib/exchange/lifecycle.test.ts`.
+  - *Postgres `qualify` rule* (`cloud/src/db.mjs`, listed as untested): `cloud/test/db-postgres-qualify.test.mjs`
+    covers the pure rewrite and runs in `test:cloud`. Only the live connection (`openPostgres`) is still unexercised.
+  - *85% owner share*: `REV_SHARE = 85` in `src/lib/exchange/model.ts`, used by `seed.ts` and `lifecycle.ts`, pinned
+    by `seed.test.ts` and `lifecycle.test.ts`.
+- **Store §0 (Cognito) re-checked.** The only `cognito` hits outside `node_modules` are the guard
+  (`src/lib/auth/no-cognito.test.ts`), negative tests, the deletion-page test and the `test` script name.
+- **No TODO, FIXME or stub markers** remain in `src/`, `server/` or `cloud/`. The one `501 NotImplemented` is
+  the deliberate refusal for sharing with another Cumulus ID (`src/lib/exchange/drive-client.test.ts`).
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean (0 errors, 0 warnings).
+- `npm test`: the chain ran through the cloud suite, which passed 140 / 140.
+- Production bundle: `npm exec -- node scripts/with-app-env.mjs vite build` succeeds. The only output is third-party
+  `"use client"` directive notices from `@tanstack/react-router`. `npm run build` was not run because it chains
+  `db:migrate`, which the brief forbids.
+- `src/routeTree.gen.ts` is modified in the working tree before this round and is rewritten again by the build.
+  It is generator output and is not part of this commit.
+- No browser check was run (no preview servers on 8080 or 20128, per the brief).
+
+### Still blocked (decisions or outside-repo work, not code this clone can finish)
+- Store §2 in-app **Delete account**: no control yet. Needs a Cumulus ID deletion API, plus William's call on placement
+  (Settings, then Account). The public `/account/delete` page exists (`landing/public/account/delete/index.html`).
+- Store §3 **in-app privacy link**: the app has no Settings or About surface. Placement is William's decision. The
+  policy URL is `https://infinitumcorporation.ai/privacy-policy`.
+- Store §1 direct **Google and Apple buttons**: need the `provider=google|apple` hint in infinitum-nexus `packages/cid`,
+  which is outside this clone. Apple needs William's credentials on the ID server.
+- Store §4 native items (targetSdk, purpose strings, PrivacyInfo): this repo has no iOS or Android project.
+- Store §5 HRVST consent gate: William's decision. HRVST code is unchanged.
+- Money rules from round 150 (`suggestPrice` even-count median, `dollarsToCents` half-cent rounding) and the
+  `@conjure` fullwidth at sign (round 52): product calls, unchanged.
+- Settled-payout revoke case (round 51): still needs the (a), (b) or (c) decision before a test can pin it.
+
+### Next step
+- No code-only store or brief item is unblocked in this clone. Next useful increment once William decides: wire the
+  Delete account control (Settings, then Account) to the Cumulus ID deletion API, and add the in-app privacy link.
+
 ## Round 152 (overnight builder, round 21 of the 12-hour brief)
 
 ### Done
