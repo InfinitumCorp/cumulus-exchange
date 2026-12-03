@@ -1,5 +1,40 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 48
+
+### Done
+- **Tests for the geo opt-in persistence helpers** (`cloud/test/geo-settings.test.mjs`, new, 6 cases, wired into
+  `test:cloud` in `package.json`). `cloud/src/geo-settings.mjs` decides whether geo routing is on and writes the
+  choice to disk. `resolveGeoEnabled` was already tested in `cloud/test/geo.test.mjs`, but `parseGeoFlag`,
+  `readGeoSetting` and `writeGeoSetting` were not. The new cases pin:
+  - `parseGeoFlag`: no flag gives null, `--geo` gives true, `--no-geo` gives false, unrelated args are ignored, and
+    passing both flags is refused;
+  - a blank `INFINITUM_GEO_ENABLED` counts as unset, so the persisted file decides;
+  - a persisted value is used without being written back, and only an explicit CLI flag is written back;
+  - `readGeoSetting` returns null for a missing file, corrupt JSON, JSON `null` and a non-boolean `geoRouting`;
+  - `writeGeoSetting` creates the folder, writes exactly `{"geoRouting":<bool>}`, stores any non-boolean as `false`,
+    and leaves no `.tmp` file behind.
+- No product code changed: no UI, layout, branding, consent, licensing, CSP or sign-in path. Test-only change plus one
+  script entry.
+- Shell was refused at the first call this round and then accepted for simple commands. The gates below ran.
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test`: node suite 205/205 (8 skipped, pre-existing), strip-types suite 234/234, cloud suite 74/74 (+6 new).
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids. No `src/` file changed.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / open (unchanged from round 47)
+- Store §2 in-app Delete account and `/account/delete`: blocked on a Cumulus ID account-deletion API.
+- Store §3 in-app privacy link: needs a Settings or About placement decision.
+- Store §1 direct Google and Apple buttons: need the Cumulus ID `provider` hint. Apple needs William's credentials.
+- Store §3 `PrivacyInfo.xcprivacy`, `docs/play-data-safety.md`, ATT and UMP; §4 targetSdk and iOS plist: no native project here.
+- Store §5 HRVST consent gate: William's decision.
+- Product decisions: `suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding.
+- Observed in round 45, still open: the `log.mjs` envelope key-overwrite question (a logging-contract decision).
+- Sharing with another Cumulus ID still returns 501 by design.
+
 ## Round 47
 
 ### Done
