@@ -1,5 +1,42 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 62
+
+### Done
+- **Tests for the filesystem blob driver** (`cloud/test/storage-filesystem.test.mjs`, new, 8 cases, wired into
+  `test:cloud` in `package.json`). `createFilesystemDriver` in `cloud/src/storage.mjs` is the default blob store
+  (`server.mjs` uses it when no S3 endpoint is set), but nothing tested it directly. The cases pin:
+  - the on-disk layout `tenants/<tenant>/<blob>` and the `filesystem` kind;
+  - put, get and delete round-trip exact bytes; delete of a missing blob does not throw;
+  - tenant isolation: the same blob id under two tenants does not collide, and deleting one leaves the other;
+  - tenant ids: refused unless one segment of 1 to 80 characters from `[A-Za-z0-9_-]`, including `..`, `a/b`, `a\b`;
+  - blob ids: refused unless exactly 32 lowercase hex digits, including traversal strings, uppercase and 31 characters;
+  - `probe()` returns true and removes its marker blob.
+- No product code changed. No UI, layout, branding, consent, licensing, CSP or sign-in path touched. Test-only change
+  plus one line in `package.json`.
+
+### Why this item
+- Round 61 listed `conjure.ts`, `search-core.ts`, `scalvs-core.ts` and `app-data/errors.ts` as untested. Checking
+  again, the last three already have tests (`search.test.ts`, `scalvs.test.ts`, and the `classifyCallToolError` block in
+  `app-data.test.ts`). `conjure.ts` is a TanStack server function with a framework import, so it is not a pure module.
+  The filesystem driver is the real gap: it is the path-traversal guard on the default blob store.
+
+### Gates on this round
+- `npm test`: node suite 205/213 pass (8 skipped, pre-existing); strip-types suite 267/267; cloud suite 115/115 (+8).
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Store-launch status (checked against STORE-LAUNCH-RULES.md §1 to §5)
+- §0 Cognito: guard test in place (round 58). Nothing new.
+- §1 sign-in copy: the sign-in screens already name Google and Apple (`SIGN_IN_METHODS_NOTE` in
+  `src/lib/auth/cumulus-id.ts`). The direct Google and Apple buttons still need the Cumulus ID `provider` hint.
+- §2 in-app Delete account and `/account/delete`: still blocked on a Cumulus ID account-deletion API.
+- §3 privacy link placement: needs a Settings or About decision. `docs/play-data-safety.md` is an Android item, and
+  this repo has no Android project, so it does not apply yet.
+- §5 HRVST consent gate: William's decision. Nothing removed or added.
+
 ## Round 61
 
 ### Done
