@@ -1,5 +1,34 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 145 (overnight builder, round 14 of the 12-hour brief)
+
+### Done
+- **Gates re-run on the committed tree (HEAD `e32a53f`).** `npm run typecheck` is clean. `npm test` passes:
+  node suite 216 pass / 0 fail / 8 skipped (environment-gated); strip-types suite 291 / 291; cloud suite 140 / 140.
+  `npm run lint` and `npm run build` were not re-run this round: `build` chains `db:migrate`, which the brief forbids.
+- **Top-priority Cognito removal (STORE-LAUNCH-RULES §0) re-verified by search.** `git grep -i cognito` finds only
+  negative tests (`src/lib/auth/no-cognito.test.ts`, `social-providers.test.ts`, `cumulus-id.test.ts`,
+  `cloud/test/cid-auth.test.mjs`, `scripts/account-delete-page.test.mjs`) and one `package.json` test-list entry
+  that names them. No sign-in path, setting or dependency remains.
+- **Sign-in screen copy (§1 interim rule) confirmed present.** `SIGN_IN_METHODS_NOTE` ("Use your Cumulus ID, Google or
+  Apple account.") is rendered in `src/components/exchange/drive.tsx` and `src/lib/auth/gates.tsx`. Only Cumulus ID
+  buttons are shown, so no direct Google or Apple button appears before the `provider` hint exists.
+- **Partial scope withdrawal read gate (round 3) confirmed closed** in code: `readRows` denies any narrowed license
+  (`isNarrowed`), with the tests named in round 136. No change.
+
+### Still blocked, not built this round (unchanged decisions)
+- §2 in-app Delete account and §3 in-app privacy link: need a Settings or Account placement (layout) and, for deletion,
+  the Cumulus ID deletion call in infinitum-nexus.
+- §1 direct Google and Apple buttons: need the `provider` hint in infinitum-nexus `packages/cid`.
+- §5 HRVST consent gate: William's decision. HRVST code is not changed.
+- Money rules: `suggestPrice` takes the upper middle on an even count; `dollarsToCents` uses `toFixed(2)` rounding.
+  Both change visible money outcomes, so they stay as they are until William decides.
+- Native items (PrivacyInfo, ATT, UMP, targetSdk, `bundleRelease`) do not apply here: this repo has no iOS or Android project.
+
+### Next step
+- William to decide the Settings or About placement and the Cumulus ID deletion endpoint. Those unblock §2 and §3.
+  No code-only store item is unblocked in this clone.
+
 ## Round 144 (overnight builder, round 13 of the 12-hour brief)
 
 ### Done
