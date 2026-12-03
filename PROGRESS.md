@@ -1,5 +1,42 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 59
+
+### Done
+- **Tests for the drive error class** (`src/lib/drive/errors.test.ts`, new, 3 cases, wired into the strip-types list in
+  `npm test` in `package.json`). `src/lib/drive/errors.ts` defines `DriveError` (status, code, message). `fail()` in
+  `src/lib/drive/http.ts` turns it into the JSON error body, so every drive route depends on these fields. The file had
+  no test. The new cases pin:
+  - `DriveError` is an `Error` named `DriveError` and carries `status`, `code` and `message`;
+  - with no message, the code is used as the message;
+  - an explicit empty-string message is kept, not replaced by the code.
+- No product code changed. No UI, layout, branding, consent, licensing, CSP or sign-in path touched. Test-only change plus
+  one script entry.
+
+### Why this item
+- Every store-launch item and product decision is still blocked on a decision or credential (see below). A sweep of
+  `src/lib` for pure modules without a test found `errors.ts`. `http.ts` is not testable here: it imports `@/lib/auth/server`
+  and the strip-types runner does not resolve the `@/` alias.
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test`: node suite 205/205 (8 skipped, pre-existing); strip-types suite 258/258 (+3 new); cloud suite 107/107.
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids. No `src/` product file changed.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / open (unchanged from round 58)
+- Settled-payout revoke case (round 51): still needs the (a), (b) or (c) decision before a test can pin it.
+- Store §2 in-app Delete account and `/account/delete`: blocked on a Cumulus ID account-deletion API.
+- Store §3 in-app privacy link: needs a Settings or About placement decision.
+- Store §1 direct Google and Apple buttons: need the Cumulus ID `provider` hint. Apple needs William's credentials.
+- Store §4 targetSdk and purpose strings: not checked.
+- Store §5 HRVST consent gate: William's decision.
+- Product decisions: `suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding.
+- `@conjure` fullwidth at sign (round 52): product call, since it would send more messages to the paid forecast.
+- Sharing with another Cumulus ID still returns 501 by design.
+- Postgres path of `cloud/src/db.mjs` (`openPostgres`, `qualify`): untested, needs a live local Postgres.
+
 ## Round 58
 
 ### Done
