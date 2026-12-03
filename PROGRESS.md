@@ -1,5 +1,32 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 123 (overnight builder, round 34 of the EXCHANGE 48-hour build)
+
+### Done
+- **Gates re-run from this clone. All green.** `npm run typecheck` (`tsc --noEmit`) clean. `npm run lint` (`eslint .`) clean.
+  `npm test`: node 224 tests, 216 pass / 0 fail / 8 skipped (environment-gated); strip-types 287 / 287; cloud 140 / 140.
+- **Top priority still complete: Amazon Cognito removal (STORE-LAUNCH-RULES §0).** The guard `src/lib/auth/no-cognito.test.ts` passes.
+- **Brief hard rules re-checked by search, no change needed.**
+  - No Content-Security-Policy exists outside this log (`connect-src` and `Content-Security-Policy` search), so the Amplitude
+    `connect-src` rule has nothing to extend.
+  - Amplitude surface is `src/lib/amplitude-privacy.ts`, `src/lib/infinitum-amplitude.ts`, `src/lib/amplitude-init.tsx` and
+    `src/lib/amplitude-privacy.test.ts`. No code change this round.
+  - Exchange listings stay opt-in (`src/lib/exchange/lifecycle.ts`, `src/components/exchange/collect.tsx`), as in round 121.
+
+### Why no product code changed
+- Still no code-only item that is unblocked and inside the brief's rules. Open store items are unchanged from round 122:
+  - In-app Delete account (§2): needs the Cumulus ID deletion API (infinitum-nexus, outside this clone) and a Settings placement.
+  - In-app privacy link (§3): needs a Settings or About placement, which is a layout change.
+  - Direct Google and Apple buttons (§1): need the `provider` hint in infinitum-nexus `packages/cid`.
+  - PrivacyInfo, ATT, UMP and targetSdk (§3, §4): need native projects. This repo has none.
+  - HRVST consent gate (§5), failed-delete policy, `dollarsToCents` rounding and `suggestPrice` median: William's decisions.
+
+### Next step
+- Unchanged from round 122. William to decide the items above. Then the in-app Delete account control, once the Cumulus ID
+  deletion API exists and a Settings placement is approved.
+- `npm run db:migrate` is still unrun (no local or disposable database named), so the full `npm run build` is unproven.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 122 (overnight builder, round 33 of the EXCHANGE 48-hour build)
 
 ### Done
