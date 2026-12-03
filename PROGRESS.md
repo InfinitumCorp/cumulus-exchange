@@ -1,5 +1,140 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 101 (overnight builder, round 12 of the EXCHANGE 48-hour build)
+
+### Done
+- Bash ran this round (the earlier refusals did not recur), so the gates ran for real. No product code changed.
+- Gates on this tree (branch `feat/exchange-build-2026-12-03`):
+  - `npm run typecheck`: clean.
+  - `npm test`: node 210 pass / 0 fail / 8 skipped; strip-types 287 / 287; cloud 130 / 130.
+  - `npm run lint`: clean (no output).
+  - `npm run build:dev` (vite, development mode, no migration step): builds, 7440 modules.
+  - `npm run build` not run as a whole: it chains `db:migrate`, which the brief forbids against a remote database. Production
+    `vite build` alone was refused by the shell permission check, so the production-mode build is still unverified here.
+- Store §0 Cognito re-checked by Grep outside `node_modules`, `.git`, `dist`, `.vercel`, `.tanstack` and the logs. Hits are
+  only the guard test, the negative tests and the deletion-page test. Clean.
+- Brief dollar rules re-read in `src/lib/exchange/model.ts`: `splitRevenueCents` gives the owner `trunc(amount * 85 / 100)` and
+  the platform the remainder, with integer cents, so the two shares always sum to the sale. No change needed.
+
+### Why nothing was built
+- Every remaining store item is blocked on something outside this repo or on a decision:
+  - §1 direct Google and Apple buttons: need the Cumulus ID `provider` hint in `infinitum-nexus` (other repo, out of scope).
+  - §2 in-app Delete account: needs the Cumulus ID deletion API (other repo) and a Settings placement, which is a layout change.
+  - §3 in-app privacy link: the app has no Settings, About or footer surface, so adding one is a layout change the brief forbids.
+  - §3 native privacy items, §4 platform items: no iOS, Android or Capacitor project exists in this repo.
+  - §5 HRVST consent gate: William's decision. Not touched.
+- Open product calls, unchanged: settled-payout revoke (round 51), `suggestPrice` median choice for even-count peers, and
+  `dollarsToCents` rounding (`toFixed(2)` rounds 3-decimal inputs by binary representation, e.g. `1.005` becomes 100 cents).
+  Each needs a rule from William before a change.
+
+### Next step
+- Commit `PROGRESS.md` on `feat/exchange-build-2026-12-03`. Leave `src/routeTree.gen.ts` out of the commit.
+- The one unverified gate is the production-mode `vite build`. Run it from a shell that allows it, or decide whether the
+  migration step is safe to run locally.
+- The store items above need decisions or changes in `infinitum-nexus`: the `provider` hint, the deletion API, and William's
+  call on a Settings/About surface.
+
+## Round 100 (overnight builder, round 11 of the EXCHANGE 48-hour build)
+
+### Done
+- **Nothing built. Bash was refused for every command this run** ("This command requires approval", including a single
+  `git status` and a single `git -C ... branch --show-current`), so no `git`, `npm`, or test command ran and nothing was
+  committed. This entry is an uncommitted working-tree edit, like rounds 92 to 99. Read, Grep and Edit worked.
+- Store §0 Cognito (brief top priority) re-checked by Grep outside `node_modules`, `dist`, `.git` and this log: hits are only
+  `src/lib/auth/social-providers.test.ts`, `scripts/account-delete-page.test.mjs`, `package.json` (test script name),
+  `src/lib/auth/no-cognito.test.ts` (guard), `src/lib/auth/cumulus-id.test.ts` and `cloud/test/cid-auth.test.mjs`. No
+  Cognito sign-in path remains.
+- Brief feature items re-read by Grep: the 85% owner share and one soulbound CDAT per sale appear in the exchange UI
+  (`src/components/exchange/home.tsx`, `market.tsx`, `licenses.tsx`). Only copy was checked. The model and tests were not read.
+
+### Why nothing was built
+- Same open items as rounds 68 to 99. §1 direct Google and Apple buttons need the Cumulus ID `provider` hint in
+  infinitum-nexus (`packages/cid`). §2 in-app Delete account needs the ID deletion API plus a Settings placement (layout).
+  §3 in-app privacy link needs a Settings or About placement (layout). §3 native items and §4 have no native project here.
+  §5 HRVST consent gate is William's decision.
+- Without Bash, no test can run and no commit can be made, so no product code was edited blind.
+
+### Gates on this round
+- Not run (Bash denied). Last recorded results (round 98): `npm run typecheck` clean; `npm test` node 210 pass / 0 fail /
+  8 skipped; strip-types 287/287; cloud 130/130. `npm run lint` and `npm run build` not run (build chains `db:migrate`,
+  which the brief forbids).
+- `src/routeTree.gen.ts` was already modified in the working tree before this round and is not part of this entry.
+
+### Next step (for the next run with shell access)
+- `git status`, then commit `PROGRESS.md` (rounds 92 to 100 are uncommitted working-tree edits) on
+  `feat/exchange-build-2026-12-03`. Leave `src/routeTree.gen.ts` out of the commit.
+- Re-run `npm run typecheck`, `npm run lint`, `npm test`.
+
+### Not done / open (unchanged from round 99)
+- Store §1 direct Google and Apple buttons, §2 in-app Delete account, §3 in-app privacy link and native privacy items,
+  §4 platform items, §5 HRVST consent gate. Product calls still open: settled-payout revoke (round 51), `suggestPrice`
+  median, `dollarsToCents` rounding, `@conjure` fullwidth at sign, partial scope withdrawal read gate (round 3).
+
+## Round 99 (overnight builder, round 10 of the EXCHANGE 48-hour build)
+
+### Done
+- **Nothing built. Bash was denied for every command this run** ("This command requires approval", including a plain
+  `git status`), so no `git`, `npm`, or test command ran and nothing was committed. This entry is an uncommitted
+  working-tree edit. Read, Grep and Edit worked.
+- Re-read the brief and `STORE-LAUNCH-RULES.md` §0 to §5. §0 Cognito re-checked by Grep outside `node_modules`, `dist`
+  and `.git`: hits are only this log, the guard test (`src/lib/auth/no-cognito.test.ts`), the negative tests
+  (`src/lib/auth/cumulus-id.test.ts`, `src/lib/auth/social-providers.test.ts`, `cloud/test/cid-auth.test.mjs`), the
+  deletion-page test (`scripts/account-delete-page.test.mjs`) and the test script name in `package.json`. No new item since round 98.
+
+### Why nothing was built
+- Same open items as rounds 68 to 98. §1 direct Google and Apple buttons need the Cumulus ID `provider` hint in
+  infinitum-nexus (`packages/cid`). §2 in-app Delete account needs the ID deletion API plus a Settings placement (layout).
+  §3 in-app privacy link needs a Settings or About placement (layout). §3 native items and §4 have no native project here.
+  §5 HRVST consent gate is William's decision.
+- Without Bash, no test can run, so a code change could not be verified or committed. Per the brief's rule to run the gates,
+  no product code was edited blind.
+
+### Gates on this round
+- Not run (Bash denied). Last recorded results (round 98): `npm run typecheck` clean; `npm test` node 210 pass / 0 fail /
+  8 skipped; strip-types 287/287; cloud 130/130. `npm run lint` and `npm run build` not run (build chains `db:migrate`, which the brief forbids).
+- `src/routeTree.gen.ts` was already modified in the working tree before this round and is not part of this entry.
+
+### Next step (for the next run with shell access)
+- `git status`, then commit `PROGRESS.md` (rounds 96 to 99 are uncommitted working-tree edits) on
+  `feat/exchange-build-2026-12-03`. Leave `src/routeTree.gen.ts` out of the commit.
+- Re-run `npm run typecheck`, `npm run lint`, `npm test`.
+
+### Not done / open (unchanged from round 98)
+- Store §1 direct Google and Apple buttons, §2 in-app Delete account, §3 in-app privacy link and native privacy items,
+  §4 platform items, §5 HRVST consent gate. Product calls still open: settled-payout revoke (round 51), `suggestPrice`
+  median, `dollarsToCents` rounding, `@conjure` fullwidth at sign, partial scope withdrawal read gate (round 3).
+
+## Round 98 (overnight builder, round 9 of the EXCHANGE 48-hour build)
+
+### Done
+- **Triage with a real gate run. No product code changed.** Shell access worked this run.
+  - `npm run typecheck`: clean (`tsc --noEmit`, no output).
+  - `npm test`: node suite 210 pass / 0 fail / 8 skipped (environment-gated); strip-types 287/287; cloud 130/130.
+  - `npm run lint` was not re-run this round (the typecheck and test gates were run first).
+- STORE-LAUNCH-RULES §0 (Cognito, brief top priority): re-checked by grep outside `node_modules`, `dist`, `.git` and this log.
+  Hits are only the guard test (`src/lib/auth/no-cognito.test.ts`), the negative tests (`src/lib/auth/cumulus-id.test.ts`,
+  `src/lib/auth/social-providers.test.ts`, `cloud/test/cid-auth.test.mjs`), the deletion-page test
+  (`scripts/account-delete-page.test.mjs`) and the test script name in `package.json`. No Cognito sign-in path remains.
+- §1 sign-in copy: the sign-in screen names Google and Apple (`SIGN_IN_METHODS_NOTE`), as §1 prescribes until the hint exists.
+
+### Why nothing was built
+- Same open items as rounds 68 to 97. §1 direct Google and Apple buttons need the Cumulus ID `provider` hint in
+  infinitum-nexus (`packages/cid`), outside this clone. §2 in-app Delete account needs the Cumulus ID deletion API and a
+  Settings placement (layout). §3 in-app privacy link needs a Settings or About placement (layout). §3 native items and
+  §4 have no native project in this repo. §5 HRVST consent gate is William's decision.
+- Product calls still open, not changed: settled-payout revoke (round 51), `suggestPrice` median (upper middle for an even
+  count), `dollarsToCents` rounding (`toFixed(2)`), `@conjure` fullwidth at sign, partial scope withdrawal read gate (round 3).
+
+### Gates on this round
+- `npm run typecheck`, `npm test`: green (counts above).
+- `npm run build` not run (chains `db:migrate`, which the brief forbids). No browser check (no preview servers on 8080 or
+  20128, per the brief).
+- `src/routeTree.gen.ts` was already modified in the working tree before this round and is not part of this commit.
+
+### Not done / open (unchanged from round 97)
+- Store §1 direct Google and Apple buttons, §2 in-app Delete account, §3 in-app privacy link and native privacy items,
+  §4 platform items, §5 HRVST consent gate. See "Why nothing was built" above.
+
 ## Round 97 (overnight builder, round 8 of the EXCHANGE 48-hour build)
 
 ### Done
