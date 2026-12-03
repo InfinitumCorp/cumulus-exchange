@@ -1,5 +1,38 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 134 (overnight builder, round 45 of the EXCHANGE 48-hour build)
+
+### Done
+- **Store-launch items re-checked in code. All code-only items that are unblocked are already done.**
+  - *Cognito removal (STORE-LAUNCH-RULES §0):* a repo-wide search outside `node_modules` finds "cognito" only in the
+    guard tests (`src/lib/auth/no-cognito.test.ts`, `src/lib/auth/social-providers.test.ts`,
+    `scripts/account-delete-page.test.mjs`, `cloud/test/cid-auth.test.mjs`, `src/lib/auth/cumulus-id.test.ts`) and in
+    the `npm test` file list. `package.json` has no Cognito or Amplify dependency.
+  - *Sign-in screen naming Google and Apple (§1):* `SIGN_IN_METHODS_NOTE` ("Use your Cumulus ID, Google or Apple
+    account.") renders on both sign-in surfaces, `src/lib/auth/gates.tsx` and `src/components/exchange/drive.tsx`.
+    Only Cumulus ID provider entries are shown, and the test asserts no Google or Apple app-side button.
+  - *Privacy disclosure (§3, Android):* `docs/play-data-safety.md` exists, and its checker `scripts/play-data-safety.test.mjs`
+    exists. Nothing in the code changed that the form does not describe.
+  - *TODO, FIXME and NotImplemented sweep of `src/`, `cloud/`, `server/`:* only the deliberate 501 for sharing with
+    another Cumulus ID (`src/lib/exchange/drive-client.ts`).
+- **No product code, test or doc was edited this round**, so no new gate run is claimed. The round 133 gates (typecheck,
+  lint, `npm test`, `npm run build` with `DATABASE_URL` unset) are the latest results.
+
+### Why no product code changed
+- Still open and not code-only. Each one needs a decision or a system outside this clone:
+  - In-app Delete account (§2) and the in-app privacy link (§3): these need a Settings or About placement. The app has no
+    such screen, and the brief forbids layout changes. The deletion call on the Cumulus ID side is also unconfirmed.
+  - Direct Google and Apple buttons (§1): these need the `provider` hint in infinitum-nexus `packages/cid`, which is
+    outside this repo.
+  - Live Cumulus ID server still runs an older build (Cognito on, Apple off). A redeploy needs William's OK.
+  - HRVST consent gate, failed-delete policy, `dollarsToCents` sub-cent rounding and `suggestPrice` even-count rule are
+    William's decisions.
+
+### Next step
+- William to decide where the Settings or About screen lives. That unblocks Delete account and the in-app privacy link.
+- Then the Cumulus ID deletion endpoint needs confirming before the Delete account control is built.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 133 (overnight builder, round 44 of the EXCHANGE 48-hour build)
 
 ### Done
