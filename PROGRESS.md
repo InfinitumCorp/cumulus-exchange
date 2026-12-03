@@ -1,5 +1,31 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 137 (overnight builder, round 48 of the EXCHANGE 48-hour build)
+
+### Done
+- **Gates re-run from this clone.** `npm run typecheck` clean. `npm run lint` clean. `npm test`: node 224 tests,
+  216 pass / 0 fail / 8 skipped (the skipped ones are scaffold-template and skill-file checks that need files this repo
+  does not ship); strip-types 290 / 290; cloud 140 / 140.
+- **Production-mode build verified without touching a database.** `npm run build:dev` (`vite build --mode development`,
+  no `db:migrate`) succeeds. It prints rolldown "module level directive" warnings from `node_modules` (`"use client"`
+  in TanStack Router), which are not errors. `npm run build` itself chains `db:migrate`, which the brief forbids.
+- **`npm run check:auth` could not run here.** It reads the running dev server's `VITE_AUTH_ENABLED`, and the brief
+  forbids starting a preview server. Not a failure of the code; it still needs a run in an environment with the dev server.
+- **Store-rule scope re-checked.** This repo has no iOS or Android project, no `PrivacyInfo.xcprivacy`, no
+  `Info.plist`, no `targetSdk` setting and no AdMob or ATT code. Those §3 and §4 items belong to the native
+  app repos, not here. The Play data-safety doc (`docs/play-data-safety.md`) is the only in-repo disclosure artifact.
+
+### Why no product code changed
+- The remaining code-only candidates are still William's decisions or depend on another repo: the in-app Delete account
+  placement and deletion endpoint (§2), the Google and Apple `provider` hint (infinitum-nexus `packages/cid`), the HRVST
+  consent gate (§5), the failed-delete policy, `dollarsToCents` sub-cent rounding and the `suggestPrice` even-count rule.
+  Picking any of these would invent a product decision or an endpoint, so none was made.
+
+### Next step
+- Unchanged from round 136: William to decide the Settings or About placement for Delete account and the privacy link,
+  and to confirm the Cumulus ID deletion endpoint. Then the HRVST consent-gate decision.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 136 (overnight builder, round 47 of the EXCHANGE 48-hour build)
 
 ### Done
