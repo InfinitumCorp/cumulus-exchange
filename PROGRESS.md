@@ -1,5 +1,36 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 55
+
+### Done
+- **Tests for the exchange seed catalog** (`src/lib/exchange/seed.test.ts`, new, 4 cases, wired into the strip-types
+  list in `npm test`). `src/lib/exchange/seed.ts` feeds the demo market and was only exercised indirectly. The new cases pin:
+  - every seed dataset id is unique and starts with `ds_`;
+  - every seed dataset is `listed`, uses the `REV_SHARE` (85%) owner share, has a positive price and size, a valid
+    `createdAt`, an owner, and at least one scope;
+  - each `schema` equals its `columns` joined by commas, and every sample row has exactly the declared columns;
+  - `seedBooks()` leaves `ds_spectre` accepted by its owner (the session person, `cid_alex`) with licensee `cid_harbor`,
+    and leaves a `ds_firm` offer open to `cid_north` with the dataset's owner.
+- No product code changed. No UI, layout, branding, consent, licensing, CSP or sign-in path touched.
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test`: node suite 205/205 (8 skipped, pre-existing); strip-types suite 251/251 (+4 new); cloud suite 85/85.
+- Production bundle: `npm exec -- node scripts/with-app-env.mjs vite build` succeeds. `npm run build` was not run
+  because it chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / open (unchanged from round 54)
+- Settled-payout revoke case (round 51): still needs the (a), (b) or (c) decision before a test can pin it.
+- Store §2 in-app Delete account and `/account/delete`: blocked on a Cumulus ID account-deletion API.
+- Store §3 in-app privacy link: needs a Settings or About placement decision.
+- Store §1 direct Google and Apple buttons: need the Cumulus ID `provider` hint. Apple needs William's credentials.
+- Store §5 HRVST consent gate: William's decision.
+- Product decisions: `suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding.
+- `@conjure` fullwidth at sign (round 52): product call, since it would send more messages to the paid forecast.
+- Sharing with another Cumulus ID still returns 501 by design.
+
 ## Round 54
 
 ### Done
