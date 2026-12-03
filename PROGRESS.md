@@ -1,5 +1,31 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 122 (overnight builder, round 33 of the EXCHANGE 48-hour build)
+
+### Done
+- **Production build verified without the database step.** `npm run build` chains `db:migrate`, which the brief forbids
+  against any remote database, so rounds 117-121 skipped the production build (round 121 ran only `build:dev`). This round
+  ran the Vite step of the production build on its own: `npm exec -- node scripts/with-app-env.mjs vite build` (same
+  wrapper as the `build` script, minus the migration). It finished with exit 0, with client assets and the Nitro Vercel
+  output written to `.vercel/` (git-ignored). The migration step is still unrun, so `npm run build` as a whole is not yet proven.
+- **Top priority still complete: Amazon Cognito removal (STORE-LAUNCH-RULES §0).** No code change this round.
+- **No product code changed.** The remaining store items (§1 direct Google and Apple buttons, §2 in-app Delete account,
+  §3 in-app privacy link, §3 and §4 native-project items, §5 HRVST consent gate) and the failed-delete,
+  `dollarsToCents` and `suggestPrice` decisions are unchanged from round 121. None can be settled inside this clone.
+
+### Gates on this round (run from this clone)
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test`: node 224 tests, 216 pass / 0 fail / 8 skipped (environment-gated); strip-types 287 / 287; cloud 140 / 140.
+- Production Vite build (`npm exec -- node scripts/with-app-env.mjs vite build`): exit 0.
+- `npm run build` as a whole and `npm run db:migrate`: not run (the brief forbids DB migration here).
+
+### Next step
+- Run `npm run db:migrate` only against a local or disposable database, once William names one. That is the last
+  unverified part of `npm run build`.
+- William to decide the items in round 121. The first unblocked code change is still the in-app Delete account control,
+  once the Cumulus ID deletion API exists and a Settings placement is approved.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 121 (overnight builder, round 32 of the EXCHANGE 48-hour build)
 
 ### Done
