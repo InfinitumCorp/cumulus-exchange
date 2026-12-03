@@ -1,5 +1,51 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 149 (overnight builder, round 18 of the 12-hour brief)
+
+### Done
+- **Gates re-run on HEAD `5b5c775`.** `npm run typecheck` and `npm run lint` are clean. `npm test` exits green:
+  node suite 224 tests / 216 pass / 0 fail / 8 skipped (environment-gated); strip-types suite 291 / 291;
+  cloud suite 140 / 140. `npm run build` was not run because it chains `db:migrate`, which the brief forbids.
+- **Top-priority Cognito removal (STORE-LAUNCH-RULES §0) re-checked.** A case-insensitive search outside
+  `node_modules` finds only the negative guards (`src/lib/auth/no-cognito.test.ts`, `social-providers.test.ts`,
+  `cumulus-id.test.ts`, `cloud/test/cid-auth.test.mjs`, `scripts/account-delete-page.test.mjs`) and the
+  `package.json` test-list entry. No code change needed.
+- **Sign-in screen names Google and Apple.** `src/lib/auth/gates.tsx` renders `SIGN_IN_METHODS_NOTE` under the
+  Cumulus ID buttons, and `cumulus-id.test.ts` pins the wording. No Google or Apple SDK button is added.
+- **Drive "sign out this device" is wired.** `src/components/exchange/drive.tsx` calls `op=sessions` and
+  `op=revoke-session`, and `src/lib/drive/parity.test.ts` covers the owner scoping. The item left open in rounds 2
+  and 3 is closed.
+- **Play data-safety draft present.** `docs/play-data-safety.md` exists, and `scripts/play-data-safety.test.mjs`
+  checks its cited paths and the Amplitude scope against code.
+- **85% owner share.** `REV_SHARE = 85` (`src/lib/exchange/model.ts`) is the only source for new listings
+  (`lifecycle.ts`, `seed.ts`). Split math and `splitHolds` are tested.
+
+### Found, not changed
+- `src/lib/auth/social-providers.ts` (`visibleSocialProviders`, and the fetch of `<issuer>/api/auth/providers`) is
+  fully tested but no UI imports it. Wiring it would make the sign-in screen's copy depend on a runtime fetch to
+  the Cumulus ID server. The live server currently offers Google but not Apple (STORE-LAUNCH-RULES §1), so William
+  should decide whether the note is derived from that endpoint. Left as is.
+
+### Still blocked, not built this round
+- §2 in-app Delete account and §3 in-app privacy link: still need William to pick a Settings or About placement.
+  Delete also needs the Cumulus ID deletion call, which lives in infinitum-nexus and is not in this clone.
+- §1 direct Google and Apple buttons: need the `provider` hint in infinitum-nexus `packages/cid`.
+- §1 Apple: the live ID server has Apple off (credentials missing). Guideline 4.8 applies to Google sign-in
+  offered by an iOS app, so Apple must be live before iOS submission. Needs William's credentials and ID server
+  redeploy (`APPLE_*` set on the server only at deploy).
+- §5 HRVST consent gate and the money rules (`suggestPrice` even-count median, `dollarsToCents` `toFixed(2)`):
+  William's decisions. Unchanged.
+- §3 and §4 native items (PrivacyInfo.xcprivacy, ATT, UMP, targetSdk 35, `bundleRelease`, purpose strings): this
+  repo has no iOS or Android project.
+
+### Working-tree note
+- `src/routeTree.gen.ts` shows as modified before this round. It is generator output and is not part of this commit.
+
+### Next step
+- William to decide: the Settings or About placement for Delete account and the privacy link; whether the sign-in
+  note follows `/api/auth/providers`; Apple credentials and the ID server redeploy; the HRVST consent gate.
+  No code-only store item is unblocked in this clone.
+
 ## Round 148 (overnight builder, round 17 of the 12-hour brief)
 
 ### Done
