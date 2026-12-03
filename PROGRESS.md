@@ -1,5 +1,33 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 133 (overnight builder, round 44 of the EXCHANGE 48-hour build)
+
+### Done
+- **Full `npm run build` verified for the first time since the brief's gate was set.** The Vite production bundle
+  builds (`✓ built in` for client, server and nitro output), and `db:migrate` runs after it. With `DATABASE_URL`
+  unset in this shell, `scripts/migrate.mjs` skips and prints that the PGLite fallback migrates itself, so no remote
+  database was touched. Earlier rounds only ran `vite build` because they assumed the migrate step was unsafe.
+  Re-run this with `DATABASE_URL` unset only.
+- **Gates re-run from this clone. All green.** `npm run typecheck` (`tsc --noEmit`) clean. `npm run lint` (`eslint .`)
+  clean. `npm test`: node 224 tests, 216 pass / 0 fail / 8 skipped (environment-gated); strip-types 290 / 290; cloud 140 / 140.
+- **Top priority still complete: Amazon Cognito removal (STORE-LAUNCH-RULES §0).** No change this round.
+- **85% owner share confirmed in code.** `REV_SHARE = 85` (`src/lib/exchange/model.ts`) is the default for new datasets
+  (`lifecycle.ts` and `seed.ts`), so the "nothing sets `revSharePct` away from `REV_SHARE`" item from round 4 is correct and
+  no change is needed.
+
+### Why no product code changed
+- The in-app Delete account control (§2) is still absent. Building it needs a Settings placement (a layout decision) and
+  a Cumulus ID deletion call (an API outside this clone; inventing one would break the no-invented-hosts rule).
+- The direct Google and Apple buttons (§1) need the `provider` hint in infinitum-nexus `packages/cid`.
+- The in-app privacy link (§3) needs a Settings or About placement. The app has none.
+- Native items (PrivacyInfo, ATT, targetSdk) do not apply because this repo has no native projects.
+- The HRVST consent gate, the failed-delete policy and the sub-cent rounding in `dollarsToCents` are William's decisions.
+
+### Next step
+- William to decide where the Settings or About screen lives. That unblocks the in-app privacy link and Delete account (§2, §3).
+- Once the Cumulus ID deletion endpoint is confirmed, the Delete account control is the first code change to build.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 132 (overnight builder, round 43 of the EXCHANGE 48-hour build)
 
 ### Done
