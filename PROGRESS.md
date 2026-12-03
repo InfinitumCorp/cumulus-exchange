@@ -1,5 +1,37 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 104 (overnight builder, round 15 of the EXCHANGE 48-hour build)
+
+### Done
+- **Triage with real gate runs. No product code changed.** Bash worked this round, so the gates ran.
+  - `npm run typecheck`: clean (`tsc --noEmit`, no output).
+  - `npm run lint`: clean (`eslint .`, no output).
+  - `npm test`: node suite 210 pass / 0 fail / 8 skipped (environment-gated); strip-types 287 / 287; cloud 130 / 130.
+- Brief top priority (Amazon Cognito, STORE-LAUNCH-RULES §0) re-checked by Grep outside `node_modules` and this log.
+  Hits are only the guard test (`src/lib/auth/no-cognito.test.ts`), negative tests (`src/lib/auth/cumulus-id.test.ts`,
+  `src/lib/auth/social-providers.test.ts`, `cloud/test/cid-auth.test.mjs`), the deletion-page test
+  (`scripts/account-delete-page.test.mjs`) and the test script name in `package.json`. No Cognito or Amplify dependency,
+  button, provider or `COGNITO_*` setting remains.
+
+### Why no product code changed
+- Store §1 direct Google and Apple buttons: still wait on the Cumulus ID `provider=google|apple` hint in infinitum-nexus
+  (outside this clone).
+- Store §2 in-app Delete account: still waits on the Cumulus ID deletion API and a Settings placement (layout). The
+  public `/account/delete` page is in place.
+- Store §3 in-app privacy link and native privacy items: need a Settings or About placement (layout), and this repo has
+  no iOS or Android project.
+- Store §5 HRVST consent gate: William's decision. HRVST code unchanged.
+- `dollarsToCents` (`src/lib/exchange/model.ts`, around line 320) still uses `toFixed(2)`, so sub-cent dollar input rounds by
+  its binary value (`1.005` becomes 100 cents). Fixing it changes money outcomes, and the rounding rule is still William's
+  call (reject more than two decimals, or round half-up on the decimal string). Not changed.
+
+### Next step
+- William to decide: (1) the sub-cent rule for `dollarsToCents`, (2) the Settings or About placement for the in-app
+  privacy link and Delete account, (3) the HRVST consent gate. Also still open: settled-payout revoke (round 51),
+  `suggestPrice` median choice for even-count peers, `@conjure` fullwidth at sign, and partial scope withdrawal read gate
+  (already implemented; see round 103).
+- Cumulus ID `provider=google|apple` hint and account-deletion API: infinitum-nexus, outside this clone.
+
 ## Round 103 (overnight builder, round 14 of the EXCHANGE 48-hour build)
 
 ### Done
