@@ -1,5 +1,39 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 58
+
+### Done
+- **Amazon Cognito sign-in: guard test (STORE-LAUNCH-RULES §0, top priority in the brief).** Cognito code,
+  settings and SDK were already absent from the tree before this round. The sign-in providers offer only
+  Cumulus ID choices. This round adds the test that keeps it that way: `src/lib/auth/no-cognito.test.ts`
+  (new, 4 cases, wired into `npm test` in `package.json`). It pins:
+  - every entry in `SIGN_IN_PROVIDERS` and `SIGN_IN_METHODS_NOTE` avoids `cognito` and `amplify`;
+  - `package.json` has no Cognito or Amplify dependency;
+  - `.env.example` has no `COGNITO_*` setting;
+  - no non-test file under `src`, `server`, `cloud/src`, `scripts`, `docs` or `landing` mentions cognito or amplify.
+- The only remaining `cognito` strings are negative tests: `cloud/test/cid-auth.test.mjs` and
+  `src/lib/auth/cumulus-id.test.ts` check that a token issued by a Cognito issuer is rejected. Kept on purpose.
+- No product code changed. No UI, layout, branding, consent, licensing, CSP or sign-in path touched.
+  Unrelated AWS use (S3, SES) is not matched by the guard.
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test`: node suite 205/205 (8 skipped, pre-existing); strip-types suite 255/255 (+4 new); cloud suite 107/107.
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids. No browser check (no
+  preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / open (store rules, `~/10h-qwen-free/STORE-LAUNCH-RULES.md`)
+- §0 data: a Cognito identity already linked to a Cumulus ID stays on the record and signs no one in. This repo
+  has no code that deletes such records, and nothing here verifies the live database. Live ID server still runs
+  an older build with Cognito enabled (§1 gap); redeploying it needs William's OK.
+- §1 direct Google and Apple buttons: wait for the Cumulus ID `provider=google|apple` hint on the authorize
+  request. Apple needs William's credentials on the ID server.
+- §2 in-app Delete account and `/account/delete`: blocked on a Cumulus ID account-deletion API.
+- §3 in-app privacy link (needs a Settings or About placement decision), `PrivacyInfo.xcprivacy`, `docs/play-data-safety.md`.
+- §4 targetSdk 35+ and purpose strings: not checked this round.
+- §5 HRVST consent gate: William's decision. HRVST code is unchanged.
+
 ## Round 57
 
 ### Done
