@@ -1,5 +1,38 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 150 (overnight builder, round 19 of the 12-hour brief)
+
+### Done
+- **Gates run on the working tree (HEAD `bf4bbae`).** `npm run typecheck` and `npm run lint` are clean.
+  `npm test` exits green: node suite 224 tests / 216 pass / 0 fail / 8 skipped (environment-gated);
+  strip-types suite 291 / 291; cloud suite 140 / 140. `npm run build` was not run because it chains
+  `db:migrate`, which the brief forbids.
+- **Top-priority Cognito removal (STORE-LAUNCH-RULES §0) re-checked.** No sign-in path, setting or dependency
+  remains. Only negative tests and notes name Cognito.
+- **Amplitude privacy re-checked.** `src/lib/infinitum-amplitude.ts` passes `PRIVACY_OPTIONS`
+  (`src/lib/amplitude-privacy.ts`) to `init`. Only page views and sessions are autocaptured, with no session
+  replay, remote config, diagnostics or IP tracking. `src/lib/amplitude-privacy.test.ts` pins this. No change.
+- **Money rules checked, not changed.** `suggestPrice` (even-count median takes the upper middle value) and
+  `dollarsToCents` (`toFixed(2)` conversion) are the two items STORE-LAUNCH-RULES and earlier rounds reserve for
+  William's decision. Changing either would change the price or cents a buyer sees, so they stay as they are.
+
+### Still blocked, not built this round
+- §2 in-app Delete account and §3 in-app privacy link: need a Settings or About placement from William, plus the
+  Cumulus ID deletion call in infinitum-nexus (outside this clone).
+- §1 direct Google and Apple buttons: need the `provider` hint in infinitum-nexus `packages/cid`. Apple stays off
+  on the live ID server until its credentials are deployed (William's OK needed).
+- §5 HRVST consent gate: William's decision. Builds that would need a consent gate for store review: any build
+  that ships HRVST collection with no opt-in. HRVST code is not changed.
+- §3 and §4 native items: this repo has no iOS or Android project.
+
+### Working-tree note
+- `src/routeTree.gen.ts` shows as modified before this round. It is generator output and is not part of this commit.
+
+### Next step
+- No code-only store item is unblocked in this clone. William to decide: the Settings or About placement, the
+  Cumulus ID deletion endpoint, the `provider` hint, Apple credentials and redeploy, the HRVST consent gate, and
+  the two money rules above.
+
 ## Round 149 (overnight builder, round 18 of the 12-hour brief)
 
 ### Done
