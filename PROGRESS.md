@@ -1,5 +1,43 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 45
+
+### Done
+- **Tests for the cloud request logger** (`cloud/test/log.test.mjs`, new, 7 cases, wired into `test:cloud` in
+  `package.json`). `cloud/src/log.mjs` decides which request-log fields are dropped, and it had no test. The new cases pin:
+  - every name in `REDACT` (`authorization`, `apiKey`, `api_key`, `secret`, `secretAccessKey`, `masterKey`, `token`,
+    `password`, `wrappedDek`, `wrappedKek`, `wrappedSecret`, `bootstrapToken`) is dropped, and other fields survive;
+  - redaction matches exact names only (`tokenCount`, `passwordHint`, `secrets`, `Token` are kept);
+  - each line carries `ts` (ISO), `level`, `msg` and `service: "cumulus-cloud"`;
+  - `info` and `warn` write to stdout, `error` to stderr;
+  - string fields over 500 characters are cut to 500 plus `…`, and exactly 500 is left whole;
+  - numbers, booleans and nested objects pass through unchanged; a call with no fields still writes a line.
+- No code path, UI, layout, branding, consent, licensing, CSP or sign-in path changed. Test-only change plus one
+  script entry.
+
+### Observed, not changed (needs a decision)
+- In `log.mjs`, the envelope is built as `{ ts, level, msg, service, ...safe }`, so a caller field named `service`,
+  `level`, `msg` or `ts` overwrites the envelope value. No current caller does this (checked by reading the call sites
+  in `cloud/src`), so nothing is broken today. A fix would put `safe` first or reject those keys. Not changed here,
+  because it is a logging-contract change and the test does not pin it.
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test`: node suite 205/205 (8 skipped, pre-existing), strip-types suite 231/231, cloud suite 68/68 (+7 new).
+- `npm run test:cloud` run on its own: 68/68.
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / open (unchanged from round 44)
+- Store §2 in-app Delete account and `/account/delete`: blocked on a Cumulus ID account-deletion API.
+- Store §3 in-app privacy link: needs a Settings or About placement decision.
+- Store §1 direct Google and Apple buttons: need the Cumulus ID `provider` hint. Apple needs William's credentials.
+- Store §3 `PrivacyInfo.xcprivacy`, `docs/play-data-safety.md`, ATT and UMP; §4 targetSdk and iOS plist: no native project here.
+- Store §5 HRVST consent gate: William's decision.
+- Product decisions: `suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding.
+- Sharing with another Cumulus ID still returns 501 by design.
+
 ## Round 44
 
 ### Done
