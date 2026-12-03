@@ -231,6 +231,8 @@ export function createDrive(options) {
 
   async function deleteObject(tenant, bucket, objectKey) {
     let blobId = null;
+    // Version history goes with the object: its rows, its bytes and its quota.
+    const versionBlobs = [];
     await db.transaction(async (q) => {
       const rows = await q(
         "select * from objects where tenant_id = $1 and bucket = $2 and object_key = $3",
@@ -239,9 +241,23 @@ export function createDrive(options) {
       const existing = rows[0];
       if (!existing) throw new HttpError(404, "NoSuchKey", "Object not found");
       blobId = existing.blob_id;
+      const versionRows = await q(
+        "select id, blob_id, size_bytes from versions where tenant_id = $1 and bucket = $2 and object_key = $3",
+        [tenant.id, bucket, objectKey],
+      );
+      let versionBytes = 0;
+      for (const version of versionRows) {
+        versionBytes += num(version.size_bytes);
+        versionBlobs.push(version.blob_id);
+      }
       const tenantRows = await q("select * from tenants where id = $1", [tenant.id]);
       const current = tenantRows[0];
       await q("delete from objects where tenant_id = $1 and bucket = $2 and object_key = $3", [
+        tenant.id,
+        bucket,
+        objectKey,
+      ]);
+      await q("delete from versions where tenant_id = $1 and bucket = $2 and object_key = $3", [
         tenant.id,
         bucket,
         objectKey,
@@ -253,11 +269,14 @@ export function createDrive(options) {
       ]);
       await q("update tenants set used_bytes = $2, used_objects = $3 where id = $1", [
         tenant.id,
-        num(current.used_bytes) - num(existing.size_bytes),
+        num(current.used_bytes) - num(existing.size_bytes) - versionBytes,
         num(current.used_objects) - 1,
       ]);
     });
     if (blobId) await discardBlob(storage, tenant.id, blobId, "object deleted");
+    for (const versionBlob of versionBlobs) {
+      await discardBlob(storage, tenant.id, versionBlob, "object version deleted");
+    }
   }
 
   async function createShare(tenant, bucket, objectKey, ttlSeconds, extra = {}) {

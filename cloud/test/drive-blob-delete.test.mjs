@@ -92,3 +92,41 @@ test("a missing object still rejects with 404 and never touches storage", async 
   });
   assert.deepEqual(storage.calls, []);
 });
+
+test("deleting an object also removes its version rows, version bytes and quota", async (t) => {
+  captureErrors(t);
+  // Current object is 5 bytes; two kept versions are 7 and 3 bytes. The tenant is using 15 bytes.
+  const state = {
+    usedBytes: 15,
+    versions: [
+      { id: "ver_a", blob_id: "blob_v1", size_bytes: 7 },
+      { id: "ver_b", blob_id: "blob_v2", size_bytes: 3 },
+    ],
+    deletedVersions: false,
+  };
+  const q = async (sql, params = []) => {
+    if (sql.startsWith("select * from objects")) return [{ blob_id: "blob_one", size_bytes: 5 }];
+    if (sql.startsWith("select * from tenants")) return [{ used_bytes: state.usedBytes, used_objects: 1 }];
+    if (sql.startsWith("select id, blob_id, size_bytes from versions")) return state.versions.map((v) => ({ ...v }));
+    if (sql.startsWith("delete from versions")) {
+      state.deletedVersions = true;
+      state.versions = [];
+      return [];
+    }
+    if (sql.startsWith("update tenants")) {
+      state.usedBytes = params[1];
+      return [];
+    }
+    return [];
+  };
+  const db = { kind: "fake", query: async () => [], transaction: async (fn) => fn(q) };
+  const storage = fakeStorage(async () => undefined);
+  const drive = createDrive({ masterKey: randomBytes(32), db, storage });
+
+  await drive.deleteObject(tenant, "photos", "notes/hello.txt");
+
+  assert.equal(state.deletedVersions, true);
+  assert.deepEqual(state.versions, []);
+  assert.equal(state.usedBytes, 0, "quota falls by the object and every version");
+  assert.deepEqual(storage.calls.map(([, blob]) => blob).sort(), ["blob_one", "blob_v1", "blob_v2"]);
+});

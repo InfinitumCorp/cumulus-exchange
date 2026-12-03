@@ -1,5 +1,45 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 116 (overnight builder, round 27 of the EXCHANGE 48-hour build)
+
+### Done
+- **Deleting a Drive object now removes its version history too (`cloud/src/drive.mjs`, `deleteObject`).** Before,
+  the Node Drive path deleted the current object's row and blob but left the `versions` rows, their blobs and their
+  bytes behind. Those bytes stayed counted in `tenants.used_bytes`, so a "deleted" file kept its history on disk and
+  its quota. The hosted edge function (`cloud/supabase/functions/drive/index.ts`, `deleteObject`) already did this; the
+  Node path now matches it. It deletes the version rows in the same transaction, subtracts their bytes from quota, and
+  discards each version blob after commit through the existing `discardBlob` logging helper.
+  This settles the "version blobs survive a delete" item from round 107 for the Node plane. That item was logged as a
+  policy question, but the hosted plane already answers it.
+- **Test** (`cloud/test/drive-blob-delete.test.mjs`, new case): two kept versions (7 and 3 bytes) on a 5-byte object
+  are all removed, their blobs are deleted, and quota falls from 15 to 0. The file already runs under `test:cloud`.
+
+### Stale items corrected (verified in code, not changed)
+- **Partial scope withdrawal read gate** (round 3 "open finding"): already fixed in commit `980afab`. `readRows` checks
+  `isNarrowed`, so a licensee of a narrowed CDAT reads nothing. Tests at `src/lib/exchange/lifecycle.test.ts` (around
+  lines 240 to 300) pin it.
+- **Drive "sign out this device"**: wired. `src/components/exchange/drive.tsx` lists sessions with `op=sessions` and calls
+  `revoke-session`.
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test`: node 215 pass / 0 fail / 8 skipped (environment-gated, unchanged); strip-types 287 / 287; cloud 140 / 140 (was 139, +1).
+- `npm run build` not run (it chains `db:migrate`, which the brief forbids).
+
+### Still blocked (unchanged from round 115)
+- §1 direct Google and Apple buttons: Cumulus ID `provider` hint in infinitum-nexus (outside this clone).
+- §2 in-app Delete account: Cumulus ID deletion API (outside this clone) and a Settings or Account placement (layout).
+- §3 in-app privacy link: layout (no Settings or About surface). §4 native items: no native project in this repo.
+- §5 HRVST consent gate: William's decision. HRVST code unchanged.
+- Money and policy calls, still William's: `dollarsToCents` sub-cent truncation (`src/lib/exchange/model.ts`, around
+  line 320), `suggestPrice` even-count median (around line 447), failed-delete policy (round 108: a refused S3 delete
+  still returns success because metadata is removed first).
+
+### Next step
+- The failed-delete ordering (metadata removed before bytes) is the next Drive delete item and needs William's call on
+  retry versus orphan sweep. Store §2 and §3 need the layout approval above.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 115 (overnight builder, round 26 of the EXCHANGE 48-hour build)
 
 ### Done
