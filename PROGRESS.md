@@ -1,5 +1,34 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 148 (overnight builder, round 17 of the 12-hour brief)
+
+### Done
+- **Gates re-run on HEAD `32bc346`.** `npm run typecheck` and `npm run lint` are clean. `npm test` exits 0: the chain
+  runs the node suite, then the strip-types suite, then the cloud suite, and it reached the cloud suite with
+  140 / 140 pass and 0 fail. `npm run build` was not run because it chains `db:migrate`, which the brief forbids.
+- **Top-priority Cognito removal (STORE-LAUNCH-RULES §0) re-checked.** A case-insensitive search for `cognito`
+  outside `node_modules` finds only the negative tests (`src/lib/auth/no-cognito.test.ts`,
+  `src/lib/auth/social-providers.test.ts`, `src/lib/auth/cumulus-id.test.ts`, `cloud/test/cid-auth.test.mjs`,
+  `scripts/account-delete-page.test.mjs`), their `package.json` test-list entry, and this file. No code change needed.
+- **Amplitude and CSP re-checked.** `connect-src` or `Content-Security-Policy` appears nowhere outside this file, so
+  there is nothing to extend with the two Amplitude hosts.
+- **In-app privacy link placement re-checked.** The only chrome under the topbar is the vendored `FirmSuite` web
+  component (`src/lib/firm/FirmSuite.tsx`, `firm-suite.js`), and its header says not to edit it here. The
+  `identity` div in `src/components/exchange/app.tsx` has no room for a link without changing the header layout.
+
+### Still blocked, not built this round
+- §2 in-app Delete account and §3 in-app privacy link: still need William to pick a Settings or About placement.
+  Delete also needs the Cumulus ID deletion call, which lives in infinitum-nexus and is not in this clone.
+- §1 direct Google and Apple buttons: need the `provider` hint in infinitum-nexus `packages/cid`.
+- §5 HRVST consent gate and the money rules (`suggestPrice` even-count median, `dollarsToCents` `toFixed(2)`):
+  William's decisions. Unchanged.
+- §3 and §4 native items (PrivacyInfo.xcprivacy, ATT, UMP, targetSdk 35, `bundleRelease`, purpose strings): this repo
+  has no iOS or Android project.
+
+### Next step
+- Same as round 147: William to decide the Settings or About placement and confirm the Cumulus ID deletion endpoint.
+  No code-only store item is unblocked in this clone.
+
 ## Round 147 (overnight builder, round 16 of the 12-hour brief)
 
 ### Done
