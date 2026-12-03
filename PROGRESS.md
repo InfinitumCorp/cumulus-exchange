@@ -1,5 +1,47 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 56
+
+### Done
+- **Tests for the cloud purpose gate and constant-time compare** (`cloud/test/auth-purpose.test.mjs`, new, 8 cases,
+  wired into `test:cloud` in `package.json`). `cloud/src/auth.mjs` decides which purpose may run which action
+  (`requirePurpose`) and compares secrets (`safeEqual`). Both were called from `cloud/src/drive.mjs` but had no direct
+  test; `cid-auth.test.mjs` covered only `authenticate`. The new cases pin:
+  - `safeEqual` accepts equal strings, refuses different strings and different lengths, and compares non-strings by their
+    string form;
+  - a bootstrap or missing principal is refused with 403 `AccessDenied`;
+  - a missing purpose header is refused with `PurposeRequired`, and a purpose the CID was not granted is refused;
+  - the purpose-to-action matrix: `drive.read` reads only; `drive.write` writes objects and parity but cannot share;
+    `drive.share` shares and reads parity but cannot write objects or use `usage.get`;
+  - an action outside the matrix is refused even under a granted purpose.
+- No product code changed. No UI, layout, branding, consent, licensing, CSP or sign-in path touched. Test-only change plus
+  one script entry.
+
+### Why this item
+- Rounds 52 to 55 found the remaining store-launch items and open product calls still blocked on a decision or
+  credential. A sweep of `cloud/src` for exports with no direct test found `requirePurpose` and `safeEqual` in
+  `auth.mjs`. The `drive.mjs` ones are the access rules for every drive route, so they were the highest-value gap left.
+- The Supabase edge function (`cloud/supabase/functions/drive/index.ts`) has its own `requirePurpose`. It is not covered
+  here and was not changed.
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test`: node suite 205/205 (8 skipped, pre-existing); strip-types suite 251/251; cloud suite 93/93 (+8 new).
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids. No `src/` file changed, so the
+  production bundle is unchanged.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / open (unchanged from round 55)
+- Settled-payout revoke case (round 51): still needs the (a), (b) or (c) decision before a test can pin it.
+- Store §2 in-app Delete account and `/account/delete`: blocked on a Cumulus ID account-deletion API.
+- Store §3 in-app privacy link: needs a Settings or About placement decision.
+- Store §1 direct Google and Apple buttons: need the Cumulus ID `provider` hint. Apple needs William's credentials.
+- Store §5 HRVST consent gate: William's decision.
+- Product decisions: `suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding.
+- `@conjure` fullwidth at sign (round 52): product call, since it would send more messages to the paid forecast.
+- Sharing with another Cumulus ID still returns 501 by design.
+
 ## Round 55
 
 ### Done
