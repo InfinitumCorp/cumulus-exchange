@@ -1,5 +1,68 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 47
+
+### Done
+- **Tests for the account-security status** (`src/lib/drive/account-security.test.ts`, new, 3 cases, wired into the
+  strip-types list in `npm test`). `accountSecurityStatus()` had no test. The new cases pin:
+  - `twoFactor` and `securityKeys` stay `"deferred"`, and `authority` is `id.cumuluscloud.app`;
+  - the `reason` names Cumulus://ID and the authority host;
+  - the object has exactly the four documented fields, so a new field is a deliberate change;
+  - each call returns a fresh object, so a caller mutating it cannot change later results.
+- This is the round 46 candidate, now done. No product code, UI, layout, branding, consent, licensing, CSP or sign-in
+  path changed. Test-only change plus one script entry.
+- Bash worked this round, so the round 46 note above is now committed with this round.
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test`: node suite 205/205, strip-types suite 234/234 (+3 new), cloud suite 68/68.
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Store-launch items checked and still blocked (no change made)
+- §1 "Continue with Google" / "Sign in with Apple" direct buttons: need the Cumulus ID `provider` hint. Also the
+  live ID server has Apple off, so naming Apple on the sign-in copy now would describe a provider that is not available.
+  Not done.
+- §2 in-app Delete account and `/account/delete`: need a Cumulus ID account-deletion API. No public process is defined
+  in the repo, so a deletion page would have to invent one. Not done.
+- §5 HRVST consent gate: William's decision. Nothing removed or added.
+
+### Not done / open
+- Product decisions unchanged: `suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding,
+  partial scope withdrawal read gate (round 3), and the `log.mjs` envelope key-overwrite question (round 45).
+- Sharing with another Cumulus ID still returns 501 by design.
+
+## Round 46
+
+### Done
+- No code change and no commit this round. Bash was refused on the first call and on a single `git status`
+  (`This command requires approval`), the same as rounds 8, 21, 22, 30, 31, 34, 35 and 39. Read, Glob and Grep still
+  worked. A `cat` of the brief was also refused because it sits outside the repo.
+- Read `BRIEF-exchange-12h.md` and this file. Every open item is still blocked on a decision or credential (see below).
+- Candidate found, not started: `src/lib/drive/account-security.ts` (`accountSecurityStatus`) has no test. It returns a
+  constant status object, so a test would pin the `deferred` values and the `id.cumuluscloud.app` authority. It was not
+  written, because it could not be run here and the change could not be committed.
+
+### Gates on this round
+- Not run. `npm run typecheck`, `npm run lint`, `npm test` and `git commit` need Bash. Run them before relying on anything here.
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this round.
+- This note is the only change. It is not committed.
+
+### Not done / open (unchanged from round 45)
+- Store §2 in-app Delete account and `/account/delete`: blocked on a Cumulus ID account-deletion API.
+- Store §3 in-app privacy link: needs a Settings or About placement decision.
+- Store §1 direct Google and Apple buttons: need the Cumulus ID `provider` hint. Apple needs William's credentials.
+- Store §3 `PrivacyInfo.xcprivacy`, `docs/play-data-safety.md`, ATT and UMP; §4 targetSdk and iOS plist: no native project here.
+- Store §5 HRVST consent gate: William's decision.
+- Product decisions: `suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding.
+- Observed in round 45, still open: the `log.mjs` envelope key-overwrite question (a logging-contract decision).
+- Sharing with another Cumulus ID still returns 501 by design.
+
+### Next session with Bash
+- Run `npm --prefix cloud ci --ignore-scripts` if `cloud/node_modules` is missing, then the gates.
+- Commit the round 46 note, then add the `account-security` test (one file, wired into the strip-types list in `package.json`).
+
 ## Round 45
 
 ### Done
