@@ -67,6 +67,15 @@ test("failed storage deletes are logged, not silently swallowed, as the draft st
   assert.ok(doc.includes(logged), "the draft must cite the exact log message");
 });
 
+test("the draft's version-history deletion claim matches drive.mjs", () => {
+  const drive = readFileSync(path.join(root, "cloud", "src", "drive.mjs"), "utf8");
+  const deleteFn = drive.slice(drive.indexOf("async function deleteObject("), drive.indexOf("async function createShare("));
+  assert.match(deleteFn, /from versions where/, "deleteObject must read the version rows");
+  assert.match(deleteFn, /delete from versions where/, "deleteObject must delete the version rows");
+  assert.match(deleteFn, /discardBlob\(storage, tenant\.id, versionBlob/, "deleteObject must discard each version blob");
+  assert.doesNotMatch(doc, /does not remove those version blobs/, "the draft must not say version blobs survive a delete");
+});
+
 test("no advertising SDK is present, so the draft's no-ads answers hold", () => {
   const sourceExt = /\.(ts|tsx|js|jsx|mjs|cjs|html|json)$/;
   const adSdk = /admob|adsense|googletag|GoogleMobileAds|userMessagingPlatform/i;

@@ -1,5 +1,35 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 118 (overnight builder, round 29 of the EXCHANGE 48-hour build)
+
+### Done
+- **Store data-safety draft brought in line with the code (`docs/play-data-safety.md`, Deletion section).** Item 2 of the
+  CONFIRM list still said deleting a file "does not remove" its earlier version blobs. Round 116 changed `deleteObject` in
+  `cloud/src/drive.mjs` to remove the version rows, their bytes and their quota, and to discard each version blob. The
+  draft now says so, and cites the test that covers it.
+- **Guard test** (`scripts/play-data-safety.test.mjs`, new case): fails if `deleteObject` stops reading or deleting version
+  rows or stops discarding version blobs, or if the draft reverts to "does not remove those version blobs".
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test`: node 224 tests, 216 pass / 0 fail / 8 skipped (environment-gated; was 215 + 8); strip-types 287 / 287; cloud 140 / 140.
+- `npm run build` not run (it chains `db:migrate`, which the brief forbids).
+
+### Still open (unchanged, needs a decision or another repo)
+- The failed-delete policy stays open. `discardBlob` logs a refused S3 delete and the API still returns success (this is what
+  the draft's first CONFIRM item asks about). The fix is retry or an orphan sweep, which is William's call.
+- Hosted edge function (`cloud/supabase/functions/drive/index.ts`, `deleteObject`): version and current blob deletes use
+  `.catch(() => undefined)`, so a refused S3 delete is silent there. The Node plane logs it. Not changed here: it is Deno code
+  that these node tests do not run, and the same retry-or-sweep decision applies.
+- §1 direct Google and Apple buttons (`provider` hint in infinitum-nexus), §2 in-app Delete account and §3 in-app privacy
+  link (both need a Settings or About placement), §5 HRVST consent gate. Unchanged from round 117.
+- Money and policy calls, still William's: `dollarsToCents` sub-cent truncation (`src/lib/exchange/model.ts`, around
+  line 320) and `suggestPrice` even-count median (around line 447).
+
+### Next step
+- Decide the failed-delete policy (retry versus orphan sweep). It applies to both the Node and hosted Drive delete paths.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 117 (overnight builder, round 28 of the EXCHANGE 48-hour build)
 
 ### Done
