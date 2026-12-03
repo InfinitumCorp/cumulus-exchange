@@ -1,5 +1,35 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 120 (overnight builder, round 31 of the EXCHANGE 48-hour build)
+
+### Done
+- **Triage with real gate runs. No product code changed.** Brief top priority (Amazon Cognito, STORE-LAUNCH-RULES §0) is
+  still removed: `src/lib/auth/no-cognito.test.ts` is the guard and passes. Remaining `cognito` hits outside `node_modules`
+  are the guard, the negative tests (`src/lib/auth/cumulus-id.test.ts`, `src/lib/auth/social-providers.test.ts`,
+  `cloud/test/cid-auth.test.mjs`), the deletion-page test (`scripts/account-delete-page.test.mjs`) and the test script name.
+- **TODO, FIXME and NotImplemented sweep of `src/`, `cloud/` and `scripts/`:** no unfinished code. The 501 sharing refusal
+  (`src/lib/exchange/drive-client.test.ts`) is deliberate. The 8 skipped node tests are environment-gated: the og skill
+  files (`scripts/brand-check.test.mjs`) and `.grok/app-env.json` (`scripts/with-app-env.test.mjs`,
+  `scripts/check-auth-invariant.test.mjs`).
+- **Content-Security-Policy:** still none in the repo, so there is no `connect-src` to extend with the Amplitude hosts.
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test`: node 224 tests, 216 pass / 0 fail / 8 skipped (environment-gated); strip-types 287 / 287; cloud 140 / 140.
+- `npm run build` not run (it chains `db:migrate`, which the brief forbids).
+
+### Why no product code changed
+- The only unblocked code change left is the failed-delete policy (retry versus orphan sweep). It is William's call
+  (`docs/play-data-safety.md`, CONFIRM item 1), and picking one silently would change what users are told about deletion.
+- The other store items still need another repo or a native project, or a decision: the direct Google and Apple buttons
+  (`provider` hint in infinitum-nexus `packages/cid`), in-app Delete account and in-app privacy link (Settings or About
+  placement), PrivacyInfo, ATT, UMP and targetSdk (no native projects here), the HRVST consent gate (§5), and the
+  `dollarsToCents` and `suggestPrice` money calls.
+
+### Next step
+- Decide the failed-delete policy. Everything else in this repo is blocked on the items above.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 119 (overnight builder, round 30 of the EXCHANGE 48-hour build)
 
 ### Done
