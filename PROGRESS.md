@@ -1,5 +1,39 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 125 (overnight builder, round 36 of the EXCHANGE 48-hour build)
+
+### Done
+- **Gates re-run from this clone. Green.** `npm run typecheck` (`tsc --noEmit`) clean. `npm run lint` (`eslint .`) clean.
+  `npm test` ended with the cloud suite at 140 / 140 pass, 0 fail.
+- **Top priority still complete: Amazon Cognito removal (STORE-LAUNCH-RULES §0).** A case-insensitive `cognito|amplify` search
+  outside `node_modules` hits only the guard (`src/lib/auth/no-cognito.test.ts`), the negative tests
+  (`src/lib/auth/social-providers.test.ts`, `src/lib/auth/cumulus-id.test.ts`, `cloud/test/cid-auth.test.mjs`), the deletion-page
+  test (`scripts/account-delete-page.test.mjs`) and the test script name in `package.json`.
+- **Brief items checked against the code, already done with tests:**
+  - 85% owner share: `splitRevenueCents` in `src/lib/exchange/lifecycle.ts`, covered by `lifecycle.test.ts` (`owner share guards`).
+  - Soulbound CDAT: `transferCdat` always throws `SoulboundError`; covered by `lifecycle.test.ts` (`soulbound CDAT guards`).
+  - Opt-in consent: a dataset listing needs `consent.granted` and at least one granted scope; covered by the `consent` and
+    `publish opt-in guards` describes in `lifecycle.test.ts`.
+- Sweep for TODO, FIXME, NotImplemented in `src/` and `cloud/`: only the deliberate 501 Drive share refusal
+  (`src/lib/exchange/drive-client.test.ts`) and a `cloud/test` assertion that the Supabase function has no `NotImplemented`.
+
+### Why no product code changed
+- Every item in the brief and in STORE-LAUNCH-RULES that has no decision or external dependency is already done (see above).
+- The rest is blocked, unchanged from round 124:
+  - In-app Delete account (§2) needs the Cumulus ID deletion API in infinitum-nexus, and a Settings placement.
+  - Direct Google and Apple buttons (§1) need the `provider` hint in infinitum-nexus `packages/cid`.
+  - In-app privacy link (§3) needs a Settings or About screen, which would change the layout the brief forbids.
+  - PrivacyInfo, ATT, UMP and targetSdk (§3, §4) need native projects. This repo has none.
+  - HRVST consent gate (§5), failed-delete policy (retry or orphan sweep), `dollarsToCents` sub-cent truncation and
+    `suggestPrice` even-count median are William's decisions.
+
+### Next step
+- William to decide the items above. The first unblocked code change is the in-app Delete account control, once the Cumulus ID
+  deletion API exists and a Settings placement is approved.
+- `npm run db:migrate` is still unrun (no local or disposable database named), so `npm run build` as a whole is unproven. The Vite
+  production step was verified in round 122.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 124 (overnight builder, round 35 of the EXCHANGE 48-hour build)
 
 ### Done
