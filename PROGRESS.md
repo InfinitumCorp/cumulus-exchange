@@ -1,5 +1,33 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 115 (overnight builder, round 26 of the EXCHANGE 48-hour build)
+
+### Done
+- **No product code changed.** Re-checked the brief's top priority and STORE-LAUNCH-RULES: the Cognito removal (§0) is
+  still complete. The only `cognito` hits outside `node_modules` and this log are the guard test
+  (`src/lib/auth/no-cognito.test.ts`), the negative tests (`cloud/test/cid-auth.test.mjs`, `src/lib/auth/cumulus-id.test.ts`),
+  and the deletion-page test (`scripts/account-delete-page.test.mjs`).
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test`: node 215 pass / 0 fail / 8 skipped (environment-gated, unchanged); strip-types 287 / 287; cloud 139 / 139.
+- `npm run build` not run (it chains `db:migrate`, which the brief forbids).
+
+### Still blocked (unchanged from round 114)
+- §1 direct Google and Apple buttons: need the Cumulus ID `provider=google|apple` hint in infinitum-nexus (outside this clone).
+- §2 in-app Delete account: needs the Cumulus ID deletion API (outside this clone) and a Settings or Account placement.
+  The signed-out/signed-in gate in `src/lib/auth/gates.tsx` has a "Sign out" button and no account-deletion control. Adding "Delete account" there is a UI addition the brief rules out without approval.
+- §3 in-app privacy link: the app has no footer, About or Settings surface. The brief forbids a layout addition without approval.
+- §4 native items: no iOS or Android project in this repo.
+- §5 HRVST consent gate: William's decision. HRVST code unchanged.
+- Product calls, still William's: `dollarsToCents` sub-cent rounding (`src/lib/exchange/model.ts`, around line 320),
+  `suggestPrice` even-count median (around line 447), failed-delete policy (round 108), version blobs after a delete (round 107).
+
+### Next step
+- Needs a decision from William: approve a Settings or Account placement for the in-app privacy link and Delete account, and
+  decide the product calls above. The Cumulus ID `provider` hint and deletion API need a shell in infinitum-nexus.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 114 (overnight builder, round 25 of the EXCHANGE 48-hour build)
 
 ### Done
