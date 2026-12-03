@@ -1,5 +1,58 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 85 (overnight builder, round 34 of the 12h brief)
+
+### Done
+- **Triage only. No product code changed.** Re-read the brief and STORE-LAUNCH-RULES §0 to §5, then swept the tree.
+  - `TODO|FIXME|not implemented` in `cloud/` (excluding `node_modules`): no hits. In `src/`, the only case-insensitive
+    `todo` hits are the Spanish/Portuguese "All products" catalog strings and doc examples in `src/lib/auth/middleware.ts`
+    and `src/lib/db.ts` (SQL sample text, not code).
+  - Store §0 Cognito, §1 provider filter, §2 deletion page and §3 privacy link: unchanged from round 84. Blockers are the
+    same (Cumulus ID `provider` hint and account-deletion API in `infinitum-nexus`, a layout decision for the in-app
+    privacy link, William's HRVST decision).
+- Round 84's triage entry, which was an uncommitted working-tree edit, is committed with this round.
+
+### Why nothing was built
+- No unblocked item was found that is both code-only and inside the brief's rules. The open store items need another repo,
+  a credential, a layout change, or a decision from William. The product calls (settled-payout revoke, `suggestPrice`
+  median, `dollarsToCents` rounding, `@conjure` fullwidth at sign) are still open.
+
+### Gates on this round
+- `npm run typecheck`: clean (`tsc --noEmit`, no output).
+- `npm run lint`: clean (`eslint .`, no output).
+- `npm test`: node and strip-types suites 287/287 pass, 0 fail, 0 skipped; cloud suite 130/130.
+- `npm run build` not run (chains `db:migrate`, which the brief forbids). No browser check (no preview servers on 8080 or
+  20128, per the brief).
+- `src/routeTree.gen.ts` was already modified in the working tree before this round and is not part of this commit.
+
+### Not done / open (unchanged from round 84)
+- Store §1 direct Google and Apple buttons, §2 in-app Delete account, §3 in-app privacy link and native privacy items,
+  §4 platform items, §5 HRVST consent gate. See "Why nothing was built" above.
+
+## Round 84 (overnight builder, round 33 of the 12h brief)
+
+### Done
+- **Triage only. No product code changed.** Re-read the brief and this log, then searched the tree.
+  - `TODO|FIXME|NotImplemented|not implemented` outside `node_modules`, `dist` and `.git`: hits only in `PROGRESS.md`,
+    `docs/drive-storage.md`, `src/lib/exchange/drive-client.test.ts` (the deliberate 501 for sharing with another Cumulus ID)
+    and `cloud/test/supabase-shape.test.mjs`.
+  - `social-providers` is still imported only by its own test, so the direct Google and Apple buttons are not wired.
+  - `cognito` in `src/` hits only the guard test and the negative tests, as in round 83.
+
+### Why nothing was built
+- Each open store item still needs a Cumulus ID change in `infinitum-nexus` (`provider` hint, account-deletion API), a
+  credential only William can supply, a layout change the brief forbids, or William's HRVST decision. The product calls
+  (settled-payout revoke, `suggestPrice` median, `dollarsToCents` rounding, `@conjure` fullwidth at sign) are still open.
+
+### Gates on this round
+- Not run. The Bash tool returned "requires approval" for every call this session, so no `git`, `npm` or test command ran.
+  Nothing was committed. This round's PROGRESS.md entry is an uncommitted working-tree edit.
+- `src/routeTree.gen.ts` was already modified in the working tree before this round and is not part of this change.
+
+### Not done / open (unchanged from round 83)
+- Store §1 direct Google and Apple buttons, §2 in-app Delete account, §3 in-app privacy link and native privacy items,
+  §4 platform items, §5 HRVST consent gate. See "Why nothing was built" above.
+
 ## Round 83 (overnight builder, round 32 of the 12h brief)
 
 ### Done
