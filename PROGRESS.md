@@ -1,5 +1,35 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 87 (overnight builder, round 36 of the 12h brief)
+
+### Done
+- **Triage only. No product code changed.** Re-read the brief and this log, then swept the tree.
+  - `TODO|FIXME|NotImplemented|not implemented` in `src/` (case-insensitive): only the Spanish/Portuguese "All products"
+    catalog strings, the `todos` SQL sample text in `src/lib/auth/middleware.ts` and `src/lib/db.ts` doc comments, and the
+    deliberate 501 `NotImplemented` for sharing with another Cumulus ID (`src/lib/exchange/drive-client.test.ts`).
+  - `TODO|FIXME|NotImplemented|not implemented` in `cloud/`: only the negative assertion in `cloud/test/supabase-shape.test.mjs`.
+  - `main` is not touched, and `git log` shows the round 86 commit (`65548af`) as HEAD before this round.
+
+### Why nothing was built
+- Same blockers as rounds 68 to 86. Store §1 direct Google and Apple buttons need the Cumulus ID `provider` hint in
+  `infinitum-nexus`. Store §2 in-app Delete account needs the ID account-deletion API. Store §3 in-app privacy link needs a
+  Settings or About placement (a layout change the brief forbids). Store §3 native privacy items and §4 platform items have no
+  native project in this repo. Store §5 HRVST consent gate is William's decision.
+- Product calls still open, not changed: settled-payout revoke case (round 51), `suggestPrice` median, `dollarsToCents`
+  rounding (`toFixed(2)`), `@conjure` fullwidth at sign, partial scope withdrawal read gate (round 3).
+
+### Gates on this round
+- No code, test or config changed, so no gate was re-run for this commit. Last recorded results (round 86):
+  `npm run typecheck` and `npm run lint` clean; `npm test` node suite 210 pass / 0 fail / 8 skipped (environment-gated),
+  strip-types 287/287, cloud 130/130.
+- `npm run build` not run (chains `db:migrate`, which the brief forbids). No browser check (no preview servers on 8080 or
+  20128, per the brief).
+- `src/routeTree.gen.ts` was already modified in the working tree before this round and is not part of this commit.
+
+### Not done / open (unchanged from round 86)
+- Store §1 direct Google and Apple buttons, §2 in-app Delete account, §3 in-app privacy link and native privacy items,
+  §4 platform items, §5 HRVST consent gate. See "Why nothing was built" above.
+
 ## Round 86 (overnight builder, round 35 of the 12h brief)
 
 ### Done
