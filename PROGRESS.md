@@ -1,5 +1,22 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 128 (overnight builder, round 39 of the EXCHANGE 48-hour build)
+
+### Done
+- **Gates re-run from this clone. All green.** `npm run typecheck` (`tsc --noEmit`) clean. `npm run lint` (`eslint .`) clean.
+  `npm test`: node 224 tests, 216 pass / 0 fail / 8 skipped (environment-gated); strip-types 287 / 287; cloud 140 / 140.
+- **Top priority still complete: Amazon Cognito removal (STORE-LAUNCH-RULES §0).** No change this round.
+- **Open items re-checked, no code-only change is unblocked.** Same list as round 127: the failed-delete policy
+  (`cloud/src/drive.mjs` `deleteObject`), `session.ipAddress` retention, `dollarsToCents` (`src/lib/exchange/model.ts`), `suggestPrice`
+  (`src/lib/exchange/model.ts`), the Settings or About placement for the in-app privacy link and Delete account control, the Google and
+  Apple `provider` hint (infinitum-nexus), native items (none in this repo) and the HRVST consent gate. Each needs a decision from William
+  or a change outside this clone, so no product code, test or layout was edited.
+
+### Next step
+- William to decide the items in round 127's Next step. The first unblocked code change is the in-app Delete account control, once the
+  Cumulus ID deletion API exists and a Settings placement is approved.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 127 (overnight builder, round 38 of the EXCHANGE 48-hour build)
 
 ### Done
