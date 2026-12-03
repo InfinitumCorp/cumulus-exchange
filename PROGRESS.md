@@ -1,5 +1,43 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 61
+
+### Done
+- **Origin trust guard now runs in `npm test`** (`src/lib/auth/origins.test.ts`). `buildTrustedOrigins` in
+  `src/lib/auth/origins.ts` decides which origins the auth layer trusts. Its three existing cases only ran in
+  `test:drive`, which needs a live setup, so the refusals of proposed hosts (`id`, `cloud`, `mail`) were not gated on
+  every run. The file imports only `./origins.ts`, so it loads under plain strip-types. Changes:
+  - moved the file from the `test:drive` list to the strip-types list in `npm test` (`package.json`);
+  - two new cases: a `*.cumuluscloud.app` wildcard is refused both as a preview host and as an explicit base URL, and
+    each proposed host given as a local origin is refused, not trusted.
+- No product code changed. No UI, layout, branding, consent, licensing, CSP or sign-in path touched. Test-only change
+  plus one script move.
+
+### Why this item
+- A sweep of `src/lib`, `server/` and `scripts/` for untested pure modules found the origin guard already had tests,
+  but they were outside the default gate. Moving them in is the cheapest real gate gain left. The untested candidates
+  still open are `src/lib/exchange/conjure.ts`, `search-core.ts`, `scalvs-core.ts` and `src/lib/app-data/errors.ts`.
+
+### Gates on this round
+- `npm test`: node suite 205/205 (8 skipped, pre-existing); strip-types suite 267/267 (+5 now that origins is in the
+  list: 3 moved, 2 new); cloud suite 107/107.
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / open (unchanged from round 60)
+- Settled-payout revoke case (round 51): still needs the (a), (b) or (c) decision before a test can pin it.
+- Store §2 in-app Delete account and `/account/delete`: blocked on a Cumulus ID account-deletion API.
+- Store §3 in-app privacy link: needs a Settings or About placement decision.
+- Store §1 direct Google and Apple buttons: need the Cumulus ID `provider` hint. Apple needs William's credentials.
+- Store §4 targetSdk and purpose strings: no Android or iOS project in this repo, so nothing to check.
+- Store §5 HRVST consent gate: William's decision.
+- Product decisions: `suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding.
+- `@conjure` fullwidth at sign (round 52): product call, since it would send more messages to the paid forecast.
+- Sharing with another Cumulus ID still returns 501 by design.
+- Postgres path of `cloud/src/db.mjs` (`openPostgres`, `qualify`): untested, needs a live local Postgres.
+
 ## Round 60
 
 ### Done

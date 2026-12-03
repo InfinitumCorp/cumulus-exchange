@@ -45,3 +45,36 @@ test("the Drive host is trusted and the cloud host is still refused", () => {
     /refusing proposed host cloud\.cumuluscloud\.app/,
   );
 });
+
+test("a wildcard cumuluscloud.app origin is refused, even as a preview host", () => {
+  assert.throws(
+    () =>
+      buildTrustedOrigins({
+        previewHosts: ["*.cumuluscloud.app"],
+        localOrigins: local,
+      }),
+    /refusing a wildcard cumuluscloud\.app origin/,
+  );
+  assert.throws(
+    () =>
+      buildTrustedOrigins({
+        explicitBaseURL: "https://*.cumuluscloud.app",
+        previewHosts: [],
+        localOrigins: local,
+      }),
+    /refusing a wildcard cumuluscloud\.app origin/,
+  );
+});
+
+test("a proposed host given as a local origin is refused, not silently trusted", () => {
+  for (const host of Object.values(PROPOSED_HOSTS)) {
+    assert.throws(
+      () =>
+        buildTrustedOrigins({
+          previewHosts: [],
+          localOrigins: [`https://${host}`],
+        }),
+      new RegExp(`refusing proposed host ${host.replace(/\./g, "\\.")}`),
+    );
+  }
+});
