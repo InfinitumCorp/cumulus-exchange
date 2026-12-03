@@ -1,5 +1,32 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 117 (overnight builder, round 28 of the EXCHANGE 48-hour build)
+
+### Done
+- **Triage with real gate runs. No product code changed.** Bash worked this round for single `npm` commands.
+- Brief top priority (Amazon Cognito, STORE-LAUNCH-RULES §0): still removed. `src/lib/auth/no-cognito.test.ts` is the guard and
+  passes. A case-insensitive `cognito` search outside `node_modules` hits only that guard, the negative tests
+  (`src/lib/auth/cumulus-id.test.ts`, `src/lib/auth/social-providers.test.ts`, `cloud/test/cid-auth.test.mjs`), the deletion-page
+  test (`scripts/account-delete-page.test.mjs`) and the test script name in `package.json`.
+
+### Gates on this round
+- `npm run typecheck` (`tsc --noEmit`): clean. `npm run lint` (`eslint .`): clean.
+- `npm test`: node 223 tests, 215 pass / 0 fail / 8 skipped (environment-gated); strip-types 287 / 287; cloud 140 / 140.
+- `npm run build` not run (it chains `db:migrate`, which the brief forbids).
+
+### Why no product code changed
+- The open store items all need William or another repo: §1 Google and Apple `provider` hint (`infinitum-nexus`), §2 in-app
+  Delete account (Cumulus ID deletion API plus a Settings placement), §3 in-app privacy link (layout), §5 HRVST consent gate.
+- Money and policy calls, still William's: `dollarsToCents` sub-cent truncation (`src/lib/exchange/model.ts`, around line 320),
+  `suggestPrice` even-count median (around line 447), failed-delete policy (round 108: metadata is removed before bytes, so a
+  refused S3 delete still returns success). The likely fix is blob-first ordering that returns an error and keeps the row for a
+  retry, but that is the retry-versus-orphan-sweep choice William has not made, so it stays open.
+
+### Next step
+- Needs William: the failed-delete policy (retry versus orphan sweep), the dollar rounding rule, the HRVST consent gate, and
+  the Settings/About placement for the in-app Delete account and privacy link. Needs infinitum-nexus: the `provider` hint.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 116 (overnight builder, round 27 of the EXCHANGE 48-hour build)
 
 ### Done
