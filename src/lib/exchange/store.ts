@@ -10,7 +10,7 @@ import {
   setScope,
   settlePayout,
   type Books,
-} from "@/lib/exchange/lifecycle";
+} from "./lifecycle.ts";
 import {
   assertPreviewTenant,
   canRead,
@@ -37,9 +37,9 @@ import {
   type Recipe,
   type RegionId,
   type SampleRow,
-} from "@/lib/exchange/model";
-import { seedBooks } from "@/lib/exchange/seed";
-import { readGeoRouting, writeGeoRouting } from "@/lib/geo/preference";
+} from "./model.ts";
+import { seedBooks } from "./seed.ts";
+import { readGeoRouting, writeGeoRouting } from "../geo/preference.ts";
 
 export type View = "home" | "drive" | "market" | "detail" | "licenses" | "ledger" | "query" | "collect";
 

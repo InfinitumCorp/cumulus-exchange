@@ -1,5 +1,48 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 53
+
+### Done
+- **Tests for the store's consent-read feed** (`src/lib/exchange/store-feed.test.ts`, new, 5 cases, wired into the
+  strip-types list in `npm test`). These pin the store wrappers the market, Licenses tab and query box read from:
+  - `visibleDatasets` shows only `listed` and `sold` datasets, never drafts or revoked ones;
+  - `readableDatasets` returns the viewer's own datasets and those with an active soulbound token they hold, and
+    nothing held by someone else;
+  - a burned or expired token stops reads; with no `actorCid` the session person is used;
+  - `activeLicense` and `heldTokens` look only at the given viewer's tokens.
+- **Import-only change in `src/lib/exchange/store.ts`** so the module loads under `node --experimental-strip-types`:
+  four `@/lib/...` alias imports became relative `.ts` imports (`./model.ts`, `./seed.ts`, `./lifecycle.ts`,
+  `../geo/preference.ts`). Same modules, same exports, no runtime change. The app bundle still builds.
+- No UI, layout, branding, consent, licensing, CSP or sign-in path changed.
+
+### Checked and not changed
+- Store §1 sign-in copy ("Use your Cumulus ID, Google or Apple account.", `SIGN_IN_METHODS_NOTE`) is already on the
+  sign-in buttons in `src/lib/auth/gates.tsx`. The direct Google and Apple buttons stay blocked on the Cumulus ID
+  `provider` hint.
+- `searchFor`, `askScalvsFor` and `startConjure` call `res.json()` without a guard. A probe showed the OpenClaw wrapper
+  always returns JSON (a 502 becomes `{"error":...}`), so this is not reachable today. Left as is.
+- The 85/15 split and `canRead` already have direct tests in `lifecycle.test.ts` and `model.test.ts`.
+- The AdMob, ATT and UMP items in STORE-LAUNCH-RULES §3 do not apply here: this repo has no AdMob code and no native
+  project.
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test`: node suite 205/205 (8 skipped, pre-existing); strip-types suite 247/247 (+5 new); cloud suite 82/82.
+- Production bundle: `npm exec -- node scripts/with-app-env.mjs vite build` succeeds. `npm run build` was not run
+  because it chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / open (unchanged from round 52)
+- Settled-payout revoke case (round 51): still needs the (a), (b) or (c) decision before a test can pin it.
+- Store §2 in-app Delete account and `/account/delete`: blocked on a Cumulus ID account-deletion API.
+- Store §3 in-app privacy link: needs a Settings or About placement decision.
+- Store §1 direct Google and Apple buttons: need the Cumulus ID `provider` hint. Apple needs William's credentials.
+- Store §5 HRVST consent gate: William's decision.
+- Product decisions: `suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding.
+- `@conjure` fullwidth at sign (round 52): product call, since it would send more messages to the paid forecast.
+- Sharing with another Cumulus ID still returns 501 by design.
+
 ## Round 52
 
 ### Done
