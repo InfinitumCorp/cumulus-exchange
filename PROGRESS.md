@@ -1,5 +1,46 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 73 (overnight builder, round 19 of the 12h brief)
+
+### Done
+- **Public account-deletion web page (STORE-LAUNCH-RULES §2, Google Play web URL).** New static page
+  `landing/public/account/delete/index.html`, served at `/account/delete` by the `cumulus-site` landing Worker.
+  It explains how to request deletion by email (`info@theinfinitumcorporation.com`, subject
+  "Delete my Cumulus ID account"), says not to send passwords, PINs or codes, and says the request is confirmed before
+  anything is deleted. It reuses the landing page's palette and type, and the footer links unchanged.
+- The page loads **no scripts** (no Amplitude, no ID bar), so the page adds no tracking. Amplitude and CSP are unchanged.
+- Test: `scripts/account-delete-page.test.mjs` (5 cases, picked up by the `scripts/**/*.test.mjs` glob in `npm test`).
+  It pins the title and single h1, the mailto deletion route, no scripts or amplitude, the "never send passwords" line,
+  and no Cognito.
+- No landing `index.html`, UI, layout, branding, consent, licensing or sign-in path touched.
+
+### Why this item
+- Round 68 said a static page alone would not satisfy Play, because users also need a way to request deletion. The
+  page gives that route now, so it is the partial §2 that needs no Cumulus ID API. The page is a public URL; it does
+  not add the in-app control.
+
+### Still open (not done this round)
+- **In-app Delete account (Settings, then Account) is still missing.** Apple 5.1.1(v) needs it in the app. It needs a
+  Cumulus ID account-deletion API (infinitum-nexus), and a placement decision that changes layout.
+- The page's wording on what is deleted and what is kept for legal reasons is a draft. William must confirm the
+  retention rules and the reply timeline before store submission. The page makes no promise of a time frame.
+
+### Gates on this round
+- `node --test scripts/account-delete-page.test.mjs`: 5/5 pass.
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm run build` not run (chains `db:migrate`, which the brief forbids). No `src/` file changed.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief). The page is static HTML with no script.
+- `src/routeTree.gen.ts` was already modified in the working tree before this round and is not part of this commit.
+
+### Not done / open (unchanged from round 72, plus the in-app piece above)
+- Store §1 direct Google and Apple buttons: need the Cumulus ID `provider` hint (infinitum-nexus `packages/cid`).
+- Store §2 in-app Delete account: see above.
+- Store §3 in-app privacy link: needs a Settings or About placement decision (layout change).
+- Store §3 `PrivacyInfo.xcprivacy`, ATT, UMP, `docs/play-data-safety.md`; §4 targetSdk and iOS plist: no native project here.
+- Store §5 HRVST consent gate: William's decision. HRVST code unchanged.
+- Settled-payout revoke case (round 51), `suggestPrice` median, `dollarsToCents` rounding, `@conjure` fullwidth at sign: decisions.
+- Sharing with another Cumulus ID still returns 501 by design.
+
 ## Round 72 (overnight builder, round 18 of the 12h brief)
 
 ### Done
