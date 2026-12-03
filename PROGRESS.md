@@ -1,5 +1,40 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 54
+
+### Done
+- **Tests for the cloud HTTP error class** (`cloud/test/errors.test.mjs`, new, 3 cases, wired into `test:cloud` in
+  `package.json`). `cloud/src/errors.mjs` defines `HttpError` (status, code, message and optional headers, such as
+  `Retry-After`) and `isHttpError`. Every cloud route relies on these fields, and the file had no test. The new cases pin:
+  - `HttpError` is an `Error` with `name` `HttpError`, and carries `status`, `code`, `message` and `headers`;
+  - `headers` is `undefined` when none are given;
+  - `isHttpError` is true only for real `HttpError` instances. Null, undefined, strings, plain errors and a look-alike
+    object with the same fields are all refused.
+- No product code changed. No UI, layout, branding, consent, licensing, CSP or sign-in path touched.
+
+### Why this item
+- The remaining store-launch items and the open product calls still need a decision or a credential (see below). A
+  read of `cloud/src` for untested pure modules found `errors.mjs` and `limits.mjs`. `limits.mjs` is constants only, so
+  it was left alone.
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test`: node suite 205/205 (8 skipped, pre-existing); strip-types suite 247/247; cloud suite 85/85 (+3 new).
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids. Production bundle not rebuilt
+  (no `src/` change).
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / open (unchanged from round 53)
+- Settled-payout revoke case (round 51): still needs the (a), (b) or (c) decision before a test can pin it.
+- Store §2 in-app Delete account and `/account/delete`: blocked on a Cumulus ID account-deletion API.
+- Store §3 in-app privacy link: needs a Settings or About placement decision.
+- Store §1 direct Google and Apple buttons: need the Cumulus ID `provider` hint. Apple needs William's credentials.
+- Store §5 HRVST consent gate: William's decision.
+- Product decisions: `suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding.
+- `@conjure` fullwidth at sign (round 52): product call, since it would send more messages to the paid forecast.
+- Sharing with another Cumulus ID still returns 501 by design.
+
 ## Round 53
 
 ### Done
