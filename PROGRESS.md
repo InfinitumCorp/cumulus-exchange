@@ -1,5 +1,49 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 107 (overnight builder, round 18 of the EXCHANGE 48-hour build)
+
+### Done
+- **Store data-safety CONFIRM items settled by code reading and tests. `docs/play-data-safety.md` updated.**
+  - **S3 blob delete (cloud Drive):** `createS3Driver().delete` sends a `DeleteObject` for the same key `put` wrote
+    (`cloud/src/storage.mjs`). New test file `cloud/test/storage-s3.test.mjs` (6 cases) proves that against a
+    loopback-only S3 stub, with no Docker and no live bucket. It also checks that a refused DELETE rejects, that
+    unsafe ids are refused before any request, and that a non-loopback endpoint is refused. Added to `test:cloud`.
+  - **IP address is collected (sign-in sessions):** Better Auth writes the client IP into each new `session` row
+    (`ipAddress`, set in the installed Better Auth internal adapter). The app does not disable it. The draft now lists
+    "Device or other IDs (IP address on sign-in session)" as collected and shared with no one. Retention is still a
+    CONFIRM.
+- Gates on this tree: `npm run lint` clean; `npm run typecheck` clean; `npm test` node 214 pass / 0 fail / 8 skipped
+  (the guard test `scripts/play-data-safety.test.mjs` passes); strip-types 287 / 287; cloud 136 / 136 (was 130; +6 new).
+  `npm run build` succeeded. Its trailing `db:migrate` step printed "DATABASE_URL not set — skipping", so no database was
+  touched.
+
+### Found, not changed (needs a decision or a bigger change)
+- **`ipAddress` cannot be turned off with one flag.** Setting `advanced.ipAddress.disableIpTracking` would also make
+  Better Auth's IP-based rate limiting return no bucket (the rate limiter reads the same IP helper). The app sets no
+  explicit `rateLimit` block, so it relies on that default protection. Changing it weakens sign-in protection, so it is
+  William's call (keep the IP with a stated retention, or accept the trade-off). `src/lib/auth/server.ts` is untouched.
+- **A failed storage delete is reported as success.** `cloud/src/drive.mjs` `deleteObject` (around line 242) and the
+  replace path (around line 184) use `.catch(() => undefined)`. The metadata is removed first, so a failing S3 delete
+  leaves the bytes in the backend and the API still says the file is gone. A fix needs a retry or orphan-sweep table
+  (or reordering the delete), which changes delete semantics, so it was not made in this round.
+- **Version blobs survive a delete.** `versions` rows keep old `blob_id`s, and nothing removes them when the object is
+  deleted (checked: no `delete from versions` exists). The "delete data" answer on the Play form must wait for this to
+  be decided.
+
+### Why no other product code changed
+- The rest of the store rules are unchanged from round 106: §1 direct Google and Apple buttons (Cumulus ID hint, outside
+  this clone), §2 in-app Delete account (layout and the Cumulus ID deletion API), §3 in-app privacy link (layout), §4
+  native items (no native project), §5 HRVST consent gate (William's decision).
+- The brief's feature items (opt-in licensing, the 85% owner share, soulbound CDAT) already have code and tests; nothing
+  new was needed.
+
+### Next step
+- William to decide: (1) retention for `session.ipAddress` and whether to keep Better Auth IP tracking, (2) whether a
+  failed storage delete should fail the request, retry, or be swept later, and (3) whether deleting a file should also
+  delete its version blobs. Then the Play "delete data" answer can be finalised.
+- Open from round 106 and unchanged: the `dollarsToCents` sub-cent rule, the `suggestPrice` even-count median, the
+  Settings or About placement, and the HRVST consent gate.
+
 ## Round 106 (overnight builder, round 17 of the EXCHANGE 48-hour build)
 
 ### Done

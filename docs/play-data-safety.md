@@ -18,10 +18,11 @@ Sign-in is Cumulus ID only (OIDC issuer `id.cumuluscloud.app`, PKCE). The app ho
 | Name | Yes | No | Yes, to sign in | Account management, show the signed-in person | `src/lib/auth/cumulus-id.ts` (`claims.name`), `src/lib/auth/use-current-user.ts` |
 | Email address | Yes | No | Yes, to sign in | Account management | `src/lib/auth/cumulus-id.ts` (`claims.email`), `src/lib/auth/verify.server.ts` |
 | User IDs (Cumulus ID subject, `cid_...`) | Yes | No | Yes | Account management, app functionality, ownership of Drive and Exchange records | `cloud/src/auth.mjs` (`verifyCid`, `liveSubject`), `drive_identity` table in `migrations/0005_drive_identity_cid.sql` |
+| Device or other IDs (IP address stored on each sign-in session) | Yes | No | Yes, to sign in | Account management, session security | `src/lib/auth/server.ts` (Better Auth, no `disableIpTracking`), `session.ipAddress` in `migrations/0001_auth.sql` |
 
 Google and Apple sign-in are offered inside the hosted Cumulus ID sign-in page. This app does not add its own Google or Apple SDK, so no separate Google or Apple data flow exists here.
 
-**CONFIRM:** the Postgres migration `migrations/0001_auth.sql` creates a `user` table (name, email) and a `session` table with an `ipAddress` column. State whether the running build writes to these tables. If it does, the IP address of a session is collected and must be listed under "Device or other IDs" and retention must be stated.
+The running build writes the `user` and `session` tables through Better Auth. Better Auth stores the client IP address on every new session row (verified in the installed Better Auth package: the internal adapter sets `ipAddress` from the request headers when a session is created). The app does not set `advanced.ipAddress.disableIpTracking`, so the IP address is collected and is listed above. **CONFIRM with William:** the retention period for `session.ipAddress`. Turning tracking off is not a drop-in change: the same flag also makes Better Auth's IP-based rate limiting return no bucket, which weakens sign-in protection. Keep the IP and state its retention, or change that trade-off deliberately in `src/lib/auth/server.ts`.
 
 ## Analytics (Amplitude)
 
@@ -48,7 +49,9 @@ Google and Apple sign-in are offered inside the hosted Cumulus ID sign-in page. 
 | Files and documents (user content) | Yes, only when the person uploads it | Only when the owner shares it, under the owner's share grant | No | App functionality |
 | Other user-generated content (folder and file names, share settings) | Yes | Only when shared | No | App functionality |
 
-Deletion: deleting a file removes its blob and its metadata record. **CONFIRM:** that a deleted file's blob is removed from the storage backend and not only marked deleted.
+Deletion: deleting a file removes its metadata record and calls `storage.delete` for its blob. The S3-compatible driver sends a `DeleteObject` for the same key that was written (`cloud/src/storage.mjs`, covered by `cloud/test/storage-s3.test.mjs` against a loopback stub; not yet run against a live bucket). **CONFIRM:** two gaps before the Play "delete data" answer is given:
+- `cloud/src/drive.mjs` ignores a failed storage delete (`.catch(() => undefined)`), so the app can report a delete as done while the bytes remain in the backend.
+- Earlier versions of a file keep their blob IDs in the `versions` table, and a delete does not remove those version blobs.
 
 ## Cumulus Exchange (dataset licensing)
 
