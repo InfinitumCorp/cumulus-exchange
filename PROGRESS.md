@@ -1,5 +1,45 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 57
+
+### Done
+- **Tests for the cloud SQLite repository** (`cloud/test/db-sqlite.test.mjs`, new, 14 cases, wired into `test:cloud`
+  in `package.json`). `cloud/src/db.mjs` is the local store behind every cloud route when no Postgres URL is set. No test
+  imported it. The new cases run against a temporary SQLite file and pin:
+  - `openDatabase` needs a `sqlitePath` or `databaseUrl`, and refuses a live Supabase URL before any connection is made;
+  - a fresh database is empty; tenant insert reads back by id and by CID with numeric quotas and zero usage;
+  - duplicate tenant names or CIDs are refused by the schema;
+  - `listObjects` hides trashed objects in the default view, and the `trash`, `starred` and `photos` views filter as
+    documented; an unknown view falls back to active; results are scoped to tenant and bucket;
+  - `projectUsage`, `counts`, `getObject` and `isEmpty` agree with the rows;
+  - `transaction` commits on success and rolls back when the callback throws;
+  - `dump` returns tenants and objects in a stable order; `close` is safe to call twice.
+- No product code changed. No UI, layout, branding, consent, licensing, CSP or sign-in path touched. Test-only change plus
+  one script entry.
+
+### Why this item
+- A sweep of `cloud/src` against `cloud/test` found `db.mjs` with no importing test. The SQLite path needs no live
+  service, so it could run in the standard `test:cloud` suite. The Postgres path and the `qualify` rewrite need a live
+  Postgres and stay untested here, on purpose.
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test`: node suite 205/205 (8 skipped, pre-existing); strip-types suite 251/251; cloud suite 107/107 (+14 new).
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids. No `src/` file changed.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / open (unchanged from round 56)
+- Settled-payout revoke case (round 51): still needs the (a), (b) or (c) decision before a test can pin it.
+- Store §2 in-app Delete account and `/account/delete`: blocked on a Cumulus ID account-deletion API.
+- Store §3 in-app privacy link: needs a Settings or About placement decision.
+- Store §1 direct Google and Apple buttons: need the Cumulus ID `provider` hint. Apple needs William's credentials.
+- Store §5 HRVST consent gate: William's decision.
+- Product decisions: `suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding.
+- `@conjure` fullwidth at sign (round 52): product call, since it would send more messages to the paid forecast.
+- Sharing with another Cumulus ID still returns 501 by design.
+- Postgres path of `cloud/src/db.mjs` (`openPostgres`, `qualify`): untested, needs a live local Postgres.
+
 ## Round 56
 
 ### Done
