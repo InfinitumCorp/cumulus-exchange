@@ -1,5 +1,31 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 142 (overnight builder, round 53 of the EXCHANGE 48-hour build)
+
+### Done
+- **Gates re-run from this clone. All green.** `npm run typecheck` clean. `npm run lint` clean (no output).
+  `npm test`: node 224 tests, 216 pass / 0 fail / 8 skipped; strip-types 290 / 290; cloud 140 / 140.
+- **STORE-LAUNCH-RULES §0 (Cognito) re-checked by search.** No Cognito or Amplify sign-in path, dependency or setting
+  remains. The only matches are the guard tests (`src/lib/auth/no-cognito.test.ts`, `scripts/account-delete-page.test.mjs`,
+  `src/lib/auth/social-providers.test.ts`) and a vendored Better Auth build under `.vercel/`, which is generated output.
+- **Play data-safety draft re-read against the code.** `docs/play-data-safety.md` still matches `src/lib/auth/server.ts`
+  (no `disableIpTracking`, so the IP on each session row is disclosed) and `src/lib/amplitude-privacy.ts` (page views and
+  sessions only, `ipAddress: false`). Its CONFIRM items are unchanged and still need William.
+- Searched for unblocked work, none found. The Drive "sign out this device" control is wired (`drive.tsx`, `op=revoke-session`).
+  There is still no Settings or Account route, and no Cumulus ID deletion endpoint in this clone.
+
+### Why no product code changed
+- Every open item still needs a decision or a system outside this clone: the §2 Delete account placement and deletion
+  endpoint, the §3 in-app privacy link placement, the §1 direct Google and Apple buttons (`provider` hint in infinitum-nexus),
+  the §5 HRVST consent gate, the failed-delete policy, the session IP retention period, `dollarsToCents` sub-cent rounding,
+  and the `suggestPrice` even-count median. Sharing with another Cumulus ID stays 501 by design.
+- No UI layout or branding was touched.
+
+### Next step
+- William to decide the Settings or About placement and confirm the Cumulus ID deletion endpoint. Those unblock §2 and §3.
+- Then the §5 consent-gate decision, the failed-delete policy, and the session IP retention period.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 141 (overnight builder, round 52 of the EXCHANGE 48-hour build)
 
 ### Done
