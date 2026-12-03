@@ -1,5 +1,33 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 146 (overnight builder, round 15 of the 12-hour brief)
+
+### Done
+- **Gates re-run on HEAD `de8c931`.** `npm run typecheck` and `npm run lint` are clean. `npm test` passes:
+  node suite 224 tests / 216 pass / 0 fail / 8 skipped (environment-gated); strip-types suite 291 / 291;
+  cloud suite 140 / 140. `npm run build` was not run because it chains `db:migrate`, which the brief forbids.
+- **Top-priority Cognito removal (STORE-LAUNCH-RULES §0) re-checked.** `git grep -i cognito` outside `node_modules`
+  finds only negative tests (`src/lib/auth/no-cognito.test.ts`, `src/lib/auth/social-providers.test.ts`,
+  `src/lib/auth/cumulus-id.test.ts`, `cloud/test/cid-auth.test.mjs`, `scripts/account-delete-page.test.mjs`) and
+  the `package.json` test-list entry. No code change needed.
+- **Amplitude CSP check.** No Content-Security-Policy or `connect-src` exists in the repo (including `vercel.json`),
+  so nothing needs the two Amplitude hosts added. No change.
+- **Web deletion page present.** `landing/public/account/delete/index.html` exists and is covered by
+  `scripts/account-delete-page.test.mjs`.
+
+### Still blocked, not built this round
+- §2 in-app Delete account: a Settings or Account placement (layout) and the Cumulus ID deletion call, which lives
+  in infinitum-nexus. Building the control now would ship a button with no working endpoint, so it stays unbuilt.
+- §3 in-app privacy link: needs the same Settings or About placement.
+- §1 direct Google and Apple buttons: need the `provider` hint in infinitum-nexus `packages/cid`.
+- §5 HRVST consent gate: William's decision. HRVST code is not changed. Builds that would need a consent gate for
+  store review: any build that ships HRVST collection with no opt-in.
+- Money rules (`suggestPrice` even-count rounding, `dollarsToCents` `toFixed(2)`): unchanged until William decides.
+
+### Next step
+- William to decide the Settings or About placement and confirm the Cumulus ID deletion endpoint. No code-only store
+  item is unblocked in this clone.
+
 ## Round 145 (overnight builder, round 14 of the 12-hour brief)
 
 ### Done
