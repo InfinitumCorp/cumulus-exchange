@@ -1,5 +1,40 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 70 (overnight builder)
+
+### Done
+- **Postgres `qualify` no longer rewrites inside string literals or re-qualifies names** (`cloud/src/db.mjs`).
+  Round 67 left this as a known limit: a table name inside a quoted value (for example `'objects'`) was rewritten.
+  `qualify` now uses one token regex. A single-quoted literal (including `''` escapes) is passed through unchanged,
+  and a name preceded by `.` (already `cumulus.objects`) is left alone, so a second pass cannot produce
+  `cumulus.cumulus.objects`. Table names, `$n` placeholders and column names are handled as before.
+- Tests added to `cloud/test/db-postgres-qualify.test.mjs` (2 cases): literals with table names, `''` escapes, and
+  an already-qualified name plus a double pass.
+- No current query in `cloud/src` has a string literal or a dotted table name (grepped), so the SQL that runs today is
+  unchanged. No UI, layout, branding, consent, licensing, CSP or sign-in path touched.
+
+### Why this item
+- Round 69 found no unblocked store or product item. Every remaining store item needs a Cumulus ID API change, a
+  credential, a layout decision, or William's call on HRVST. The one open code gap in the Postgres path that needs no
+  live database was this known limit from round 67.
+
+### Gates on this round
+- `npm run test:cloud`: 130/130 (+2 new).
+- `npm test`: strip-types suite 281/281; cloud suite 130/130.
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm run build` not run (chains `db:migrate`, which the brief forbids). The change is in `cloud/`, not the `src/` bundle.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` was already modified in the working tree before this round and is not part of this commit.
+
+### Not done / open (unchanged from round 69)
+- Store §1 direct Google and Apple buttons: need the Cumulus ID `provider` hint (infinitum-nexus `packages/cid`).
+- Store §2 in-app Delete account and `/account/delete`: need a Cumulus ID account-deletion API.
+- Store §3 in-app privacy link: needs a Settings or About placement decision (layout change).
+- Store §3 `PrivacyInfo.xcprivacy`, ATT, UMP, `docs/play-data-safety.md`; §4 targetSdk and iOS plist: no native project here.
+- Store §5 HRVST consent gate: William's decision. HRVST code unchanged.
+- Settled-payout revoke case (round 51), `suggestPrice` median, `dollarsToCents` rounding, `@conjure` fullwidth at sign: decisions.
+- Sharing with another Cumulus ID still returns 501 by design.
+
 ## Round 69 (overnight builder)
 
 ### Done

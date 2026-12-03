@@ -63,18 +63,16 @@ function objectRow(row) {
   return { ...row, size_bytes: num(row.size_bytes) };
 }
 
+const QUALIFY_TOKEN = /'(?:[^']|'')*'|(?<![\w.])(tenants|objects|shares|versions|grants|activity)\b/g;
+
 /**
  * Schema-qualifies the Cumulus table names in SQL for Postgres (`objects` becomes `cumulus.objects`).
- * Pure text rewrite, exported so the rule can be tested without a live database.
+ * Pure text rewrite, exported so the rule can be tested without a live database. Single-quoted string
+ * literals are passed through unchanged, and a name already preceded by `.` (for example `cumulus.objects`)
+ * is not qualified again.
  */
 export function qualify(sql) {
-  return sql
-    .replaceAll(/\btenants\b/g, "cumulus.tenants")
-    .replaceAll(/\bobjects\b/g, "cumulus.objects")
-    .replaceAll(/\bshares\b/g, "cumulus.shares")
-    .replaceAll(/\bversions\b/g, "cumulus.versions")
-    .replaceAll(/\bgrants\b/g, "cumulus.grants")
-    .replaceAll(/\bactivity\b/g, "cumulus.activity");
+  return sql.replace(QUALIFY_TOKEN, (match, table) => (table ? `cumulus.${table}` : match));
 }
 
 export const PARITY_DDL = `

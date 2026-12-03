@@ -38,3 +38,17 @@ test("qualify keeps positional placeholders and SQL without table names untouche
   assert.equal(qualify("select 1"), "select 1");
   assert.equal(qualify(""), "");
 });
+
+test("qualify leaves table names inside single-quoted string literals alone", () => {
+  assert.equal(
+    qualify("update objects set note = 'moved from objects' where id = $1"),
+    "update cumulus.objects set note = 'moved from objects' where id = $1",
+  );
+  assert.equal(qualify("select 'tenants' as label from tenants"), "select 'tenants' as label from cumulus.tenants");
+  assert.equal(qualify("select 'it''s in objects' from shares"), "select 'it''s in objects' from cumulus.shares");
+});
+
+test("qualify does not qualify a name that is already schema-qualified", () => {
+  assert.equal(qualify("select * from cumulus.objects"), "select * from cumulus.objects");
+  assert.equal(qualify(qualify("select * from objects")), "select * from cumulus.objects");
+});
