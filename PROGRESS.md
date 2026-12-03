@@ -1,5 +1,36 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 42
+
+### Done
+- No code change. Bash ran this round (simple single commands), so the gates were run for the first time since round 40.
+  Searched `src/`, `server/`, `cloud/` and `landing/` for a Content Security Policy (`connect-src`,
+  `Content-Security-Policy`): none exists, so the brief's Amplitude `connect-src` rule has nothing to extend.
+- Re-checked the open items in `STORE-LAUNCH-RULES.md` against the repo. Each still needs a decision or a
+  credential, so none was started:
+  - §1 direct Google and Apple buttons: need the Cumulus ID `provider` hint on the ID server, and Apple needs
+    William's credentials and a redeploy.
+  - §2 in-app Delete account and `/account/delete`: need a Cumulus ID account-deletion API, which does not exist.
+  - §3 in-app privacy link: needs a Settings or About placement decision.
+  - §3 `PrivacyInfo.xcprivacy`, `docs/play-data-safety.md`, ATT and UMP: no iOS or Android project in this repo.
+  - §4 targetSdk and iOS plist: no native project in this repo.
+  - §5 HRVST consent gate: William's decision.
+  - `suggestPrice` upper-middle median and `dollarsToCents` half-cent rounding: product decisions.
+- Nothing in `src/`, `cloud/` or `server/` was edited. No item was both unblocked and safe to change without a decision,
+  so this round adds no feature and no test.
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test`: node suite 205/205 (8 skipped, pre-existing), strip-types suite 224/224, cloud suite 52/52. No failures.
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / open (unchanged from round 41)
+- Every remaining item is listed above. The next useful step is a decision from William on: the privacy-link placement,
+  the HRVST consent gate, the two product-math decisions, and the Cumulus ID provider hint and account-deletion API.
+- Sharing with another Cumulus ID still returns 501 by design.
+
 ## Round 41
 
 ### Done
