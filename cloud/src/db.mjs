@@ -63,7 +63,11 @@ function objectRow(row) {
   return { ...row, size_bytes: num(row.size_bytes) };
 }
 
-function qualify(sql) {
+/**
+ * Schema-qualifies the Cumulus table names in SQL for Postgres (`objects` becomes `cumulus.objects`).
+ * Pure text rewrite, exported so the rule can be tested without a live database.
+ */
+export function qualify(sql) {
   return sql
     .replaceAll(/\btenants\b/g, "cumulus.tenants")
     .replaceAll(/\bobjects\b/g, "cumulus.objects")

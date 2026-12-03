@@ -1,5 +1,46 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 67 (overnight builder)
+
+### Done
+- **Tests for the Postgres schema-qualifier** (`cloud/test/db-postgres-qualify.test.mjs`, new, 4 cases, wired into
+  `test:cloud` in `package.json`). `qualify()` in `cloud/src/db.mjs` rewrites every Cumulus table name to
+  `cumulus.<name>` before a query reaches Postgres (the Postgres path of `openDatabase`). It was the last piece of that
+  path with no test that runs without a live database. The only product-code change is that `qualify` is now exported
+  (`export function`, with a doc comment). Nothing else in `db.mjs` changed.
+- The cases pin: each of the six table names (`tenants`, `objects`, `shares`, `versions`, `grants`, `activity`) is
+  qualified; DDL and joins are rewritten everywhere they occur; column names and identifiers that contain a table name
+  (`tenant_id`, `object_key`, `shares_count`, `tenants_extra`) are left alone; `$n` placeholders and SQL with no table
+  name pass through unchanged.
+
+### Why this item
+- Round 66 named the Postgres `qualify` path as untested. Rounds 67+ found no other pure module without a test. Store
+  items and product calls are still blocked on a decision or credential (see below), so this was the most useful
+  testable gap left.
+- Known limit, not changed: `qualify` is a plain text rewrite, so a table name inside a string literal (for example
+  `'objects'` in a value) would also be rewritten. No current query has one. The test does not pin that case.
+
+### Gates on this round
+- `npm test`: node suite 205/213 pass, 0 fail (8 skipped, pre-existing); strip-types 281/281; cloud 128/128 (+4 new).
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids. Instead the bundle was built with
+  `npm exec -- node scripts/with-app-env.mjs vite build`, which succeeds (all three environments built) and does not
+  touch any database.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` was already modified in the working tree before this round and is not part of this commit.
+
+### Not done / open (unchanged from round 66)
+- Store §1 direct Google and Apple buttons: need the Cumulus ID `provider` hint (infinitum-nexus repo). Apple needs
+  William's credentials.
+- Store §2 in-app Delete account and `/account/delete`: blocked on a Cumulus ID account-deletion API.
+- Store §3 in-app privacy link: needs a Settings or About placement decision.
+- Store §4: no Android or iOS project in this repo.
+- Store §5 HRVST consent gate: William's decision.
+- Settled-payout revoke case (round 51): needs the (a), (b) or (c) decision.
+- Product decisions: `suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding, `@conjure` fullwidth at sign.
+- Sharing with another Cumulus ID still returns 501 by design.
+- Postgres `openPostgres` and the live migration run: still need a live local Postgres. Only `qualify` is tested here.
+
 ## Round 66 (overnight builder)
 
 ### Done
