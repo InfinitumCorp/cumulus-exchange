@@ -1,5 +1,40 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 157 (overnight builder, round 3 of the exchange build)
+
+### Done
+- **In-app Delete account: request target and confirmation copy** (STORE-LAUNCH-RULES §2).
+  New `src/lib/auth/account-deletion.ts` holds the one destination and confirmation text the in-app action
+  will use: the `mailto:` request (subject "Delete my Cumulus ID account") and a confirmation that says nothing
+  is deleted until the request is confirmed and never asks for passwords, PINs or codes.
+  It is dependency-free and **not mounted in any screen**, so no layout changed.
+- **Tests** (`src/lib/auth/account-deletion.test.ts`, 6 cases, added to the strip-types list in `package.json`).
+  They pin the app's mailto to the exact `href` on `landing/public/account/delete/index.html`, so the in-app
+  request and the public Google Play deletion page cannot drift apart. They also check the page path, the
+  confirm-before-delete wording, and that no Cognito or Amplify text appears in the copy.
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean (no output).
+- `npm test`: node suite 224 / 216 pass / 0 fail / 8 skipped (environment-gated); strip-types suite 297 / 297
+  (was 291, +6 new); cloud suite 140 / 140; 0 `not ok` lines.
+- `npm run build` not run, because it chains `db:migrate`, which the brief forbids.
+
+### Still blocked (not built this round)
+- §2 in-app Delete account **control**: still needs William's placement call (Settings, then Account) and the
+  Cumulus ID deletion call in infinitum-nexus. Until then the helper has no caller.
+- §3 in-app privacy link: placement decision, as before.
+- §1 direct Google and Apple buttons: `src/lib/auth/social-providers.ts` stays unwired until the `provider` hint
+  exists in infinitum-nexus `packages/cid`.
+- §4 native items: this repo has no iOS or Android project.
+- §5 HRVST consent gate: William's decision. HRVST code is unchanged.
+
+### Working-tree note
+- `src/routeTree.gen.ts` shows as modified. It is generator output and is not part of this commit.
+
+### Next step
+- Once William picks the placement, mount the Delete account control with `ACCOUNT_DELETION_CONFIRMATION` and
+  `accountDeletionMailto()`, and wire the Cumulus ID deletion call when it exists.
+
 ## Round 156 (overnight builder, round 2 of the exchange build)
 
 ### Done
