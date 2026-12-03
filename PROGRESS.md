@@ -1,5 +1,41 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 72 (overnight builder, round 18 of the 12h brief)
+
+### Done
+- **Triage only. No product code changed.** Re-checked the brief, STORE-LAUNCH-RULES §0 to §5, and the open list
+  before picking anything.
+  - STORE-LAUNCH-RULES §0 (Cognito): still clean, as in rounds 68 to 71.
+  - Untested-module sweep: `cloud/worker/src/index.mjs` is covered by `cloud/worker/test/worker.test.mjs`
+    (wired into `npm run test:cloud` via the `worker/test/*.test.mjs` glob). `cloud/src/geo-settings.mjs` has its
+    own test. No new untested pure module was found in this pass.
+  - STORE-LAUNCH-RULES §2 (Delete account): still no `account/delete`, `delete-account` or `deleteAccount` route
+    or control in `cloud/src` or `src/`.
+
+### Why nothing was built
+- Same blockers as rounds 68 to 71. Each open item needs a Cumulus ID API change in `infinitum-nexus`, a credential
+  only William can supply (Apple `.p8` at deploy, Google Play, AdMob), a placement decision that changes layout (the
+  in-app privacy link), or William's call on HRVST (§5). The product calls are also still open: the settled-payout
+  revoke case (round 51), `suggestPrice` median, `dollarsToCents` rounding, and the `@conjure` fullwidth at sign.
+- A test that pins the settled-payout revoke behaviour would bake in an undecided product outcome, so it was not added.
+
+### Gates on this round
+- Docs-only change (`PROGRESS.md`). No code, tests or config changed, so no test, typecheck, lint or build run was
+  needed for the commit. `npm run build` is not run in this repo's overnight rounds because it chains `db:migrate`,
+  which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` was already modified in the working tree before this round and is not part of this commit.
+
+### Not done / open (unchanged from round 71)
+- Store §1 direct Google and Apple buttons: need the Cumulus ID `provider=google|apple` hint (infinitum-nexus
+  `packages/cid`). Apple needs the ID server to hold its credentials at deploy.
+- Store §2 in-app Delete account and `/account/delete`: need a Cumulus ID account-deletion API.
+- Store §3 in-app privacy link: needs a Settings or About placement decision (layout change).
+- Store §3 `PrivacyInfo.xcprivacy`, ATT, UMP, `docs/play-data-safety.md`; §4 targetSdk and iOS plist: no native project here.
+- Store §5 HRVST consent gate: William's decision. HRVST code unchanged.
+- Settled-payout revoke case (round 51), `suggestPrice` median, `dollarsToCents` rounding, `@conjure` fullwidth at sign: decisions.
+- Sharing with another Cumulus ID still returns 501 by design.
+
 ## Round 71 (overnight builder, round 17 of the 12h brief)
 
 ### Done
