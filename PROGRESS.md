@@ -1,5 +1,35 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 155 (overnight builder, round 1 of the exchange round-robin)
+
+### Done
+- **Gates re-run on the working tree (HEAD `0b0d40e`). No product code changed.**
+  - `npm run typecheck`: clean.
+  - `npm run lint`: clean (no output).
+  - `npm test`: the chain reached `npm run test:cloud`, which passed 140 / 140, with no failure in the output.
+  - `npm run build` not run, because it chains `db:migrate`, which the brief forbids.
+- **Store §2 Delete account re-checked by search.** `deleteAccount`, `delete-account`, `account/delete` and "Delete account"
+  appear only in `PROGRESS.md`, `scripts/account-delete-page.test.mjs` and `landing/public/account/delete/index.html`.
+  No in-app control exists.
+- **Brief feature items re-checked by search.** The 85% owner share (`REV_SHARE`) and the soulbound CDAT wording are
+  present in the app. No new code was needed.
+
+### Still blocked (not built this round)
+- §2 in-app Delete account: needs the Cumulus ID deletion API (infinitum-nexus, outside this clone) and William's placement
+  call (Settings, then Account). A button without the API call would be a broken flow.
+- §3 in-app privacy link: the app has no Settings or About surface. Adding one changes layout, so it waits on William.
+- §1 direct Google and Apple buttons: need the `provider=google|apple` hint in infinitum-nexus `packages/cid`, plus Apple
+  credentials on the ID server. `src/lib/auth/social-providers.ts` stays unwired until then.
+- §4 native items: this repo has no iOS or Android project.
+- §5 HRVST consent gate: William's decision. HRVST code is unchanged.
+
+### Working-tree note
+- `src/routeTree.gen.ts` shows as modified. It is generator output and is not part of this commit.
+
+### Next step
+- No code-only store or brief item is unblocked in this clone. The next increment needs William's placement call for
+  Delete account and the privacy link, the Cumulus ID deletion endpoint and `provider` hint, or the HRVST decision.
+
 ## Round 154 (overnight builder, round 23 of the 12-hour brief)
 
 ### Done
