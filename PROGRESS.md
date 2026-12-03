@@ -1,5 +1,47 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 74 (overnight builder, round 20 of the 12h brief)
+
+### Done
+- **Triage only. No product code changed.** Re-checked the brief's top priority and the open items against the tree.
+  - STORE-LAUNCH-RULES §0 (Cognito): a case-insensitive search for `cognito|amplify` outside `node_modules`, `dist` and
+    `.git` hits only the guard test (`src/lib/auth/no-cognito.test.ts`), the negative tests
+    (`src/lib/auth/cumulus-id.test.ts`, `src/lib/auth/social-providers.test.ts`, `cloud/test/cid-auth.test.mjs`),
+    the account-deletion page test (`scripts/account-delete-page.test.mjs`, which pins "no Cognito") and the test script
+    name in `package.json`. No product code or docs offer Cognito.
+  - TODO sweep: a search for `TODO|FIXME|XXX|not implemented|NotImplemented` outside `node_modules`, `dist`, `.git` and
+    `PROGRESS.md` finds no unfinished code. Hits are the deliberate 501 `NotImplemented` for sharing with another
+    Cumulus ID (tested in `src/lib/exchange/drive-client.test.ts`) and a `NotImplemented` assertion in
+    `cloud/test/supabase-shape.test.mjs`.
+  - `docs/drive-storage.md` already states that "Deleting an account is not implemented" and that Cumulus://ID
+    single sign-on is not implemented in this app. Both statements are still true.
+
+### Why nothing was built
+- Store §2 in-app Delete account: needs a Cumulus ID account-deletion API (infinitum-nexus), and a Settings placement
+  that changes layout. Inventing an endpoint is not allowed.
+- Store §1 direct Google and Apple buttons: need the Cumulus ID `provider=google|apple` hint (infinitum-nexus
+  `packages/cid`). Apple also needs the ID server to hold its credentials at deploy.
+- Store §3 in-app privacy link: needs a Settings or About placement decision (layout change).
+- Store §3 `PrivacyInfo.xcprivacy`, ATT, UMP, `docs/play-data-safety.md`; §4 targetSdk and iOS plist: no native project
+  or AdMob code in this repo.
+- Store §5 HRVST consent gate: William's decision. HRVST code unchanged.
+- Product calls still open: settled-payout revoke case (round 51), `suggestPrice` median, `dollarsToCents` rounding,
+  `@conjure` fullwidth at sign.
+
+### Gates on this round
+- Docs-only change (`PROGRESS.md`). No code, tests or config changed, so no test, typecheck, lint or build run was
+  needed for the commit. `npm run build` is not run in this repo's overnight rounds because it chains `db:migrate`,
+  which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` was already modified in the working tree before this round and is not part of this commit.
+
+### Not done / open (unchanged from round 73)
+- Store §1 direct Google and Apple buttons, §2 in-app Delete account, §3 in-app privacy link, §3 native privacy items,
+  §4 platform items, §5 HRVST consent gate. See "Why nothing was built" above.
+- Settled-payout revoke case (round 51), `suggestPrice` median, `dollarsToCents` rounding, `@conjure` fullwidth at sign:
+  decisions.
+- Sharing with another Cumulus ID still returns 501 by design.
+
 ## Round 73 (overnight builder, round 19 of the 12h brief)
 
 ### Done
