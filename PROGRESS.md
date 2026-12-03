@@ -1,5 +1,38 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 41
+
+### Done
+- **Tests for the preview embedder origin gate** (`src/lib/preview-embedder-origin.test.ts`, new, 10 cases, wired into
+  the strip-types list in `package.json`). `src/lib/preview-embedder-origin.ts` decides which parent page may talk to the
+  preview over `postMessage` (`src/lib/preview-host-bridge.ts`), and it had no test. The new cases pin:
+  - `isGrokEmbedderOrigin`: grok.com, its subdomains and loopback hosts (`localhost`, `127.0.0.1`, `[::1]`) pass;
+    look-alike hosts (`evil-grok.com`, `grok.com.evil.com`), non-http(s) schemes and malformed input are refused;
+  - `isSandboxPreviewGuestHost`: exact name or subdomain of `grok-sandbox.com` only;
+  - `resolveParentEmbedderOrigin`: a self-embed gives null; the referrer is used when trusted, else the ancestor origin;
+    an ordinary guest refuses an untrusted parent; a remint preview pair (`<label>.preview.<domain>`) accepts only its
+    own parent, and a dotted label is refused.
+- **Noted for review, not changed:** for a `grok-sandbox.com` guest, `resolveParentEmbedderOrigin` accepts any parent
+  origin from the referrer. The test pins that current behaviour. If the sandbox guest should be limited to Grok
+  parents, that is a product and security call.
+- No code, UI, layout, branding, consent or licensing path changed. No CSP change.
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test`: node suite 205/205 (8 skipped, pre-existing), strip-types suite 224/224 (+10 new), cloud suite 52/52.
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / open (unchanged from round 40)
+- Store §2 in-app Delete account and the `/account/delete` web page: blocked on a Cumulus ID account-deletion API.
+- Store §3 in-app privacy link: needs a Settings or About placement decision.
+- Store §1 direct Google and Apple buttons: need the Cumulus ID `provider` hint. Apple needs William's credentials and an ID server redeploy.
+- Store §5 HRVST consent gate: William's decision.
+- Product decisions: `suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding.
+- Partial scope withdrawal read gate: closed in round 15 (option a). Not open.
+- Sharing with another Cumulus ID still returns 501 by design.
+
 ## Round 40
 
 ### Done
