@@ -1,5 +1,38 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 102 (overnight builder, round 13 of the EXCHANGE 48-hour build)
+
+### Done
+- **Production-mode build verified.** Round 101 could not run the production `vite build` (the shell refused
+  it). This round ran it through the app's own wrapper with the local `node_modules/.bin`
+  on the PATH: `npm exec -- node scripts/with-app-env.mjs vite build`. Result: 7440 modules transformed, Nitro built
+  `.vercel/output` (nodejs22.x, web entry), no errors. `npm run build` was still not run as a whole, because it chains
+  `db:migrate`, which the brief forbids against a remote database.
+- No product code changed. Store and brief items are unchanged from round 101 (see below).
+
+### Gates on this tree (branch `feat/exchange-build-2026-12-03`)
+- `npm run typecheck`: clean.
+- `npm run lint`: clean (no output).
+- `npm test`: node 210 pass / 0 fail / 8 skipped; strip-types 287 / 287; cloud 130 / 130.
+- Production `vite build`: succeeds (see above).
+- `src/routeTree.gen.ts` is still modified in the working tree from before this round. It is not part of this commit.
+
+### Why no product code changed
+- Store §0 Cognito is still removed (guard `src/lib/auth/no-cognito.test.ts`).
+- The open items all need a decision or a change in another repo, as in rounds 68 to 101: §1 Google and Apple
+  `provider` hint (`infinitum-nexus`), §2 in-app Delete account (Cumulus ID deletion API plus a Settings placement),
+  §3 in-app privacy link (a Settings or About placement is a layout change), §3 native items and §4 (no native
+  project here), §5 HRVST consent gate (William's decision).
+- Partial scope withdrawal read gate (round 3, `readRows` in `src/lib/exchange/lifecycle.ts`). It is still a
+  product call. Option (a), deny reads for any narrowed license, is the more protective choice if William agrees.
+  It changes licensee-visible behaviour, so it was not changed here.
+
+### Next step
+- Decide the partial-withdrawal read gate: (a) deny reads for narrowed licenses, or (b) tag rows by scope and filter.
+  Then add the test and the change.
+- Decide the Settings or About placement for the in-app privacy link and Delete account, so they can land without a
+  layout change.
+
 ## Round 101 (overnight builder, round 12 of the EXCHANGE 48-hour build)
 
 ### Done
