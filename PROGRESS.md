@@ -1,5 +1,34 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 136 (overnight builder, round 47 of the EXCHANGE 48-hour build)
+
+### Done
+- **Gates re-run from this clone. All green.** `npm run typecheck` clean. `npm run lint` clean (no output, exit 0).
+  `npm test`: node 224 tests, 216 pass / 0 fail / 8 skipped (environment-gated); strip-types 290 / 290; cloud 140 / 140.
+  `npm run build` not run (it chains `db:migrate`, which the brief forbids).
+- **Top priority still complete: Amazon Cognito removal (STORE-LAUNCH-RULES §0).** No Cognito or Amplify dependency,
+  button, provider or `COGNITO_*` setting in product code. Remaining hits are the guard and negative tests only.
+- **Stale open finding closed (round 3, partial scope withdrawal read gate).** `readRows` in
+  `src/lib/exchange/lifecycle.ts` now denies a licensee whose CDAT was narrowed by a scope withdrawal (`isNarrowed`).
+  Covered by `src/lib/exchange/lifecycle.test.ts` (`regranting the withdrawn scope does not restore a narrowed CDAT's
+  reads`, and `an offer narrowed by a withdrawal can be accepted, but its licensee reads nothing`). No code change this round.
+
+### Why no product code changed
+- Every remaining item is blocked on a decision or on a system outside this clone, as in round 135:
+  - In-app Delete account (§2) and the in-app privacy link (§3): need a Settings or About placement (layout) and the
+    Cumulus ID deletion API (infinitum-nexus, outside this clone).
+  - Direct Google and Apple buttons (§1): need the `provider` hint in infinitum-nexus `packages/cid`.
+  - Live Cumulus ID server still runs an older build (Cognito on, Apple off). A redeploy needs William's OK.
+  - HRVST consent gate (§5), failed-delete policy, `dollarsToCents` sub-cent rounding, `suggestPrice` even-count rule:
+    William's decisions.
+  - Sharing with another Cumulus ID returns 501 by design (`src/lib/exchange/drive-client.ts`).
+  - Drive and Exchange as one product: still no slice that can be finished without a product decision.
+
+### Next step
+- Same as round 135: William to decide the Settings or About placement and confirm the Cumulus ID deletion endpoint.
+  Those two unblock §2 and §3. Then the §5 HRVST consent gate decision.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 135 (overnight builder, round 46 of the EXCHANGE 48-hour build)
 
 ### Done
