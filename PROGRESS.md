@@ -1,5 +1,42 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 69 (overnight builder)
+
+### Done
+- **Triage only. No product code changed.** Re-checked the open items against the repo before picking anything.
+  - Module sweep: every `src/lib` and `cloud/src` module that has a test is still covered. The `cloud/src` modules
+    `atomic`, `guard`, `crypto`, `geo`, and `metrics` are imported by tests under `cloud/test`. `src/lib/drive/http-parity.ts`
+    exports only `driveOps`, a route handler that needs the live request and auth. `src/lib/exchange/stream.ts` has
+    `stream.test.ts`. No new pure, untested module was found.
+  - Amplitude (brief hard rule): `src/lib/infinitum-amplitude.ts` and `src/lib/amplitude-privacy.ts` are unchanged. There is
+    still no Content-Security-Policy in the repo (`connect-src` search returns nothing), so there is nothing to extend.
+  - Account deletion (STORE §2): no `account/delete` or delete-account route exists in `cloud/` or `src/`. It stays
+    blocked on a Cumulus ID account-deletion API, as in round 68.
+  - Privacy link (STORE §3): a privacy-policy URL already exists in the landing page footer
+    (`https://infinitumcorporation.ai/privacy-policy`). Putting it in the app still means adding a Settings or About link,
+    which changes the existing layout. The brief forbids that, so it was not done.
+
+### Why nothing was built
+- Same blockers as round 68: each remaining store item needs a Cumulus ID API change in another repo, a credential, a
+  placement decision that changes layout, or a William decision (HRVST §5, settled-payout revoke, `suggestPrice`,
+  `dollarsToCents`, `@conjure` fullwidth `＠`).
+
+### Gates on this round
+- Docs-only change (`PROGRESS.md`). No code, tests or config changed, so the round 68 baseline still holds:
+  `npm test` node suite 205/213 (8 skipped, pre-existing); strip-types 281/281; cloud 128/128.
+- `npm run typecheck`, `npm run lint`, `npm run build` not re-run for this round (no code change). `build` would chain
+  `db:migrate`, which the brief forbids.
+- `src/routeTree.gen.ts` was already modified in the working tree before this round and is not part of this commit.
+
+### Not done / open (unchanged from round 68)
+- Store §1 direct Google and Apple buttons: need the Cumulus ID `provider=google|apple` hint (infinitum-nexus `packages/cid`).
+- Store §2 in-app Delete account and `/account/delete`: need a Cumulus ID account-deletion API.
+- Store §3 in-app privacy link: needs a Settings or About placement decision (layout change).
+- Store §3 `PrivacyInfo.xcprivacy`, ATT, UMP, `docs/play-data-safety.md`; §4 targetSdk and iOS plist: no native project here.
+- Store §5 HRVST consent gate: William's decision. HRVST code unchanged.
+- Settled-payout revoke case (round 51), `suggestPrice` median, `dollarsToCents` rounding, `@conjure` fullwidth at sign: decisions.
+- Sharing with another Cumulus ID still returns 501 by design.
+
 ## Round 68 (overnight builder)
 
 ### Done
