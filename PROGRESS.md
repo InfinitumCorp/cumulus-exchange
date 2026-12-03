@@ -1,5 +1,37 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 138 (overnight builder, round 49 of the EXCHANGE 48-hour build)
+
+### Done
+- **Gates re-run from this clone. All green.** `npm run typecheck` clean. `npm run lint` clean (no output, exit 0).
+  `npm test`: node 224 tests, 216 pass / 0 fail / 8 skipped (environment-gated); strip-types 290 / 290; cloud 140 / 140.
+  `npm run build:dev` (`vite build --mode development`, no `db:migrate`) succeeds. `npm run build` not run (it chains `db:migrate`).
+- **Stale notes corrected, after a code check.**
+  - The Drive "sign out this device" control is present: `src/components/exchange/drive.tsx` calls
+    `op=sessions` and `revoke-session` (the Devices panel), and `src/lib/drive/parity.test.ts` covers the route.
+    Earlier rounds listed it as open; it is not.
+  - The partial scope withdrawal read gate is closed (round 136, `isNarrowed` in `lifecycle.ts`).
+  - Amazon Cognito removal (STORE-LAUNCH-RULES §0) is still complete: the only remaining hits are guard and negative tests.
+  - 85% owner share: `REV_SHARE = 85` in `src/lib/exchange/model.ts`, and `seed.test.ts` checks every seeded dataset uses it.
+  - Soulbound CDAT: `transferCdat` always throws `SoulboundError`, and the `soulbound guards` tests cover it.
+- **Amplitude CSP check.** The repo ships no Content-Security-Policy header or meta tag, so there is no `connect-src`
+  to extend with `api2.amplitude.com` / `api.amplitude.com`. Nothing changed. Amplitude init stays page views and sessions only.
+
+### Why no product code changed
+- Every remaining store item is still blocked on a decision or on another repo:
+  - §2 in-app Delete account and §3 in-app privacy link: need a Settings or Account placement (a layout decision), and the
+    Cumulus ID account-deletion endpoint, which lives in infinitum-nexus. The `/account/delete` web page already exists
+    and is tested. It offers email only, and no endpoint is invented here.
+  - §1 direct Google and Apple buttons: need the `provider` hint in infinitum-nexus `packages/cid`.
+  - §5 HRVST consent gate, the failed-delete policy, `dollarsToCents` sub-cent rounding and the `suggestPrice` even-count
+    rule are William's decisions.
+- Sharing with another Cumulus ID still returns 501 by design (`src/lib/exchange/drive-client.test.ts`).
+
+### Next step
+- William to decide the Settings or Account placement for Delete account and the privacy link, and to confirm the
+  Cumulus ID deletion endpoint. Those two unblock §2 and §3. Then the §5 HRVST consent-gate decision.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 137 (overnight builder, round 48 of the EXCHANGE 48-hour build)
 
 ### Done
