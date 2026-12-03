@@ -1,5 +1,33 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 127 (overnight builder, round 38 of the EXCHANGE 48-hour build)
+
+### Done
+- **Gates re-run from this clone. All green.** `npm run typecheck` clean. `npm run lint` clean.
+  `npm test`: node 224 tests, 216 pass / 0 fail / 8 skipped (environment-gated); strip-types 287 / 287; cloud 140 / 140.
+  `npm run build` succeeded: Vite production bundle built, nitro output generated, and `db:migrate` skipped because
+  `DATABASE_URL` is not set (no remote database was touched). The only output was module-level `"use client"` warnings from
+  `node_modules/@tanstack/react-router`, which come from the dependency and are not from this repo.
+- **Top priority still complete: Amazon Cognito removal (STORE-LAUNCH-RULES §0).** `cognito|amplify` (case-insensitive) outside
+  `node_modules` still hits only the guard and negative tests, the deletion-page test, and the test script name in `package.json`.
+- **Store §3 privacy link: checked, not changed.** The privacy policy URL that the repo already uses is
+  `https://infinitumcorporation.ai/privacy-policy` (landing pages and `landing/public/account/delete/index.html`). The app
+  itself has no Settings or About screen, and the rules put the in-app link there. Adding that screen would change the layout,
+  which the brief forbids. The app-side link is therefore still blocked on William's decision about where it goes.
+
+### Why no product code changed
+- Same blockers as round 126. Every code-only item I could find is either already done with tests (85% owner share,
+  soulbound CDAT, opt-in consent) or waits on a decision or external change:
+  - In-app Delete account (§2) needs the Cumulus ID deletion API and a Settings placement.
+  - Direct Google and Apple buttons (§1) need the `provider` hint in infinitum-nexus `packages/cid`.
+  - PrivacyInfo, ATT, UMP and targetSdk (§3, §4) need native projects. This repo has none.
+  - `dollarsToCents` sub-cent truncation, `suggestPrice` even-count median, the HRVST consent gate and the failed-delete policy
+    are William's decisions.
+
+### Next step
+- William to decide the items above, starting with where the in-app privacy link and Delete account control should live.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 126 (overnight builder, round 37 of the EXCHANGE 48-hour build)
 
 ### Done
