@@ -1,5 +1,48 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 26
+
+### Done
+- **Tests for the cloud envelope crypto** (`cloud/test/crypto.test.mjs`, new, 11 cases). `cloud/src/crypto.mjs` seals
+  Drive bytes (AES-256-GCM, a random data key per object, wrapped under the master key) and signs share links. It had
+  no direct test; the Drive tests only exercise it indirectly. The new cases pin:
+  - `sha256` against a published vector;
+  - `parseMasterKey`: 64 hex digits and 32-byte base64 both accepted, whitespace trimmed; a missing key, and any
+    length other than 32 bytes, refused;
+  - `createEnvelope` refuses a master key that is not 32 bytes;
+  - seal and open round trip; the envelope has `v: 1`, the `AES-256-GCM` tag, a `v1:` wrapped key, and the plaintext
+    does not appear in the envelope; each seal uses a fresh data key and nonce;
+  - tampered ciphertext, mismatched associated data, and an unknown envelope version or algorithm are refused
+    (`DecryptFailed` / `InvalidEnvelope`);
+  - a different master key returns no plaintext;
+  - `signShare` / `verifyShare` accept the matching signature and reject a changed share id, expiry, secret, length
+    or missing signature.
+  No production code, UI, layout or branding changed.
+- **Observed, not changed (small inconsistency):** in `cloud/src/crypto.mjs`, `open()` unwraps the data key outside
+  its `try`, so a wrong master key or a tampered wrapped key throws a raw Node crypto error, not
+  `HttpError(500, "DecryptFailed")` as a tampered object does. Both still refuse; the test pins only the
+  no-plaintext guarantee. Moving `unwrapDek` inside the `try` would be a one-line fix. It is left for a review,
+  since it touches the crypto path.
+
+### Gates on this round
+- `npm run typecheck`: clean.
+- `npm run lint`: clean.
+- `npm test`: 205/205 (node suite) and 206/206 (strip-types suite), unchanged. The new file is in the `cloud/` suite,
+  not the root `npm test`, which does not run `cloud/`.
+- `node --test cloud/test/crypto.test.mjs`: 11/11. `cloud/` has no `node_modules` here, so its full `npm test` was not
+  run; this file imports only `cloud/src/crypto.mjs` and `cloud/src/errors.mjs`.
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids. No production source changed.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / next candidates
+- Product decisions still open: `suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding.
+- Unit-test candidates with no direct test: `cloud/src/atomic.mjs`, `src/lib/drive/account-security.ts`,
+  `src/lib/drive/sync-design.ts`.
+- Browser check of the Devices control (carried from rounds 9 to 25).
+- Sharing with another Cumulus ID still returns 501 by design.
+- Drive and Exchange as one product: no concrete slice identified that can be finished without a product decision.
+
 ## Round 25
 
 ### Done
