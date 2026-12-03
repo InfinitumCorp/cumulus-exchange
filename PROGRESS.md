@@ -1,5 +1,70 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 40
+
+### Done
+- **Amplitude privacy settings are now a tested unit** (`src/lib/amplitude-privacy.ts`, new). `PRIVACY_OPTIONS` moved
+  out of `src/lib/infinitum-amplitude.ts` with no value change. The client-key choice (build-time env key, else the
+  bundled public key, refusing short or empty keys) moved to `pickAmplitudeApiKey`. The SDK import stays in
+  `infinitum-amplitude.ts`, so the new module loads under plain Node.
+- **New tests** (`src/lib/amplitude-privacy.test.ts`, 4 cases, wired into the strip-types line of `npm test`):
+  - only `pageViews` and `sessions` are autocaptured;
+  - `ipAddress`, `fetchRemoteConfig`, remote-config fetch and `enableDiagnostics` are all off;
+  - the env key wins when set, otherwise the bundled public key is used;
+  - a missing or too-short key starts nothing.
+- No UI, layout, branding, consent or licensing code touched. No CSP exists in the repo (round 39 note), so nothing
+  was added to `connect-src`.
+
+### Correction to earlier notes
+- The Drive "Devices" list and per-device sign-out are already wired in `src/components/exchange/drive.tsx`
+  (`op=sessions` and `op=revoke-session`, with the `Devices` button in the existing layout). Rounds 4 to 39 listed the
+  control as open. Only the browser check of it is still open, and that needs a preview server, which the brief forbids.
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test`: node suite 205/205 (8 skipped, pre-existing), strip-types suite 214/214 (+4 new), cloud suite 52/52.
+- Production bundle: `npm exec -- node scripts/with-app-env.mjs vite build` succeeds. `npm run build` was not run
+  because it chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / open (unchanged)
+- Store §2 in-app Delete account and the `/account/delete` web page: blocked on a Cumulus ID account-deletion API.
+  No such API exists in this repo.
+- Store §3 in-app privacy link: needs a Settings or About placement decision. No privacy-policy URL exists in the repo.
+- Store §1 direct Google and Apple buttons: need the Cumulus ID `provider` hint. Apple needs William's credentials and an ID server redeploy.
+- Store §5 HRVST consent gate: William's decision. No always-on collection path was found in this repo.
+- Product decisions: `suggestPrice` upper-middle median (`[10, 20]` gives 20), `dollarsToCents` half-cent rounding (`1.005` gives 100 cents).
+- Partial scope withdrawal read gate (round 3). Needs a decision between (a) and (b).
+- Sharing with another Cumulus ID still returns 501 by design.
+
+## Round 39
+
+### Done
+- No code change and no commit this round. The first Bash call was refused (`This command requires approval`) and a
+  plain single `git status` was refused the same way, so the session had no shell. Read, Grep and Edit still worked.
+  Same situation as rounds 8, 21, 22, 30, 31, 34 and 35.
+- Read `BRIEF-exchange-12h.md` and this file. Every open item is still blocked on a decision or a credential, so none
+  was started:
+  - Store §2 in-app Delete account and `/account/delete`: needs a Cumulus ID account-deletion API.
+  - Store §3 in-app privacy link: needs a Settings or About placement decision.
+  - Store §1 direct Google and Apple buttons: need the Cumulus ID `provider` hint. Apple also needs William's credentials
+    and an ID server redeploy.
+  - `suggestPrice` upper-middle median and `dollarsToCents` half-cent rounding: product decisions.
+  - Browser check of the Devices control: needs a preview server, which the brief forbids.
+- Nothing in `src/`, `cloud/` or `server/` was edited. An edit that cannot be typechecked, linted or tested here
+  would be unverified.
+- This note is the only change. It is not committed, because `git commit` could not run.
+
+### Gates on this round
+- Not run. `npm run typecheck`, `npm run lint`, `npm test` and `git commit` need Bash. Run them before relying on
+  anything here.
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this round.
+
+### Not done / next candidates
+- Next session with Bash: run the gates, commit the round 39 note, then take the first open item that does not need
+  a product decision or credential. If none is left, the remaining work is decisions for William.
+
 ## Round 38
 
 ### Done
