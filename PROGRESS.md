@@ -1,5 +1,35 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 38
+
+### Done
+- **The six remaining `cloud/` test files now run in `npm run test:cloud`.** Round 37 left `guard`, `parity`,
+  `domains`, `drive`, `geo` and `dev-preview` out because they import `cloud/src/storage.mjs`, which needs
+  `@aws-sdk/client-s3`. The step this round was the declared dependency install, not a code change:
+  `npm --prefix cloud ci --ignore-scripts` (41 packages, no install scripts run, 0 vulnerabilities reported).
+  All six then load and pass: `test:cloud` is now 52/52 (was 38/38). The `containers`, `e2e-*` and
+  `hosted-drive` files still need live services and stay unwired, on purpose.
+- **Dev-setup note:** the root `npm test` chains `test:cloud`, so a checkout needs `cloud/node_modules` before
+  that step. Run `npm --prefix cloud ci --ignore-scripts` once. Without it, the six newly wired files fail to load.
+- No code, UI, layout, branding, consent or licensing path changed. The only edit is the `test:cloud` script in
+  `package.json`.
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test`: node suite 205/205 (8 skipped, pre-existing), strip-types suite 210/210, cloud suite 52/52.
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / open (unchanged from round 37)
+- Store §2 in-app Delete account and the `/account/delete` web page: blocked on a Cumulus ID account-deletion API.
+- Store §3 in-app privacy link: needs a Settings or About placement decision.
+- Store §1 direct Google and Apple buttons: need the Cumulus ID `provider` hint. Apple needs William's credentials and an ID server redeploy.
+- Product decisions: `suggestPrice` upper-middle median (`[10, 20]` gives 20), `dollarsToCents` half-cent rounding (`1.005` gives 100 cents).
+- Browser check of the Devices control (carried from round 9).
+- Sharing with another Cumulus ID still returns 501 by design.
+- Wire `containers`, `e2e-*` and `hosted-drive` only when their live services are decided.
+
 ## Round 37
 
 ### Done
