@@ -1,5 +1,65 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 64
+
+### Done
+- **Committed the round 63 share-password tests, which were still uncommitted in the working tree.** The round 63 test
+  file (`cloud/test/share-password-parity.test.mjs`) and its `test:cloud` entry in `package.json` now run in one commit.
+  No product code changed.
+- Verified before committing (Bash worked this round for simple single commands):
+  - `npm test`: node suite 205/205 (8 skipped, pre-existing); strip-types suite 267/267; cloud suite 124/124 (includes
+    the 9 round 63 cases).
+  - `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / open (unchanged from round 63)
+- Every store-launch item and product decision listed under round 63 is still blocked on a decision or credential.
+
+## Round 63
+
+### Done
+- **Tests for the cloud share-password hash and the Drive parity guards** (`cloud/test/share-password-parity.test.mjs`,
+  new, 9 cases, wired into `test:cloud` in `package.json`). `cloud/src/parity.mjs` is the Node path that hashes and
+  checks share passwords (`drive.mjs` calls it on every password share). The Supabase edge twin has tests in
+  `function-parity.test.mjs`, but the Node module had none. The new cases pin:
+  - `hashSharePassword` writes a six-part `scrypt$16384$8$1$<salt>$<key>` string, and `sharePasswordMatches` accepts only
+    the same password;
+  - each hash is salted, so the same password hashes differently and still verifies;
+  - a share password must be a string of 4 to 128 characters (`InvalidPassword`, 400);
+  - `sharePasswordMatches` refuses a missing value, a non-string, a bcrypt-style value, and plain text;
+  - `runParity` refuses an unknown operation (404), a trash on a missing object (404, with no write), an invite with a bad
+    role or a bad Cumulus://ID (400, with no write), an invite of the tenant owner (400), and reports 2FA and security
+    keys as deferred to Cumulus://ID.
+- No product code changed. No UI, layout, branding, consent, licensing, CSP or sign-in path touched. Test-only change plus
+  one script entry.
+
+### Why this item
+- A sweep of `cloud/src` for modules with no direct test found `parity.mjs`. Its share-password check guards every
+  password-protected share, so it is a real gap, and the module is pure enough to test without a database. The
+  database-backed `runParity` operations (trash, versions, grants) still need a live store and are not covered here.
+
+### Gates on this round
+- `npm run test:cloud`: 124/124 (+9 new).
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test` (the full node and strip-types suites) was not re-run this round: only the cloud list changed.
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / open (unchanged from round 62)
+- Settled-payout revoke case (round 51): still needs the (a), (b) or (c) decision before a test can pin it.
+- Store §2 in-app Delete account and `/account/delete`: blocked on a Cumulus ID account-deletion API.
+- Store §3 in-app privacy link: needs a Settings or About placement decision.
+- Store §1 direct Google and Apple buttons: need the Cumulus ID `provider` hint. Apple needs William's credentials.
+- Store §4 targetSdk and purpose strings: no Android or iOS project in this repo, so nothing to check.
+- Store §5 HRVST consent gate: William's decision.
+- Product decisions: `suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding.
+- `@conjure` fullwidth at sign (round 52): product call, since it would send more messages to the paid forecast.
+- Sharing with another Cumulus ID still returns 501 by design.
+- Postgres path of `cloud/src/db.mjs` (`openPostgres`, `qualify`): untested, needs a live local Postgres.
+
 ## Round 62
 
 ### Done
