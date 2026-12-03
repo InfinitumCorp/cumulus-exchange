@@ -1,5 +1,37 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 106 (overnight builder, round 17 of the EXCHANGE 48-hour build)
+
+### Done
+- **Store §3 Google Play data-safety draft written: `docs/play-data-safety.md`.** It is the first store item in this
+  repo that needs no William decision, no other repo and no layout change. Every data type, purpose and sharing answer
+  was traced to code: Cumulus ID claims (`src/lib/auth/cumulus-id.ts`), Amplitude scope (`src/lib/amplitude-privacy.ts`),
+  Drive encryption and deletion (`cloud/src/crypto.mjs`, `cloud/src/drive.mjs`), Exchange opt-in and revenue split, and
+  Stripe left to the billing hub (`src/components/exchange/storage-plans.tsx`).
+- **Guard test: `scripts/play-data-safety.test.mjs` (4 cases).** It fails if the draft cites a repo path that no longer
+  exists, if `PRIVACY_OPTIONS` enables anything beyond page views and sessions, if `ipAddress` tracking turns on, or if
+  an advertising SDK (AdMob, AdSense, GPT, UMP) appears in `src`, `cloud` or `landing/public`. Ad-related answers in the
+  draft are "No" on that basis. If an ads SDK is added, the ATT/UMP work in store rules §3 has to land first.
+- Gates on this tree: `npm run typecheck` clean; `npm run lint` clean; `npm test` node 214 pass / 0 fail / 8 skipped
+  (was 210; +4 new), strip-types 287 / 287, cloud 130 / 130.
+
+### Open items the draft marks CONFIRM (must be settled before the Play form is submitted)
+- `migrations/0001_auth.sql` has a `session.ipAddress` column. Confirm whether the running build writes it. If it does,
+  IP address is collected and must be listed, with its retention.
+- Amplitude: confirm in the project settings that no IP-derived location is applied server-side.
+- Confirm HTTPS-only for the production host and the Cumulus ID issuer, and that database columns and backups are
+  encrypted at the hosting provider.
+- Confirm that a Drive delete removes the blob from the S3 backend as well as the filesystem one (the code calls
+  `storage.delete`; this round did not exercise the S3 driver).
+- William to decide: Play's payment policy for Drive storage plans, which are bought on an external Stripe checkout
+  (billing hub). This matters only if an Android build sells storage in-app or links out from it.
+- The in-app Delete account control and in-app privacy link are still blocked on a Settings or About placement
+  (layout). The public `/account/delete` page is in place and is what the Play form's deletion URL points to.
+
+### Why no other product code changed
+- The rest of store rules §0 to §5 is unchanged from round 105 (see below). Each item still needs a William
+  decision, another repo (infinitum-nexus), a native project, or a layout change.
+
 ## Round 105 (overnight builder, round 16 of the EXCHANGE 48-hour build)
 
 ### Done
