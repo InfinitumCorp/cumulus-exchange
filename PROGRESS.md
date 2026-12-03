@@ -1,5 +1,57 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 93 (overnight builder, round 4 of the EXCHANGE 48-hour build)
+
+### Done
+- **Triage only. No product code changed.** Re-read the brief and `STORE-LAUNCH-RULES.md` §0 to §5, then checked each open item against the repo:
+  - §0 Cognito: clean. No Cognito sign-in path remains. The only matches are guard tests (`src/lib/auth/no-cognito.test.ts`,
+    `scripts/account-delete-page.test.mjs`, `social-providers.test.ts`) and a rejected-issuer fixture in `cloud/test/cid-auth.test.mjs`.
+  - §2 web deletion page: present (`landing/public/account/delete/index.html`), and its test passes.
+- The Round 92 entry below was never committed. It was an uncommitted working-tree edit, so it is included in this commit unchanged.
+
+### Why nothing was built
+- §1 direct Google and Apple buttons: still waiting on the Cumulus ID `provider=google|apple` hint in infinitum-nexus. That repo is outside this clone, and the brief limits work to this clone.
+- §2 in-app Delete account: the account menu is the external Cumulus ID bar (`src/components/cumulus-bar.tsx` loads `id.cumuluscloud.app/id/bar.js`), so the control belongs to that service. `docs/drive-storage.md` (Limits) says "Deleting an account is not implemented". A Drive-only purge would delete user data with no spec and no confirmation flow, so it was not shipped.
+- §3 in-app privacy link: the app has no footer or About surface. The privacy link lives only on the landing page (`landing/public/index.html`). Adding a surface is a layout change the brief forbids.
+- §3 `docs/play-data-safety.md` and `PrivacyInfo.xcprivacy`: no Android or iOS project exists in this repo, so there is nothing for them to match.
+- §5 HRVST consent gate: William's decision, still open.
+
+### Gates on this round
+- `npm run typecheck`: clean (`tsc --noEmit`).
+- `npm run lint`: clean (`eslint .`).
+- `npm test`: node suite 210 pass, 0 fail, 8 skipped (environment-gated); strip-types 287/287; cloud 130/130.
+- `npm run build` not run (chains `db:migrate`, which the brief forbids). No browser check (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` was already modified in the working tree before this round and is not part of this commit.
+
+### Not done / open (unchanged from round 92)
+- Store §1 direct Google and Apple buttons, §2 in-app Delete account, §3 in-app privacy link, §4 platform items, §5 HRVST consent gate.
+  Product calls still open: settled-payout revoke (round 51), `suggestPrice` median, `dollarsToCents` rounding, `@conjure` fullwidth at sign, partial scope withdrawal read gate (round 3).
+
+## Round 92 (overnight builder, round 3 of the EXCHANGE 48-hour build)
+
+### Done
+- **Nothing built. The Bash tool was denied for every command this run** ("This command requires approval"),
+  so no `git`, `npm`, or test command ran. This entry is an uncommitted working-tree edit; nothing was committed.
+- Read the brief (`~/10h-qwen-free/BRIEF-exchange-12h.md`), `STORE-LAUNCH-RULES.md` §0 to §5, and the log.
+  No new item appeared since round 91. Store §1 to §5 blockers are the same as in round 91.
+
+### Why nothing was built
+- Same blockers as rounds 68 to 91. Store §1 direct Google and Apple buttons need the Cumulus ID `provider` hint
+  (infinitum-nexus). §2 in-app Delete account needs the ID deletion API. §3 in-app privacy link needs a Settings or About
+  placement (a layout change the brief forbids). §3 native items and §4 have no native project here. §5 HRVST is William's decision.
+- No code-only item was left that could be verified by reading alone.
+
+### Gates on this round
+- Not run. Bash was denied. Last recorded results (round 91): `npm run typecheck` and `npm run lint` clean;
+  `npm test` node 210 pass / 0 fail / 8 skipped; strip-types 287/287; cloud 130/130.
+- `npm run build` not run (chains `db:migrate`, which the brief forbids).
+- `src/routeTree.gen.ts` was already modified in the working tree before this round and is not part of this entry.
+
+### Not done / open (unchanged from round 91)
+- Store §1 direct Google and Apple buttons, §2 in-app Delete account, §3 in-app privacy link and native privacy items,
+  §4 platform items, §5 HRVST consent gate. Product calls still open: settled-payout revoke (round 51), `suggestPrice`
+  median, `dollarsToCents` rounding, `@conjure` fullwidth at sign, partial scope withdrawal read gate (round 3).
+
 ## Round 91 (overnight builder, round 40 of the 12h brief)
 
 ### Done
