@@ -1,5 +1,33 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 141 (overnight builder, round 52 of the EXCHANGE 48-hour build)
+
+### Done
+- **Gates re-run from this clone. All green.** `npm run typecheck` clean. `npm test`: node 224 tests, 216 pass / 0 fail / 8 skipped
+  (the same environment-gated skips as round 140); strip-types 290 / 290; cloud 140 / 140.
+- **Searched for unblocked work, none found:**
+  - No `TODO`, `FIXME`, `XXX` or "not implemented" markers in `src/`, `cloud/src/`, `server/` or `cloud/worker/`. The only
+    `NotImplemented` is the test fixture for the 501 sharing refusal, which is by design.
+  - Store §1 sign-in naming is in place: `SIGN_IN_METHODS_NOTE` (`src/lib/auth/cumulus-id.ts`) names Google and Apple, and
+    `SignInButtons` shows only the Cumulus ID buttons. `src/lib/auth/social-providers.ts` is the fail-closed filter for the
+    providers endpoint, deliberately not wired to a screen until the Cumulus ID `provider` hint exists.
+  - Still no Content-Security-Policy in the repo (`connect-src` and `amplitude.com` search), so the Amplitude CSP rule has nothing to extend.
+  - No Settings or Account route exists in `src/routes/` (only `__root`, `index`, `login`, `logout`, `healthz`, `api`, `v1`).
+    The in-app Delete account control and the in-app privacy link both need that placement decision.
+- No product code, test or layout was edited this round. The only change is this note.
+
+### Still open (needs William or another repo, unchanged from round 140)
+- §2 in-app Delete account and §3 in-app privacy link: Settings or About placement, plus the Cumulus ID deletion endpoint.
+  The public privacy URL already exists on the landing page (`https://infinitumcorporation.ai/privacy-policy`).
+- §1 direct Google and Apple buttons: the `provider` hint in infinitum-nexus `packages/cid`.
+- §5 HRVST consent gate, failed-delete policy (`cloud/src/drive.mjs` `deleteObject`, and the hosted edge function's silent `.catch`),
+  `dollarsToCents` sub-cent rounding, `suggestPrice` even-count rule, and sharing with another Cumulus ID (501 by design).
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
+### Next step
+- William to decide the Settings or About placement and confirm the Cumulus ID deletion endpoint. Those unblock §2 and §3.
+- Then the §5 HRVST consent-gate decision and the failed-delete policy.
+
 ## Round 140 (overnight builder, round 51 of the EXCHANGE 48-hour build)
 
 ### Done
