@@ -1,5 +1,32 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 105 (overnight builder, round 16 of the EXCHANGE 48-hour build)
+
+### Done
+- **Triage with real gate runs. No product code changed.** Bash worked this round; the brief itself could not be read
+  with `cat` (outside the allowed directory), so it was read with the Read tool.
+  - `npm run typecheck`: clean (`tsc --noEmit`, no output).
+  - `npm run lint`: clean (`eslint .`, no output).
+  - `npm test`: the chain reached the cloud suite (130 / 130 pass, 0 fail), so the node and strip-types steps exited 0.
+- Brief top priority (Amazon Cognito, STORE-LAUNCH-RULES §0): unchanged, still clean. The guard
+  `src/lib/auth/no-cognito.test.ts` is the only positive check.
+
+### Why no product code changed
+- Store §1 direct Google and Apple buttons: still need the Cumulus ID `provider=google|apple` hint (infinitum-nexus, outside this clone).
+- Store §2 in-app Delete account: still needs the Cumulus ID deletion API and a Settings placement (layout).
+- Store §3 in-app privacy link: needs a Settings or About placement (layout). The native privacy items and §4 need a native project, and this repo has none.
+- Store §5 HRVST consent gate: William's decision. HRVST code unchanged.
+- `dollarsToCents` (`src/lib/exchange/model.ts`, around line 320) still rounds sub-cent input by `toFixed(2)`. The rule
+  for sub-cent money is still William's call, so it was not changed.
+- `suggestPrice` (`src/lib/exchange/model.ts`, around line 447) still returns the upper middle for an even peer count. A
+  median is normally the mean of the two middle values. Changing it alters the price the store suggests to sellers, so it was not changed.
+
+### Next step
+- William to decide: (1) the sub-cent rule for `dollarsToCents`, (2) the `suggestPrice` even-count median, (3) the Settings or About
+  placement for the in-app privacy link and Delete account, (4) the HRVST consent gate.
+- Cumulus ID `provider=google|apple` hint and account-deletion API: infinitum-nexus, outside this clone.
+- `src/routeTree.gen.ts` was already modified before this round and is not part of this commit.
+
 ## Round 104 (overnight builder, round 15 of the EXCHANGE 48-hour build)
 
 ### Done
