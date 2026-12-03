@@ -1,5 +1,26 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 126 (overnight builder, round 37 of the EXCHANGE 48-hour build)
+
+### Done
+- **Gates re-run from this clone. All green.** `npm run typecheck` (`tsc --noEmit`) clean. `npm run lint` (`eslint .`) clean.
+  `npm test`: node 224 tests, 216 pass / 0 fail / 8 skipped (environment-gated); strip-types 287 / 287; cloud 140 / 140.
+- **Top priority still complete: Amazon Cognito removal (STORE-LAUNCH-RULES §0).** No change this round.
+- **Open items re-checked, no code-only change is unblocked:**
+  - `dollarsToCents` (`src/lib/exchange/model.ts`, around line 320) still truncates through `toFixed(2)`, so `1.005` gives 100 cents.
+    The half-cent rule is a money-policy call, so it was not changed.
+  - `suggestPrice` (`src/lib/exchange/model.ts`, around line 447) still returns the upper middle for an even peer count (`[10, 20]` gives 20).
+    It is a seller-facing price suggestion, so changing it is a product call and was not changed.
+  - Store §1 to §5 items are unchanged from round 125: each needs the Cumulus ID deletion API or `provider` hint in infinitum-nexus,
+    a Settings or About placement, native projects (none exist in this repo), or William's HRVST decision.
+- No product code, test or layout was edited. The only change is this note.
+
+### Next step
+- William to decide the items above. The first unblocked code change is the in-app Delete account control, once the Cumulus ID
+  deletion API exists and a Settings placement is approved.
+- `npm run db:migrate` is still unrun, so `npm run build` as a whole is unproven. The Vite production step was verified in round 122.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 125 (overnight builder, round 36 of the EXCHANGE 48-hour build)
 
 ### Done
