@@ -1,5 +1,41 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 121 (overnight builder, round 32 of the EXCHANGE 48-hour build)
+
+### Done
+- **Top priority re-checked: Amazon Cognito removal (STORE-LAUNCH-RULES §0) still complete.** The only `cognito` hits are
+  the guard `src/lib/auth/no-cognito.test.ts`, the negative tests (`cumulus-id.test.ts`, `social-providers.test.ts`,
+  `cloud/test/cid-auth.test.mjs`), the deletion-page test and the test script name. No product code offers Cognito.
+- **Opt-in licensing re-checked (brief hard rule).** `src/components/exchange/collect.tsx` starts with no scope checked and
+  disables Publish until at least one is ticked. `publishDataset` in `src/lib/exchange/lifecycle.ts` also throws on an empty
+  scope list, so the UI and the domain layer both refuse a listing without consent. No change needed.
+- **Sign-in and deletion surfaces re-checked.** `loadVisibleSocialProviders` (`src/lib/auth/social-providers.ts`) fails closed
+  and is still not wired to a screen, as STORE-LAUNCH-RULES §1 requires until the Cumulus ID `provider` hint exists. The
+  public `/account/delete` page is in place (`landing/public/account/delete/index.html`).
+
+### Gates on this round (run from this clone)
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test`: node 224 tests, 216 pass / 0 fail / 8 skipped (environment-gated); strip-types 287 / 287; cloud 140 / 140.
+- `npm run build:dev` (vite build, development mode, no migration step): built successfully. The production `npm run build`
+  was not run because it chains `db:migrate`, which the brief forbids. Production build is still unverified on this round.
+
+### Why no product code changed
+- Every remaining store item is blocked on one of these, none of which can be settled inside this clone:
+  - In-app Delete account (§2) needs the Cumulus ID account-deletion API (infinitum-nexus, outside this clone) and a
+    Settings or Account placement. The app has no Settings view; adding one changes layout.
+  - In-app privacy link (§3) needs a Settings or About placement (layout).
+  - Direct Google and Apple buttons (§1) need the `provider` hint in infinitum-nexus `packages/cid`.
+  - PrivacyInfo, ATT, UMP and targetSdk (§3, §4) need native projects. This repo has none.
+  - HRVST consent gate (§5) is William's decision.
+  - Failed-delete policy (retry versus orphan sweep), `dollarsToCents` half-cent rounding and `suggestPrice` median
+    (upper middle versus arithmetic) are product decisions, recorded in earlier rounds.
+- Shipping any of these now would either invent an external contract or change a user-visible decision.
+
+### Next step
+- William to decide the items above. The first unblocked code change is the in-app Delete account control, once the
+  Cumulus ID deletion API exists and a Settings placement is approved.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 120 (overnight builder, round 31 of the EXCHANGE 48-hour build)
 
 ### Done
