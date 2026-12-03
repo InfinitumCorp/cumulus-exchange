@@ -106,10 +106,24 @@ test("open refuses an envelope it does not recognise", () => {
 test("open with the wrong master key does not return plaintext", () => {
   const sealed = createEnvelope(KEY).seal(Buffer.from("secret"), AAD);
   const other = createEnvelope(Buffer.alloc(32, 9));
-  // The wrapped data key fails its own GCM check before the object is touched.
-  // The error type is not pinned here: unwrapping sits outside the HttpError
-  // wrapper in open(). Only the no-plaintext guarantee is asserted.
-  assert.throws(() => other.open(sealed.ciphertext, sealed.envelope, AAD));
+  // The wrapped data key fails its own GCM check before the object is touched,
+  // and that failure is reported as the same DecryptFailed a tampered object gets.
+  assert.throws(
+    () => other.open(sealed.ciphertext, sealed.envelope, AAD),
+    (err) => err instanceof HttpError && err.code === "DecryptFailed" && err.status === 500,
+  );
+});
+
+test("open refuses a tampered wrapped data key with DecryptFailed", () => {
+  const env = createEnvelope(KEY);
+  const { ciphertext, envelope } = env.seal(Buffer.from("x"), AAD);
+  const packed = Buffer.from(envelope.wrappedDek.slice(3), "base64");
+  packed[packed.length - 1] ^= 0x01;
+  const tampered = { ...envelope, wrappedDek: `v1:${packed.toString("base64")}` };
+  assert.throws(
+    () => env.open(ciphertext, tampered, AAD),
+    (err) => err instanceof HttpError && err.code === "DecryptFailed",
+  );
 });
 
 test("signShare and verifyShare accept a matching signature and reject any change", () => {

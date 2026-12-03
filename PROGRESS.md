@@ -1,5 +1,36 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 28
+
+### Done
+- **Wrong master key or tampered wrapped key now returns `DecryptFailed`** (`cloud/src/crypto.mjs`, `open`).
+  The data-key unwrap sat outside the `try`, so it threw a raw Node GCM error. That was the inconsistency
+  flagged in rounds 26 and 27. The unwrap now sits in its own `try`: an `HttpError` (such as `InvalidEnvelope`
+  for an unknown wrap prefix) passes through unchanged, and any other failure becomes
+  `HttpError(500, "DecryptFailed")`, the same as a tampered object.
+- **Tests** (`cloud/test/crypto.test.mjs`). The wrong-key case now asserts `DecryptFailed` / status 500 in place of
+  the old "does not return plaintext" check. A new case flips a byte in the wrapped data key and expects
+  `DecryptFailed`.
+- No UI, layout, branding, or licensing behaviour changed.
+
+### Gates on this round
+- `node --test cloud/test/crypto.test.mjs`: 12/12.
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm run test:drive`: 33/33.
+- `npm test`: 213-case node suite and 206-case strip-types suite. Run twice more after the change, both 206/206
+  and 213/213 as reported. One earlier run showed a single strip-types failure (205/206). It did not reproduce
+  and the failing case was not captured, so it is recorded as an unexplained intermittent. Worth watching in CI.
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / next candidates
+- Find the intermittent strip-types failure (capture the `not ok` name on the next failing run).
+- Product decisions still open: `suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding, and the
+  partial-withdrawal read gate (round 26 open finding).
+- Sharing with another Cumulus ID still returns 501 by design.
+- Browser check of the Devices control (carried from rounds 9 to 27).
+
 ## Round 27
 
 ### Done

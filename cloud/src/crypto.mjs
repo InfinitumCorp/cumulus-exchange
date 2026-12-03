@@ -70,7 +70,14 @@ export function createEnvelope(masterKey) {
       if (!envelope || envelope.v !== 1 || envelope.alg !== "AES-256-GCM") {
         throw new HttpError(500, "InvalidEnvelope", "Unsupported object envelope");
       }
-      const dek = unwrapDek(masterKey, envelope.wrappedDek);
+      let dek;
+      try {
+        dek = unwrapDek(masterKey, envelope.wrappedDek);
+      } catch (err) {
+        if (err instanceof HttpError) throw err;
+        // A wrong master key or a tampered wrapped key fails the GCM check here.
+        throw new HttpError(500, "DecryptFailed", "Object could not be decrypted");
+      }
       try {
         const decipher = createDecipheriv("aes-256-gcm", dek, Buffer.from(envelope.nonce, "base64"));
         decipher.setAAD(Buffer.from(aad));
