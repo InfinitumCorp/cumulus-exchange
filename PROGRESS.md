@@ -1,5 +1,39 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 65 (overnight builder)
+
+### Done
+- **Store §1: fail-closed filter for the social providers the server names** (`src/lib/auth/social-providers.ts`, new).
+  `visibleSocialProviders(returned)` keeps only `google` and `apple`, in that fixed order, and only when they appear in
+  the parsed `GET <issuer origin>/api/auth/providers` body. Any other shape (object, string, null) shows nothing. No
+  provider outside the list is ever offered. This is the gate the direct Google and Apple buttons will sit behind; it
+  is not wired into any screen yet, so no UI, layout or branding changed.
+- Tests: `src/lib/auth/social-providers.test.ts` (7 cases, in the strip-types list in `npm test`). They pin the
+  allow-list, the empty and single-provider cases (Apple stays hidden while it is off on the live server), order and
+  case-insensitive matching, refusal of Cognito and unknown ids, and fail-closed on non-array input.
+
+### Assumption to confirm
+- The providers response is read as an array of strings. The live response shape was not checked: the sandbox could
+  not reach `id.cumuluscloud.app`. If the server returns objects instead, the filter shows nothing (safe), and the
+  parser needs a change once the real shape is confirmed.
+
+### Gates on this round
+- `npm test`: node suite 205/213 pass, 0 fail (8 skipped, pre-existing); strip-types 274/274 (+7); cloud 124/124.
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Store-launch status (STORE-LAUNCH-RULES §0 to §5)
+- §0 Cognito: removed; guard test in place. Nothing new.
+- §1 direct Google and Apple buttons: the provider filter is now in place. The buttons still need the Cumulus ID
+  `provider` hint, and Apple needs William's credentials and a live ID server with Apple enabled.
+- §2 in-app Delete account and `/account/delete`: still blocked on a Cumulus ID account-deletion API.
+- §3 privacy link placement: needs a Settings or About decision. The in-app privacy link would need a privacy-policy URL,
+  and none is recorded in this repo.
+- §4 targetSdk and purpose strings: no Android or iOS project in this repo, so nothing to check.
+- §5 HRVST consent gate: William's decision. Nothing removed or added.
+
 ## Round 64
 
 ### Done
