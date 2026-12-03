@@ -1,5 +1,37 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 94 (overnight builder, round 5 of the EXCHANGE 48-hour build)
+
+### Done
+- **Triage plus one store note. No product code changed.**
+  - STORE-LAUNCH-RULES §0 (Cognito, brief top priority): re-verified by grep outside `node_modules`. Matches are only the guard
+    test (`src/lib/auth/no-cognito.test.ts`), negative tests (`cloud/test/cid-auth.test.mjs`, `src/lib/auth/cumulus-id.test.ts`,
+    `src/lib/auth/social-providers.test.ts`), the deletion-page test (`scripts/account-delete-page.test.mjs`) and the test script
+    name. No Cognito provider, button, `COGNITO_*` setting or Amplify dependency remains.
+  - §5 HRVST consent gate, located in code. HRVST data in this repo is a single seeded sample listing, `ds_hrvst`
+    (`src/lib/exchange/seed.ts:199-215`): "HRVST filtered packet aggregates", counts by media type (still, clip, note), priced
+    $110 with `CDAT-commercial-1y` terms. It is sample data that this app does not collect. The HRVST collection itself is not in
+    this repo. For store review: **any real HRVST-derived dataset listed or sold from this app needs a consent gate first**
+    (opt-in, shown before collection, with the ATT and UMP steps in §3 where ads or cross-app tracking exist). Do not remove the
+    `ds_hrvst` seed or weaken HRVST code until William decides §5.
+  - Amplitude hard rule re-checked: `src/lib/amplitude-privacy.ts` keeps page views and sessions only, with IP tracking, remote
+    config and diagnostics off. Unchanged.
+
+### Gates on this round
+- `npm run typecheck`: clean (`tsc --noEmit`).
+- `npm test`: node suite 210 pass, 0 fail, 8 skipped (environment-gated); strip-types 287/287; cloud 130/130.
+- `npm run lint` and `npm run build` not run this round. Build chains `db:migrate`, which the brief forbids. No browser check
+  (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` was already modified in the working tree before this round and is not part of this commit.
+
+### Why nothing else was built
+- Store §1 direct Google and Apple buttons still wait on the Cumulus ID `provider` hint (infinitum-nexus, outside this clone).
+  §2 in-app Delete account waits on the ID deletion API. §3 in-app privacy link needs a Settings or About placement, a layout
+  change the brief forbids. §3 native items and §4 have no native project here. §5 is William's decision.
+- Product calls still open, not changed: settled-payout revoke (round 51), `suggestPrice` median (upper middle for an even
+  count, `src/lib/exchange/model.ts:447`), `dollarsToCents` rounding (`toFixed(2)`, `model.ts:320`), `@conjure` fullwidth at
+  sign, partial scope withdrawal read gate (round 3). Each changes a money- or user-visible outcome, so each needs a decision.
+
 ## Round 93 (overnight builder, round 4 of the EXCHANGE 48-hour build)
 
 ### Done
