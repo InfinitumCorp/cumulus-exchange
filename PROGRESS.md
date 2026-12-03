@@ -1,5 +1,45 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 44
+
+### Done
+- **Fixed duplicate Prometheus samples on `/metrics`** (`cloud/src/metrics.mjs`). `createMetrics()` seeded every gauge
+  and counter under the bare metric name, but `set()` and `inc()` stored each series under `name|labels`. So the first
+  `set()` or `inc()` on an unlabelled metric left the zero seed in place and rendered a second line. Reproduced before
+  the fix: `set("cumulus_tenants", 5)` rendered `cumulus_tenants 0` and `cumulus_tenants 5`. `/metrics` (`cloud/src/drive.mjs`)
+  calls `set()` on `cumulus_ready`, `cumulus_tenants`, `cumulus_objects`, `cumulus_shares` and `cumulus_bytes_stored`, and
+  `authFailure()` and `quotaDenied()` call `inc()` on the counters. So a live scrape would have repeated those series.
+  The fix routes the seed and every update through one `seriesKey(name, labels)`.
+- **Tests for the metrics module** (`cloud/test/metrics.test.mjs`, new, 9 cases, wired into `test:cloud` in `package.json`).
+  They pin: every seeded metric renders once with HELP and TYPE; `cumulus_up` starts at 1; `set()` and `inc()` on
+  unlabelled series give one sample; `request()` upper-cases the method and counts per label set; label values are escaped;
+  label order does not split a series; and no sample line repeats in a full render.
+- No UI, layout, branding, consent, licensing or sign-in path changed. No CSP change. No behaviour change except that
+  duplicate lines are gone.
+
+### Why this item
+- Rounds 33 to 43 left every store item blocked on a decision or credential, and the brief's TODO sweep (`cloud/`,
+  `server/`, `src/`) has no hits. Tests from round 37 onward had not covered `cloud/src/metrics.mjs`, and a read of it turned up
+  this bug. The alert contract in `deploy/monitoring/alerts.yml` reads these gauges, so duplicate series matter.
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test`: node suite 205/205 (8 skipped, pre-existing), strip-types suite 231/231, cloud suite 61/61 (+9 new).
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / open (unchanged from round 43)
+- Still untested: `cloud/src/log.mjs`, whose redaction list (`REDACT`) decides which request-log fields are dropped. It is a
+  candidate for the next round.
+- Store §2 in-app Delete account and `/account/delete`: blocked on a Cumulus ID account-deletion API.
+- Store §3 in-app privacy link: needs a Settings or About placement decision.
+- Store §1 direct Google and Apple buttons: need the Cumulus ID `provider` hint. Apple needs William's credentials.
+- Store §3 `PrivacyInfo.xcprivacy`, `docs/play-data-safety.md`, ATT and UMP; §4 targetSdk and iOS plist: no native project here.
+- Store §5 HRVST consent gate: William's decision.
+- Product decisions: `suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding.
+- Sharing with another Cumulus ID still returns 501 by design.
+
 ## Round 43
 
 ### Done

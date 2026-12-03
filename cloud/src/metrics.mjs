@@ -46,24 +46,29 @@ function formatLabels(labels) {
   return `{${names.map((name) => `${name}="${escapeLabel(labels[name])}"`).join(",")}}`;
 }
 
+/** One key per series. Seeded entries and later inc/set calls must share it, or a sample is emitted twice. */
+function seriesKey(name, labels) {
+  return `${name}|${labelKey(labels)}`;
+}
+
 export function createMetrics() {
   /** @type {Map<string, { name: string, labels: Record<string, string>, value: number }>} */
   const counters = new Map();
   /** @type {Map<string, { name: string, labels: Record<string, string>, value: number }>} */
   const gauges = new Map();
 
-  for (const name of GAUGE_NAMES) gauges.set(name, { name, labels: {}, value: 0 });
-  for (const name of COUNTER_NAMES) counters.set(name, { name, labels: {}, value: 0 });
-  gauges.set("cumulus_up", { name: "cumulus_up", labels: {}, value: 1 });
+  for (const name of GAUGE_NAMES) gauges.set(seriesKey(name, {}), { name, labels: {}, value: 0 });
+  for (const name of COUNTER_NAMES) counters.set(seriesKey(name, {}), { name, labels: {}, value: 0 });
+  gauges.set(seriesKey("cumulus_up", {}), { name: "cumulus_up", labels: {}, value: 1 });
 
   return {
     inc(name, labels = {}, by = 1) {
-      const key = `${name}|${labelKey(labels)}`;
+      const key = seriesKey(name, labels);
       const current = counters.get(key);
       counters.set(key, { name, labels, value: (current?.value ?? 0) + by });
     },
     set(name, value, labels = {}) {
-      gauges.set(`${name}|${labelKey(labels)}`, { name, labels, value });
+      gauges.set(seriesKey(name, labels), { name, labels, value });
     },
     authFailure() {
       this.inc("cumulus_auth_failures_total");
