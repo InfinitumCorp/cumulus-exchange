@@ -1,5 +1,35 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 135 (overnight builder, round 46 of the EXCHANGE 48-hour build)
+
+### Done
+- **Gates re-run from this clone. All green.** `npm run typecheck` (`tsc --noEmit`) clean. `npm run lint` (`eslint .`) clean.
+  `npm test`: node 224 tests, 216 pass / 0 fail / 8 skipped (environment-gated); strip-types 290 / 290; cloud 140 / 140.
+  `npm run build` not run (it chains `db:migrate`, which the brief forbids).
+- **Top priority still complete: Amazon Cognito removal (STORE-LAUNCH-RULES §0).** `package.json` has no Cognito or
+  Amplify dependency. The only "cognito" hits are the guard tests (`src/lib/auth/no-cognito.test.ts`,
+  `src/lib/auth/social-providers.test.ts`, `src/lib/auth/cumulus-id.test.ts`, `cloud/test/cid-auth.test.mjs`,
+  `scripts/account-delete-page.test.mjs`).
+- **Amplitude scope re-checked.** `src/lib/amplitude-privacy.ts` (`PRIVACY_OPTIONS`) keeps page views and sessions only,
+  with diagnostics and IP tracking off, and `docs/play-data-safety.md` matches it. No code change needed.
+- **Soulbound CDAT and 85% owner share re-checked.** `REV_SHARE = 85` is the default, and `transferCdat` throws
+  `SoulboundError` (tests in `src/lib/exchange/lifecycle.test.ts`). No code change needed.
+
+### Why no product code changed
+- Every remaining code-only item is either done (see rounds 130 to 134) or blocked on a decision or an external system:
+  - In-app Delete account (§2) and the in-app privacy link (§3): need a Settings or About placement (a layout decision), and
+    the Cumulus ID account-deletion API, which is not in this clone. Inventing the endpoint would break the no-invented-hosts rule.
+  - Direct Google and Apple buttons (§1): need the `provider` hint in infinitum-nexus `packages/cid`.
+  - Live Cumulus ID server still runs an older build (Cognito on, Apple off). A redeploy needs William's OK.
+  - HRVST consent gate, failed-delete policy, `dollarsToCents` sub-cent rounding and `suggestPrice` even-count rule are
+    William's decisions.
+  - Sharing with another Cumulus ID returns 501 by design (`src/lib/exchange/drive-client.ts`).
+
+### Next step
+- William to decide the Settings or About placement, then confirm the Cumulus ID deletion endpoint. Those two unblock §2 and §3.
+- William to decide the HRVST consent gate (§5), since store review would need it.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 134 (overnight builder, round 45 of the EXCHANGE 48-hour build)
 
 ### Done
