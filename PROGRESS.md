@@ -1,5 +1,36 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 139 (overnight builder, round 50 of the EXCHANGE 48-hour build)
+
+### Done
+- **Gates re-run from this clone. All green.** `npm run typecheck` (`tsc --noEmit`) clean. `npm run lint` (`eslint .`) clean.
+  `npm test`: node 224 tests, 216 pass / 0 fail / 8 skipped (environment-gated); strip-types 290 / 290; cloud 140 / 140.
+  `npm run build` not run (it chains `db:migrate`, which the brief forbids).
+- **Top priority still complete: Amazon Cognito removal (STORE-LAUNCH-RULES §0).** The only `cognito` hits outside
+  `node_modules` are guard and negative tests (`src/lib/auth/no-cognito.test.ts`, `src/lib/auth/social-providers.test.ts`,
+  `src/lib/auth/cumulus-id.test.ts`, `cloud/test/cid-auth.test.mjs`, `scripts/account-delete-page.test.mjs`) and the test
+  script name in `package.json`. No Cognito sign-in path, setting or dependency remains.
+- **§1 sign-in screen checked against the rule.** `SignInButtons` (`src/lib/auth/gates.tsx`) shows **Sign in with Cumulus ID**
+  and **Create a Cumulus ID**, and `SIGN_IN_METHODS_NOTE` names Google and Apple. The direct Google and Apple buttons still
+  wait on the `provider` hint in infinitum-nexus `packages/cid`.
+- **TODO/FIXME sweep of `src/`, `server/`, `cloud/`.** No TODO, FIXME or unimplemented stubs. The only `NotImplemented` hit is the
+  by-design 501 for sharing with another Cumulus ID, asserted in `src/lib/exchange/drive-client.test.ts`.
+
+### Why no product code changed
+- **§3 in-app privacy link: not added, because it needs a placement decision.** The app has no Settings or About surface, and
+  no privacy link anywhere in its UI. The link target already exists in the repo: `https://infinitumcorporation.ai/privacy-policy`
+  (landing footer, `landing/public/index.html`). Putting it in the header or footer would add new layout, which the brief
+  forbids without a decision. Once William picks the placement, it is a one-line addition.
+- **§2 in-app Delete account: still blocked.** It needs a Settings or Account placement, and the Cumulus ID account-deletion
+  endpoint, which lives in infinitum-nexus. No endpoint was invented. The `/account/delete` web page already exists and is tested.
+- Other code-only candidates remain William's decisions: the HRVST consent gate (§5), the failed-delete policy, `dollarsToCents`
+  sub-cent rounding and the `suggestPrice` even-count rule.
+
+### Next step
+- William to decide the Settings or About placement for the privacy link and Delete account, and to confirm the Cumulus ID
+  deletion endpoint. Those unblock §2 and §3. Then the §5 HRVST consent-gate decision.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 138 (overnight builder, round 49 of the EXCHANGE 48-hour build)
 
 ### Done
