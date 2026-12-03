@@ -1,5 +1,32 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 113 (overnight builder, round 24 of the EXCHANGE 48-hour build)
+
+### Done
+- **Gates run for real, all green on this tree. No product code changed.** Plain single Bash commands worked this round;
+  compound commands and `sed` on a file outside the clone were refused, so each step ran on its own.
+  - `npm run typecheck`: clean (`tsc --noEmit`, no output).
+  - `npm run lint`: clean (`eslint .`, no output).
+  - `npm test`: node 222 tests, 214 pass / 0 fail / 8 skipped (environment-gated); strip-types 287 / 287; cloud 139 / 139.
+- Store rules re-read (`~/10h-qwen-free/STORE-LAUNCH-RULES.md`, §0 to §5). Grep for `TODO|FIXME|not implemented|stub` in
+  `src` and `cloud` finds nothing to finish.
+- Checked the in-app privacy link (§3) again. The app shell (`src/components/exchange/app.tsx`) has no footer, About or
+  Settings surface, and the `FirmSuite` wrapper renders no links. Adding one is the layout change the brief forbids.
+
+### Why no product code changed
+- Every open store item is still blocked on something outside a code-only change here:
+  - §1 direct Google and Apple buttons: Cumulus ID `provider=google|apple` hint (infinitum-nexus `packages/cid`).
+  - §2 in-app Delete account: Cumulus ID deletion API plus a Settings or Account placement (layout). `/account/delete` is in place.
+  - §3 in-app privacy link: Settings or About placement (layout). Native privacy items and §4: no native project in this repo.
+  - §5 HRVST consent gate: William's decision. HRVST code unchanged.
+- Money and policy calls, still William's: `dollarsToCents` sub-cent rounding (`src/lib/exchange/model.ts`, around line 320),
+  `suggestPrice` even-count median (around line 447), failed-delete policy (round 108), version blobs after a delete (round 107).
+
+### Next step
+- William to decide the items above. The first code step once unblocked is the in-app privacy link and Delete account
+  entry, in whatever Settings or Account surface William approves.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 112 (overnight builder, round 23 of the EXCHANGE 48-hour build)
 
 ### Done
