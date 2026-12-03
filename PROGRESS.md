@@ -1,5 +1,32 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 103 (overnight builder, round 14 of the EXCHANGE 48-hour build)
+
+### Done
+- **Stale open item closed in the log. Partial scope withdrawal read gate is already implemented.** Rounds 3 to 102 listed
+  it as an open product call, "option (a), deny reads for any narrowed license". The code already does this:
+  `readRows` in `src/lib/exchange/lifecycle.ts` (around line 153) skips any token whose license has `narrowed === true`
+  (fail closed; the `Books` model in `model.ts` documents the same rule). Tests: the `partial withdrawal read gate` suite in
+  `src/lib/exchange/lifecycle.test.ts` (4 cases: loss of read on withdrawal, regrant does not restore, narrowed offer reads
+  nothing, regrant does not widen an open offer). No change was needed.
+- Gates run on this tree:
+  - `npm run typecheck`: clean (`tsc --noEmit`, no output).
+  - `node --experimental-strip-types --test src/lib/exchange/lifecycle.test.ts src/lib/exchange/model.test.ts`: 61 pass / 0 fail.
+  - The full `npm test` and `npm run lint` were not re-run this round.
+
+### Why no product code changed
+- Store §0 to §5 items are unchanged from round 102. Each still needs something outside this clone or a William decision.
+- The remaining product call that is code-adjacent is `dollarsToCents` (`src/lib/exchange/model.ts`, around line 320). It
+  uses `amountUsd.toFixed(2)`, so a three-decimal dollar input is rounded by its binary value (`1.005` becomes 100 cents,
+  not 101). It feeds the seller's list price (`lifecycle.ts` around line 256) and the offer amount (around line 296). The
+  rounding direction for sub-cent input is a money rule, so it was not changed. Recommended rule for William: reject amounts
+  with more than two decimals at the boundary, or round half-up on the decimal string.
+
+### Next step
+- William to decide: (1) the sub-cent rule for `dollarsToCents` (above), (2) Settings or About placement for the in-app
+  privacy link and Delete account (§2, §3), (3) the HRVST consent gate (§5). Items (2) and (3) are layout and policy calls.
+- The Cumulus ID `provider=google|apple` hint and the account-deletion API are still in infinitum-nexus, outside this clone.
+
 ## Round 102 (overnight builder, round 13 of the EXCHANGE 48-hour build)
 
 ### Done
