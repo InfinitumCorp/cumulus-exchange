@@ -1,5 +1,34 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 90 (overnight builder, round 39 of the 12h brief)
+
+### Done
+- **Triage only. No product code changed.** Re-read the brief, STORE-LAUNCH-RULES §0 to §5 and the open list, then ran the gates.
+  - STORE-LAUNCH-RULES §0 (Cognito, brief top priority): still clean. The guard `src/lib/auth/no-cognito.test.ts` is the only
+    positive check; the other `cognito` hits are the negative tests and the deletion-page test, as in round 89.
+  - No new TODO or stub was found. The open items are unchanged.
+
+### Why nothing was built
+- Same blockers as rounds 68 to 89. Store §1 direct Google and Apple buttons need the Cumulus ID `provider` hint in
+  `infinitum-nexus`. Store §2 in-app Delete account needs the ID account-deletion API. Store §3 in-app privacy link needs a
+  Settings or About placement, which is a layout change the brief forbids. Store §3 native items and §4 have no native
+  project in this repo. Store §5 HRVST consent gate is William's decision.
+- Product calls still open, not changed: settled-payout revoke case (round 51), `suggestPrice` median (upper middle for an
+  even count), `dollarsToCents` rounding (`toFixed(2)`), `@conjure` fullwidth at sign, partial scope withdrawal read gate
+  (round 3). Each changes a user-visible or money-visible outcome, so each needs a decision first.
+
+### Gates on this round
+- `npm run typecheck`: clean (`tsc --noEmit`, no output).
+- `npm run lint`: clean (`eslint .`, no output).
+- `npm test`: node suite 210 pass, 0 fail, 8 skipped (environment-gated); strip-types 287/287; cloud 130/130.
+- `npm run build` not run (chains `db:migrate`, which the brief forbids). No browser check (no preview servers on 8080 or
+  20128, per the brief).
+- `src/routeTree.gen.ts` was already modified in the working tree before this round and is not part of this commit.
+
+### Not done / open (unchanged from round 89)
+- Store §1 direct Google and Apple buttons, §2 in-app Delete account, §3 in-app privacy link and native privacy items,
+  §4 platform items, §5 HRVST consent gate. See "Why nothing was built" above.
+
 ## Round 89 (overnight builder, round 38 of the 12h brief)
 
 ### Done
