@@ -1,5 +1,35 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 111 (overnight builder, round 22 of the EXCHANGE 48-hour build)
+
+### Done
+- **Triage with real gate runs. No product code changed.** Bash worked this round.
+  - `npm run typecheck`: clean (`tsc --noEmit`, no output).
+  - `npm run lint`: clean (`eslint .`, no output).
+  - `npm test`: node 214 pass / 0 fail / 8 skipped; strip-types 287 / 287; cloud 139 / 139.
+- Store §0 Cognito (brief top priority) re-checked by Grep outside `node_modules`, `.git` and this log. Hits are only
+  `src/lib/auth/no-cognito.test.ts` (guard), the negative tests (`src/lib/auth/cumulus-id.test.ts`,
+  `src/lib/auth/social-providers.test.ts`, `cloud/test/cid-auth.test.mjs`), the deletion-page test
+  (`scripts/account-delete-page.test.mjs`) and the test script name in `package.json`. No Cognito sign-in path remains.
+- Store §1 provider list re-read: `src/lib/auth/social-providers.ts` is fail-closed and tested, and it is still not
+  wired to any screen. That matches §1: direct buttons wait for the Cumulus ID `provider` hint.
+
+### Why no product code changed
+- Every open item is blocked on another repo, a layout call, a native project, or a William decision:
+  - §1 direct Google and Apple buttons: Cumulus ID `provider=google|apple` hint (infinitum-nexus `packages/cid`).
+  - §2 in-app Delete account: Cumulus ID deletion API plus a Settings placement (layout). `/account/delete` is in place.
+  - §3 in-app privacy link: needs a Settings or About placement (layout). Native privacy items and §4: no native project.
+  - §5 HRVST consent gate: William's decision. HRVST code unchanged.
+- Money and policy calls, unchanged: `dollarsToCents` (`src/lib/exchange/model.ts` around line 320; `1.005` becomes
+  100 cents through `toFixed(2)`), `suggestPrice` even-count median (around line 447), failed-delete policy (round 108),
+  version blobs after a delete (round 107), `@conjure` fullwidth at sign.
+
+### Next step
+- William to decide the items above. The brief's §1 to §4 items and the money rules have no code-only step left that is
+  safe to take without a decision. The next useful step is the Cumulus ID `provider` hint in infinitum-nexus, which
+  needs a shell in that repo (outside this clone).
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 110 (overnight builder, round 21 of the EXCHANGE 48-hour build)
 
 ### Done
