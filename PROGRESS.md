@@ -1,5 +1,35 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 25
+
+### Done
+- **Tests for the Drive config reader** (`src/lib/drive/config.test.ts`, new, 17 cases, added to the `test:drive`
+  script in `package.json`). `src/lib/drive/config.ts` (`readDriveConfig`) decides whether the free Drive build may
+  start and which limits apply, and had no test. Each case saves and restores the relevant `process.env` keys, and
+  the storage directories are real temp directories outside the repo. The new cases pin:
+  - hosted refusals: `VERCEL` and `GROK_PROJECT_ID` refuse even with storage set; a non-empty `DATABASE_URL` refuses;
+    a whitespace-only `DATABASE_URL` is treated as unset;
+  - storage paths: both variables are required; a relative path, a path inside the repo, a missing directory, a
+    symlink and a plain file are each refused with `storage_unconfigured`;
+  - limits: defaults (100 MB quota, 25 MB per object, 15 min stale window); explicit overrides are read; the per-object
+    cap is clamped to the quota; non-integer, zero, quota above 2 GB and stale window above one day are refused.
+  No production code, UI, layout or branding changed.
+
+### Gates on this round
+- `npm run typecheck`: clean.
+- `npm run lint`: clean.
+- `npm test`: 205/205 (node suite) and 206/206 (strip-types suite). The new file is not in `npm test`.
+- `npm run test:drive`: 33/33 (the 17 new cases plus the 16 existing).
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids. No production source changed.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / next candidates
+- Product decisions still open: `suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding.
+- Browser check of the Devices control (carried from rounds 9 to 24).
+- Sharing with another Cumulus ID still returns 501 by design.
+- Drive and Exchange as one product: no concrete slice identified that can be finished without a product decision.
+
 ## Round 24
 
 ### Done
