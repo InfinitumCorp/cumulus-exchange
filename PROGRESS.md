@@ -1,5 +1,39 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 154 (overnight builder, round 23 of the 12-hour brief)
+
+### Done
+- **Gates run on the working tree (HEAD `d88c21d`). All green, no product code changed.**
+  - `npm run typecheck`: clean.
+  - `npm run lint`: clean (no output).
+  - `npm test`: node suite 224 tests / 216 pass / 0 fail / 8 skipped (environment-gated); strip-types suite 291 / 291;
+    cloud suite 140 / 140.
+  - `npm run build` not run, because it chains `db:migrate`, which the brief forbids.
+- **Top-priority Cognito removal (STORE-LAUNCH-RULES §0) re-checked.** Only guard and negative tests name Cognito.
+- **Store §3 in-app privacy link confirmed absent.** `src/` has no footer, About or Settings surface and no link to
+  `https://infinitumcorporation.ai/privacy-policy`. Adding one means choosing a placement, which changes layout, and
+  the brief forbids that without William's call.
+- **Store §2 in-app Delete account confirmed absent.** No `account/delete`, `deleteAccount` or "Delete account" control in
+  `src/`. The public deletion page is `landing/public/account/delete/index.html`.
+
+### Still blocked (not built this round)
+- §2 Delete account: needs the Cumulus ID deletion API (infinitum-nexus, outside this clone) and a placement decision.
+  Shipping the button without the API call would be a broken flow.
+- §3 privacy link: needs a placement decision (no Settings or About surface exists).
+- §1 direct Google and Apple buttons: need the `provider=google|apple` hint in infinitum-nexus `packages/cid`, plus Apple
+  credentials on the ID server. A redeploy needs William's OK.
+- §4 native items: this repo has no iOS or Android project.
+- §5 HRVST consent gate: William's decision. HRVST code is unchanged. Any build shipping HRVST collection with no
+  opt-in would need that gate for store review.
+- The two money rules (round 150) and the settled-payout revoke case (round 51) stay as they are until William decides.
+
+### Working-tree note
+- `src/routeTree.gen.ts` shows as modified. It is generator output and is not part of this commit.
+
+### Next step
+- No code-only store or brief item is unblocked in this clone. The next increment needs one of: William's placement
+  call for Delete account and the privacy link, the Cumulus ID deletion endpoint and `provider` hint, or the HRVST decision.
+
 ## Round 153 (overnight builder, round 22 of the 12-hour brief)
 
 ### Done
