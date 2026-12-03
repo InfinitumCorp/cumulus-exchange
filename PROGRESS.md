@@ -1,5 +1,33 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 140 (overnight builder, round 51 of the EXCHANGE 48-hour build)
+
+### Done
+- **Gates re-run from this clone. All green.** `npm run typecheck` clean. `npm run lint` clean (no output).
+  `npm test`: node 224 tests, 216 pass / 0 fail / 8 skipped; strip-types 290 / 290; cloud 140 / 140.
+  The 8 skips are template-environment gates (`scripts/brand-check.test.mjs`, `scripts/with-app-env.test.mjs`,
+  `scripts/write-atomic.test.mjs`, `scripts/check-auth-invariant.test.mjs`), each needing a file this repo does not ship.
+- **`npm run build` succeeds.** The Vite client, server and nitro bundles build. `db:migrate` skips with
+  `DATABASE_URL` unset and the PGLite fallback migrates itself, so no remote database was touched.
+- **Brief hard rules re-checked by search.** No Cognito sign-in path remains. The 85% owner share and the soulbound CDAT
+  guards are in place. Opt-in licensing is still the default. Amplitude is still page views and sessions only.
+
+### Why no product code changed
+- Every item still open needs a decision or a system outside this clone, as in rounds 131 to 139:
+  - In-app Delete account (§2) and the in-app privacy link (§3): need a Settings or About placement (a layout decision),
+    and the Cumulus ID deletion endpoint, which lives in infinitum-nexus.
+  - Direct Google and Apple buttons (§1): need the `provider` hint in infinitum-nexus `packages/cid`.
+  - HRVST consent gate (§5), failed-delete policy (`cloud/src/drive.mjs` `deleteObject`, which currently logs and does not
+    swallow failures), `dollarsToCents` sub-cent rounding, `suggestPrice` even-count rule: William's decisions.
+  - Sharing with another Cumulus ID returns 501 by design. Building it means a sharing and auth design, not a small edit.
+- No Amplitude CSP change: the repo still ships no Content-Security-Policy header or meta tag, so there is no
+  `connect-src` to extend.
+
+### Next step
+- William to decide the Settings or About placement, and to confirm the Cumulus ID deletion endpoint. Those unblock §2 and §3.
+- Then the §5 HRVST consent-gate decision, and the failed-delete policy.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 139 (overnight builder, round 50 of the EXCHANGE 48-hour build)
 
 ### Done
