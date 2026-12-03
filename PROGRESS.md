@@ -1,5 +1,54 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 33
+
+### Done
+- **Store launch §1: the sign-in screen names Google and Apple through Cumulus ID.** The sign-in copy was only
+  "Sign in with Cumulus ID" and "Create a Cumulus ID". `STORE-LAUNCH-RULES.md` §1 asks for a line that names
+  Google and Apple as options inside the same flow, until the authorize request takes a provider hint.
+  - `src/lib/auth/cumulus-id.ts`: new `SIGN_IN_METHODS_NOTE` = "Use your Cumulus ID, Google or Apple account."
+  - Shown once under the existing buttons in `SignInButtons` (`src/lib/auth/gates.tsx`, used by the sign-in
+    screen and the gates) and in the signed-out Drive card (`src/components/exchange/drive.tsx`). It reuses the
+    existing `text-sm opacity-70` style; no new button, no layout or branding change.
+  - Google and Apple are still not app-side buttons: `SIGN_IN_PROVIDERS` is unchanged, and the test checks that.
+  - Test: `src/lib/auth/cumulus-id.test.ts`, "names Google and Apple on the sign-in screen, through Cumulus ID".
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test`: node suite and strip-types suite both pass (strip-types 210/210, +1 new).
+- `npm exec -- node scripts/with-app-env.mjs vite build`: succeeds. `npm run build` was not run because it chains
+  `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Store launch: status of STORE-LAUNCH-RULES.md items for this repo
+- §1 sign-in copy: done this round. The direct Google and Apple buttons are NOT built. They need the Cumulus ID
+  provider hint first (infinitum-nexus `packages/cid`), and the copy must stay until then.
+- §1 Apple is off on the live ID server (credentials missing). The copy names Apple, as the rule asks, but Apple
+  sign-in will not work until William supplies the Apple credentials and the ID server is redeployed (needs his OK).
+  Flag this before submission.
+- §2 in-app Delete account and the web deletion page: NOT started. There is no account-deletion API in Cumulus ID
+  (see `docs/superpowers/specs/2026-11-07-cumulus-cloud-drive-publishing-design.md`, line 314). It needs that API
+  first, and Drive's revoke/purge is not account deletion.
+- §3 privacy link inside the app: NOT done. `landing/public/index.html` already links
+  `https://infinitumcorporation.ai/privacy-policy`, but this app has no Settings or About surface to put it in. Adding
+  one is a layout change, so it waits for a placement decision.
+- §3 `PrivacyInfo.xcprivacy`, `docs/play-data-safety.md`, ATT and UMP: not applicable here yet (no iOS or Android
+  project in this repo). Revisit when the native shells exist.
+- §4 targetSdk 35 and iOS plist: not applicable (no native project in this repo).
+- §5 HRVST consent gate: not touched. HRVST appears here only as a seeded exchange product (`src/lib/exchange/seed.ts`,
+  `ds_hrvst`, "HRVST filtered packet aggregates"), a product label (`src/lib/exchange/model.ts`), and a branding entry
+  (`src/lib/firm/firm-suite.js`). This round did not find a collection path in this repo, and no collection code
+  was changed. William's decision on the "always on" collection is still pending. Confirm before submission whether
+  this build ships any HRVST data collection.
+
+### Not done / next candidates
+- Delete account (§2): blocked on a Cumulus ID account-deletion API.
+- Privacy link (§3): needs a placement decision (Settings or About) that does not change the layout.
+- Product decisions still open, unchanged: `suggestPrice` upper-middle median, and `dollarsToCents` half-cent
+  rounding (`1.005` gives 100 cents).
+- Browser check of the Devices control (carried from rounds 9 to 32), and of the sign-in copy on the preview.
+
 ## Round 32
 
 ### Done

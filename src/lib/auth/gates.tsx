@@ -1,6 +1,7 @@
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { Navigate } from "@tanstack/react-router";
 import { SIGN_IN_PROVIDERS, authEnabled, signIn, signOut } from "./client";
+import { SIGN_IN_METHODS_NOTE } from "./cumulus-id";
 import { hasGateSessionMarker } from "./gate-session-marker";
 import { resolveSignInGateState } from "./sign-in-gate";
 import { useCurrentUser, useCurrentUserState } from "./use-current-user";
@@ -94,6 +95,7 @@ export function SignInButtons() {
           {p.label}
         </button>
       ))}
+      <p className="text-center text-sm opacity-70">{SIGN_IN_METHODS_NOTE}</p>
       {error && (
         <p role="alert" className="text-sm opacity-70">
           {error}

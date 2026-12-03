@@ -51,6 +51,13 @@ export const SIGN_IN_PROVIDERS: readonly SignInProvider[] = [
   { providerId: CUMULUS_ID_CREATE_PROVIDER_ID, label: "Create a Cumulus ID", create: true },
 ];
 
+/**
+ * Sign-in screen line that names Google and Apple. Both are offered inside the
+ * hosted Cumulus ID page, not as app-side SDK logins, so the copy says so.
+ * Interim until the authorize request takes a provider hint (STORE-LAUNCH-RULES §1).
+ */
+export const SIGN_IN_METHODS_NOTE = "Use your Cumulus ID, Google or Apple account.";
+
 type CidEnv = { CID_ISSUER?: string; CID_CLIENT_ID?: string; BETTER_AUTH_URL?: string };
 
 export type CidConfig = { issuer: string; clientId: string };

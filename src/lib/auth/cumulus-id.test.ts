@@ -7,6 +7,7 @@ import {
   DEFAULT_CID_CLIENT_ID,
   DEFAULT_CID_ISSUER,
   EXCHANGE_CID_CLIENT_ID,
+  SIGN_IN_METHODS_NOTE,
   SIGN_IN_PROVIDERS,
   cidConfig,
   cidEndpoints,
@@ -41,6 +42,14 @@ describe("Cumulus://ID sign-in", () => {
         [CUMULUS_ID_CREATE_PROVIDER_ID, "Create a Cumulus ID", true],
       ],
     );
+  });
+
+  it("names Google and Apple on the sign-in screen, through Cumulus ID", () => {
+    assert.match(SIGN_IN_METHODS_NOTE, /Google/);
+    assert.match(SIGN_IN_METHODS_NOTE, /Apple/);
+    assert.match(SIGN_IN_METHODS_NOTE, /Cumulus ID/);
+    // Google and Apple are not app-side buttons: no provider entry for them.
+    assert.ok(!SIGN_IN_PROVIDERS.some((p) => /google|apple/i.test(p.providerId + p.label)));
   });
 
   it("defaults to the cumulus realm issuer and the cumulus-cloud client", () => {

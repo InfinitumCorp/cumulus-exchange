@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { HTMLTable } from "@blueprintjs/core";
 import { SIGN_IN_PROVIDERS, signIn } from "@/lib/auth/client";
+import { SIGN_IN_METHODS_NOTE } from "@/lib/auth/cumulus-id";
 import {
   DRIVE_API,
   DRIVE_BUCKET,
@@ -631,6 +632,7 @@ function SessionDriveView() {
               </button>
             ))}
           </div>
+          <p className="text-sm opacity-70">{SIGN_IN_METHODS_NOTE}</p>
         </div>
       ) : (
         <>
