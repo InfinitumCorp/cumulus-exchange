@@ -1,5 +1,33 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 29
+
+### Done
+- **Status correction: the partial scope withdrawal read gate is already built.** Commit `980afab`
+  ("Stop licensee reads after a partial scope withdrawal") added it: `isNarrowed` and the `readRows` check in
+  `src/lib/exchange/lifecycle.ts` deny a licensee's reads once `setScope` narrows their CDAT. The `partial
+  withdrawal read gate` block in `src/lib/exchange/lifecycle.test.ts` (4 cases) pins it. Every round since
+  round 3 had listed this as an open product decision. The earlier notes were stale, so the item is removed from
+  the open list.
+- No code, UI, layout, or branding changed this round. The increment is this status correction only.
+
+### Gates on this round
+- `npm test`: 205/205 (node suite, 8 skipped) and 206/206 (strip-types suite). The 8 skips are pre-existing
+  `skip` cases in the scripts suite and are not from this round.
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- The strip-types suite was run once more and passed 206/206. The intermittent 205/206 seen in round 28 did not
+  recur. The failing case was never captured, so it remains an open note.
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / next candidates
+- Product decisions still open (not changed): `suggestPrice` upper-middle median, and `dollarsToCents`
+  half-cent rounding (`1.005` gives 100 cents). Both change prices or money math, so they wait for a decision.
+- Capture the intermittent strip-types failure if it recurs (record the `not ok` name).
+- Browser check of the Devices control (carried from rounds 9 to 28).
+- Sharing with another Cumulus ID still returns 501 by design.
+
 ## Round 28
 
 ### Done
