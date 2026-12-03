@@ -17,3 +17,8 @@ The AI Studio project belongs to the theinfinitumcorp@gmail.com Google account.
 - Do not send end-to-end-encrypted content or keys to any model. The free tier lets Google use prompts to improve its products.
 
 Used by `@search` answers (`server/search`). The @scalvs path calls the OpenClaw gateway, which holds its own model settings.
+
+## Any other LLM (AI_PROVIDERS_JSON)
+
+`provider-config.mjs` validates entries, `providers.mjs` holds the `openai` and `anthropic` adapters, and `model-pool.mjs`
+applies the same cool-down and failover rules as the Google router. See the "Add any LLM by config" section of the top-level README.
