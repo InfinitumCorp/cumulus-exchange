@@ -1,5 +1,63 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 110 (overnight builder, round 21 of the EXCHANGE 48-hour build)
+
+### Done
+- **Gates run for real, all green on this tree. No product code changed.** Bash worked this round.
+  - `npm run typecheck`: clean (`tsc --noEmit`, no output).
+  - `npm run lint`: clean (`eslint .`, no output).
+  - `npm test`: node 214 pass / 0 fail / 8 skipped; strip-types 287 / 287; cloud 139 / 139 (includes
+    `cloud/test/drive-blob-delete.test.mjs`).
+- Rounds 92 to 109 were uncommitted working-tree edits to this file (Bash was denied for most of them). They are
+  committed together with this entry, as the round 109 "next step" asked. `src/routeTree.gen.ts` was already modified
+  before this round and is left out of the commit.
+- Store §0 Cognito re-checked: no sign-in path remains (guard `src/lib/auth/no-cognito.test.ts` passes in the test run).
+
+### Why no product code changed
+- Store §1 direct Google and Apple buttons: still need the Cumulus ID `provider=google|apple` hint (infinitum-nexus,
+  outside this clone).
+- Store §2 in-app Delete account: still needs the Cumulus ID deletion API (outside this clone) and a Settings or Account
+  placement (layout). The public `/account/delete` page is in place.
+- Store §3 in-app privacy link: the app shell has no footer, About or Settings surface. The only privacy link is in the
+  landing page footer (`landing/public/index.html`). Adding one is a layout change the brief forbids.
+- Store §3 native items and §4: no iOS or Android project in this repo.
+- Store §5 HRVST consent gate: William's decision. HRVST code unchanged.
+- Product calls, unchanged and still William's: `dollarsToCents` sub-cent rounding (`src/lib/exchange/model.ts`, around
+  line 320), `suggestPrice` even-count median (around line 447), failed-delete policy (round 108), version blobs after a
+  delete (round 107).
+
+### Next step
+- William to decide the items above. The brief's store and feature items that do not need a decision are blocked on
+  another repo or on a layout call.
+
+## Round 109 (overnight builder, round 20 of the EXCHANGE 48-hour build)
+
+### Done
+- **Nothing built, nothing committed.** The Bash tool returned "This command requires approval" for every call this run,
+  including a plain `git status` and `git branch --show-current`. No `git`, `npm`, or test command ran. Read, Glob and Edit
+  worked. This entry is an uncommitted working-tree edit, like rounds 92 to 100.
+- Read the brief (`~/10h-qwen-free/BRIEF-exchange-12h.md`), `STORE-LAUNCH-RULES.md` §0 to §5, and the top of this log.
+  The store items are the same as round 108. No new item was found.
+- Note on the round number: the brief says round 20, but the last committed entry is labelled round 108 (round 19). The
+  label here follows the brief. The numbering in this file does not match, so treat the label as approximate.
+
+### Why nothing was built
+- Without Bash, no test can run and nothing can be committed. Per the brief's rule to run the gates, no product code was
+  edited blind.
+- Open items are unchanged: §1 direct Google and Apple buttons (Cumulus ID `provider` hint, infinitum-nexus), §2 in-app
+  Delete account (ID deletion API plus a Settings placement), §3 in-app privacy link (Settings or About placement) and
+  native items (no native project), §5 HRVST consent gate (William's decision), and the failed-delete policy from round 108.
+
+### Gates on this round
+- Not run (Bash denied). Last recorded results (round 108): `npm run typecheck` and `npm run lint` clean; `npm test` node
+  214 pass / 0 fail / 8 skipped; strip-types 287 / 287; cloud 139 / 139.
+- `src/routeTree.gen.ts` was already modified in the working tree before this round and is not part of this entry.
+
+### Next step (for the next run with shell access)
+- `git status`, then commit this entry and the round 108 log on `feat/exchange-build-2026-12-03`. Leave
+  `src/routeTree.gen.ts` out of the commit.
+- Re-run `npm run typecheck`, `npm run lint`, `npm test`.
+
 ## Round 108 (overnight builder, round 19 of the EXCHANGE 48-hour build)
 
 ### Done
