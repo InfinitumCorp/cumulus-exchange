@@ -1,5 +1,36 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 27
+
+### Done
+- **Tests for the atomic file writer** (`cloud/test/atomic.test.mjs`, new, 5 cases). `cloud/src/atomic.mjs`
+  (`atomicWrite`) stores tenant catalogs and ciphertext, and had no direct test. The new cases pin:
+  - a string is written and missing parent directories are created;
+  - a Buffer is written byte for byte;
+  - an existing file is replaced, and no temp file is left in the directory;
+  - the stored file is mode `0600` (skipped on Windows);
+  - a target that is a directory is refused, and the temp file is removed, leaving the directory untouched.
+  No production code, UI, layout or branding changed.
+
+### Gates on this round
+- `node --test cloud/test/atomic.test.mjs`: 5/5. `cloud/` has no `node_modules`, and this file imports only `cloud/src/atomic.mjs`.
+- `npm run typecheck`: clean.
+- `npm run lint`: clean.
+- `npm test`: 205/205 (node suite) and 206/206 (strip-types suite), unchanged. The new file is in the `cloud/` suite, not the root `npm test`.
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids. No production source changed.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / next candidates
+- Observed in round 26, still open: in `cloud/src/crypto.mjs`, `open()` unwraps the data key outside its `try`, so a wrong
+  master key throws a raw Node error, not `HttpError(500, "DecryptFailed")`. Moving `unwrapDek` inside the `try` is a
+  one-line fix that touches the crypto path, so it is left for review.
+- Product decisions still open: `suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding.
+- Unit-test candidates with no direct test: `src/lib/drive/sync-design.ts` (a deferred stub, so nothing to test yet).
+- Browser check of the Devices control (carried from rounds 9 to 26).
+- Sharing with another Cumulus ID still returns 501 by design.
+- Drive and Exchange as one product: no concrete slice identified that can be finished without a product decision.
+
 ## Round 26
 
 ### Done
