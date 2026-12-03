@@ -24,6 +24,8 @@
 
 export const SEARCH_CLIENT_VERSION = "1.0.0";
 export const SEARCH_USER_AGENT = "InfinitumSearch/1.0 (+https://infinitumcorporation.ai/search-bot)";
+import { googleAiFromEnv, chainChats } from "../google-ai/google-ai.mjs";
+import { providersFromEnv } from "../google-ai/providers.mjs";
 export const SEARCH_NOT_CONNECTED = "Search isn't connected. Set SEARXNG_URL, YANDEX_SEARCH_API_KEY and YANDEX_FOLDER_ID, or BRAVE_SEARCH_API_KEY.";
 export const SEARCH_NEEDS_QUERY = "Type what to look up after @search, for example: @search best open-weight models for Russian.";
 
@@ -691,14 +693,32 @@ export function enginesFromEnv(env = globalThis.process?.env ?? {}, { fetch } = 
   return engines;
 }
 
-/** The answer model from the environment: AI_BASE_URL first, then OmniRoute; null when neither is set. */
+/**
+ * The answer model from the environment. Google's free tier (GEMINI_API_KEY) goes first, then
+ * AI_BASE_URL, then OmniRoute; AI_PROVIDER_ORDER ("google,ai,omniroute") overrides the order.
+ * Each falls through to the next on error. Null when none is set.
+ */
 export function chatFromEnv(env = globalThis.process?.env ?? {}, { fetch } = {}) {
   if (env.SEARCH_ANSWERS === "off") return null;
-  if (env.AI_BASE_URL) return openAiChat({ baseUrl: env.AI_BASE_URL, apiKey: env.AI_API_KEY, model: env.SEARCH_MODEL || env.AI_MODEL || "auto", fetch });
-  if (env.OMNIROUTE_BASE_URL || env.OMNIROUTE_API_KEY) {
-    return openAiChat({ baseUrl: env.OMNIROUTE_BASE_URL || "http://localhost:20128/v1", apiKey: env.OMNIROUTE_API_KEY, model: env.SEARCH_MODEL || env.OMNIROUTE_SMART_MODEL || "auto", fetch });
-  }
-  return null;
+  const google = googleAiFromEnv(env, { fetch });
+  const ai = env.AI_BASE_URL
+    ? openAiChat({ baseUrl: env.AI_BASE_URL, apiKey: env.AI_API_KEY, model: env.SEARCH_MODEL || env.AI_MODEL || "auto", fetch })
+    : null;
+  const omni = env.OMNIROUTE_BASE_URL || env.OMNIROUTE_API_KEY
+    ? openAiChat({ baseUrl: env.OMNIROUTE_BASE_URL || "http://localhost:20128/v1", apiKey: env.OMNIROUTE_API_KEY, model: env.SEARCH_MODEL || env.OMNIROUTE_SMART_MODEL || "auto", fetch })
+    : null;
+  const custom = providersFromEnv(env, { fetch });
+  for (const w of custom.warnings) globalThis.console?.warn?.(w);
+  // Lower priority number goes first; Google stays first (10), then AI_BASE_URL (100), then OmniRoute (200).
+  const entries = [
+    { name: "google", priority: 10, chat: google ? (m, o) => google.chat(m, { ...o, tier: "smart" }) : null },
+    { name: "ai", priority: 100, chat: ai },
+    // OmniRoute stays last unless AI_BASE_URL is unset, matching the old precedence.
+    { name: "omniroute", priority: 200, chat: omni },
+  ].filter((e) => e.name !== "omniroute" || !ai || env.AI_PROVIDER_ORDER?.includes("omniroute"));
+  const all = [...entries, ...custom.providers.filter((p) => !entries.some((e) => e.name === p.name))];
+  all.sort((a, b) => a.priority - b.priority); // stable: equal priorities keep built-ins first
+  return chainChats(all, env.AI_PROVIDER_ORDER);
 }
 
 /** createSearch from the environment; null when no search engine is configured. */
