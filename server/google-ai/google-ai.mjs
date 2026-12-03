@@ -3,20 +3,25 @@
 // Uses the Gemini API free tier (Google AI Studio key from the theinfinitumcorp@gmail.com
 // project; NOT Vertex AI, not paid) through its OpenAI-compatible endpoint. Models are never
 // hard-coded: the model list is fetched (cached ~6 h) and ranked into two tiers.
-//   smart ("best"): newest Pro, then newest Flash, then largest Gemma.
-//   fast  ("auto"): newest Flash-Lite, then newest Flash, then Gemma.
+//   smart ("best"): gemini-4-*, newest Flash, newest Pro, gemma-4-31b, Flash-Lite, smaller Gemma.
+//   fast  ("auto"): newest Flash-Lite, smaller Gemma, larger Gemma, then newest Flash.
+// Zero-quota 429s (free tier has no Pro) cool a model for 24 h; 503 "high demand" for ~60 s.
 // On 429 / 403 / 404 / 5xx / timeout the model is cooled down and the next ranked model is tried.
 // A 400 "User location is not supported" (Russia) cools the whole Google host for 1 hour.
 // The key lives on the server only. Do not send end-to-end-encrypted content or keys to it.
 // The free tier lets Google use prompts to improve its products.
 
-export const GOOGLE_AI_VERSION = "1.0.0";
+import { stripThought, stripThoughtFromSse } from "./strip-thought.mjs";
+
+export const GOOGLE_AI_VERSION = "1.1.0";
 
 const HOST = "https://generativelanguage.googleapis.com/v1beta";
 const LIST_TTL = 6 * 3600_000;
 const GEO_COOLDOWN = 3600_000;
 const STATIC_FALLBACK = ["gemini-flash-latest", "gemini-flash-lite-latest"];
-const DROP = /embed|tts|image|imagen|audio|live|robotics|computer-use|aqa|veo|vision|learnlm|transcri/i;
+const DROP = /embed|tts|image|imagen|nano-banana|lyria|omni|audio|live|robotics|computer-use|antigravity|deep-research|customtools|aqa|veo|vision|learnlm|transcri/i;
+const ZERO_QUOTA = /limit:\s*0(?!\d)|check your plan and billing/i;
+const DAY = 86_400_000;
 
 export class GoogleAiError extends Error {
   constructor(message, status) {
@@ -26,35 +31,38 @@ export class GoogleAiError extends Error {
   }
 }
 
-/** Parses "gemini-2.5-flash-lite-preview-06-17" etc. Null for ids we do not rank. */
+/** Parses "gemini-2.5-flash-lite-preview-06-17", "gemini-4-neon", "gemma-4-31b-it". Null for ids we do not rank. */
 export function parseModelId(raw) {
   const id = String(raw).replace(/^models\//, "");
   if (DROP.test(id) || /-latest$/.test(id)) return null;
   const preview = /preview|exp/i.test(id);
-  let m = /^gemini-(\d+(?:\.\d+)?)-(pro|flash-lite|flash)(?:-|$)/.exec(id);
+  let m = /^gemini-4-([a-z]+)(?:-|$)/.exec(id);
+  if (m) return { id, family: "gemini4", version: 4, size: 0, preview };
+  m = /^gemini-(\d+(?:\.\d+)?)-(pro|flash-lite|flash)(?:-|$)/.exec(id);
   if (m) return { id, family: m[2], version: parseFloat(m[1]), size: 0, preview };
   m = /^gemma-(\d+)[a-z]*-(\d+)b/.exec(id);
   if (m) return { id, family: "gemma", version: Number(m[1]), size: Number(m[2]), preview };
   return null;
 }
 
-function rank(models, order) {
-  return models
-    .filter((m) => order.includes(m.family))
-    .sort((a, b) =>
-      order.indexOf(a.family) - order.indexOf(b.family) ||
-      b.size - a.size || Number(a.preview) - Number(b.preview) || b.version - a.version || a.id.localeCompare(b.id))
-    .map((m) => m.id);
-}
+const byNewest = (a, b) => Number(a.preview) - Number(b.preview) || b.version - a.version || a.id.localeCompare(b.id);
+const pick = (models, family) => models.filter((m) => m.family === family).sort(byNewest).map((m) => m.id);
 
 /** { smart: [ids], fast: [ids] } from the /models response body. */
 export function rankModels(body) {
-  const ok = (body?.models || [])
+  const names = (body?.models || [])
     .filter((m) => !m.supportedGenerationMethods || m.supportedGenerationMethods.includes("generateContent"))
-    .map((m) => parseModelId(m.name || m.id || ""))
-    .filter(Boolean);
-  // Gemma: largest first, then newest. Gemini: newest first. Same comparator handles both.
-  return { smart: rank(ok, ["pro", "flash", "gemma"]), fast: rank(ok, ["flash-lite", "flash", "gemma"]) };
+    .map((m) => String(m.name || m.id || "").replace(/^models\//, ""));
+  const ok = names.map(parseModelId).filter(Boolean);
+  const alias = (id) => (names.includes(id) && !DROP.test(id) ? [id] : []);
+  const gemma = ok.filter((m) => m.family === "gemma").sort((a, b) => b.size - a.size || byNewest(a, b)).map((m) => m.id);
+  const [bigGemma, ...otherGemma] = gemma;
+  const flash = [...pick(ok, "flash"), ...alias("gemini-flash-latest")];
+  const lite = [...pick(ok, "flash-lite"), ...alias("gemini-flash-lite-latest")];
+  const pro = [...pick(ok, "pro"), ...alias("gemini-pro-latest")];
+  const smart = [...pick(ok, "gemini4"), ...flash, ...pro, ...(bigGemma ? [bigGemma] : []), ...lite, ...otherGemma.slice().reverse()];
+  const fast = [...lite, ...[...gemma].reverse(), ...flash];
+  return { smart: [...new Set(smart)], fast: [...new Set(fast)] };
 }
 
 function splitEnvList(v) {
@@ -132,16 +140,18 @@ export function createGoogleAi({ apiKey, fetch: fetchImpl, now = Date.now, timeo
           last = new GoogleAiError("Couldn't reach Google AI.", 502);
           continue;
         }
-        if (res.ok) return res;
+        if (res.ok) return body.stream && /^gemma/i.test(model) ? stripThoughtFromSse(res) : res;
         const text = await res.text().catch(() => "");
         if (res.status === 400 && /location is not supported/i.test(text)) {
           setCool("*", GEO_COOLDOWN);
           throw new GoogleAiError("Google AI is not available in this region.", 503);
         }
         const retry = Number(res.headers.get("retry-after"));
-        if (res.status === 429 || /RESOURCE_EXHAUSTED/.test(text)) setCool(model, retry > 0 ? retry * 1000 : 60_000);
-        else if (res.status === 403 || res.status === 404) setCool(model, 600_000);
-        else if (res.status >= 500) setCool(model, retry > 0 ? retry * 1000 : 30_000);
+        if (res.status === 429 || /RESOURCE_EXHAUSTED/.test(text)) {
+          // Zero free-tier quota (e.g. Pro models) will not recover soon: cool for a day.
+          setCool(model, ZERO_QUOTA.test(text) ? DAY : retry > 0 ? retry * 1000 : 60_000);
+        } else if (res.status === 403 || res.status === 404) setCool(model, 600_000);
+        else if (res.status >= 500) setCool(model, retry > 0 ? retry * 1000 : 60_000);
         else throw new GoogleAiError(`Google AI returned ${res.status}.`, 502);
         last = new GoogleAiError(`Google AI returned ${res.status}.`, 502);
       }
@@ -153,8 +163,9 @@ export function createGoogleAi({ apiKey, fetch: fetchImpl, now = Date.now, timeo
       const res = await api.complete({ messages, temperature: 0.2, max_tokens: 1200, stream: false, ...extra }, { tier, signal });
       const c = (await res.json().catch(() => null))?.choices?.[0]?.message?.content;
       const text = typeof c === "string" ? c : Array.isArray(c) ? c.map((p) => p?.text || "").join("") : "";
-      if (!text.trim()) throw new GoogleAiError("Google AI sent an empty answer.", 502);
-      return text;
+      const clean = stripThought(text);
+      if (!clean.trim()) throw new GoogleAiError("Google AI sent an empty answer.", 502);
+      return clean;
     },
   };
   return api;

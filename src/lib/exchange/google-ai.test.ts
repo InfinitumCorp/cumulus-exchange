@@ -6,9 +6,11 @@ import { chatFromEnv } from "../../../server/search/search.mjs";
 const m = (name: string) => ({ name: `models/${name}`, supportedGenerationMethods: ["generateContent"] });
 const LIST = {
   models: [
-    m("gemini-2.5-pro"), m("gemini-3-pro-preview"), m("gemini-2.5-flash"), m("gemini-2.5-flash-lite"),
-    m("gemma-3-27b-it"), m("gemma-3-4b-it"),
-    m("gemini-2.5-flash-preview-tts"), m("gemini-embedding-001"), m("gemini-2.5-flash-image"), m("gemini-live-2.5-flash"),
+    m("gemini-4-hydrogen"), m("gemini-3.8-flash"), m("gemini-3.1-pro-preview"), m("gemini-pro-latest"), m("gemini-flash-latest"),
+    m("gemini-3.5-flash-lite"), m("gemini-flash-lite-latest"), m("gemma-4-31b-it"), m("gemma-4-26b-a4b-it"),
+    m("gemini-3.1-flash-tts"), m("gemini-embedding-001"), m("gemini-3-pro-image"), m("gemini-live-3-flash"), m("nano-banana-pro"),
+    m("lyria-3"), m("gemini-omni-flash"), m("gemini-3-flash-transcribe"), m("gemini-robotics-er-1"), m("gemini-3-computer-use"),
+    m("antigravity-1"), m("deep-research-pro"), m("gemini-3-pro-customtools"), m("gemini-audio-flash"),
     { name: "models/text-embedding", supportedGenerationMethods: ["embedContent"] },
   ],
 };
@@ -26,10 +28,11 @@ function mock(handler: (url: string, body: { model?: string }) => Response) {
 const list = (url: string) => (url.includes("/models") ? new Response(JSON.stringify(LIST)) : null);
 
 describe("Google free AI", () => {
-  it("ranks smart and fast tiers, preferring stable and dropping non-chat models", () => {
+  it("ranks smart and fast tiers and drops non-chat models", () => {
     const r = rankModels(LIST);
-    assert.deepEqual(r.smart, ["gemini-2.5-pro", "gemini-3-pro-preview", "gemini-2.5-flash", "gemma-3-27b-it", "gemma-3-4b-it"]);
-    assert.deepEqual(r.fast.slice(0, 2), ["gemini-2.5-flash-lite", "gemini-2.5-flash"]);
+    assert.deepEqual(r.smart, ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-flash-latest", "gemini-3.1-pro-preview", "gemini-pro-latest", "gemma-4-31b-it", "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemma-4-26b-a4b-it"]);
+    assert.deepEqual(r.fast, ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemma-4-26b-a4b-it", "gemma-4-31b-it", "gemini-3.8-flash", "gemini-flash-latest"]);
+    for (const id of [...r.smart, ...r.fast]) assert.doesNotMatch(id, /tts|image|nano|lyria|omni|transcri|robotics|computer-use|antigravity|deep-research|customtools|embed|live|audio/);
   });
 
   it("is absent without a key", () => {
@@ -37,13 +40,39 @@ describe("Google free AI", () => {
     assert.equal(chatFromEnv({}), null);
   });
 
+  it("cools a zero-quota 429 for 24 h and a 503 for about 60 s", async () => {
+    let t = 0;
+    const { f, calls } = mock((url, b) => list(url) ?? (b.model === "gemini-4-hydrogen" ? new Response("high demand", { status: 503 })
+      : b.model === "gemini-3.8-flash" || b.model === "gemini-flash-latest" ? new Response("quota exceeded, limit: 0", { status: 429 }) : ok("hi")));
+    const g = createGoogleAi({ apiKey: "k", fetch: f, now: () => t });
+    assert.equal(await g.chat([{ role: "user", content: "x" }]), "hi");
+    assert.deepEqual(calls, ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-flash-latest", "gemini-3.1-pro-preview"]);
+    t = 61_000; // 503 over, zero quota still cooling
+    calls.length = 0;
+    await g.chat([{ role: "user", content: "x" }]);
+    assert.deepEqual(calls.slice(0, 2), ["gemini-4-hydrogen", "gemini-3.1-pro-preview"]);
+    t = 86_400_000 + 61_000;
+    calls.length = 0;
+    await g.chat([{ role: "user", content: "x" }]);
+    assert.equal(calls[1], "gemini-3.8-flash");
+  });
+
+  it("strips a leading Gemma thought block, whole and streamed", async () => {
+    const think = mock((url) => list(url) ?? ok("<thought>plan it</thought>\nThe answer."));
+    assert.equal(await createGoogleAi({ apiKey: "k", fetch: think.f, smartModel: "gemma-4-31b-it" }).chat([{ role: "user", content: "x" }]), "The answer.");
+    const sse = (c: string) => `data: ${JSON.stringify({ id: "1", choices: [{ delta: { content: c } }] })}\n\n`;
+    const body = ["<tho", "ught>hmm</thou", "ght> Hel", "lo"].map(sse).join("") + "data: [DONE]\n\n";
+    const st = mock((url) => list(url) ?? new Response(body));
+    const res = await createGoogleAi({ apiKey: "k", fetch: st.f, smartModel: "gemma-4-31b-it" }).complete({ messages: [], stream: true });
+    const text = [...(await res.text()).matchAll(/"content":"([^"]*)"/g)].map((x) => x[1]).join("");
+    assert.equal(text, "Hello");
+  });
+
   it("fails over on 429 to the next model", async () => {
-    const { f, calls } = mock((url, b) => list(url) ?? (b.model === "gemini-2.5-pro" ? new Response("RESOURCE_EXHAUSTED", { status: 429, headers: { "retry-after": "30" } }) : ok("hi")));
+    const { f, calls } = mock((url, b) => list(url) ?? (b.model === "gemini-4-hydrogen" ? new Response("RESOURCE_EXHAUSTED", { status: 429, headers: { "retry-after": "30" } }) : ok("hi")));
     const g = createGoogleAi({ apiKey: "k", fetch: f });
     assert.equal(await g.chat([{ role: "user", content: "x" }]), "hi");
-    assert.deepEqual(calls, ["gemini-2.5-pro", "gemini-3-pro-preview"]);
-    await g.chat([{ role: "user", content: "x" }]);
-    assert.deepEqual(calls.slice(2), ["gemini-3-pro-preview"]); // pro is cooling
+    assert.deepEqual(calls, ["gemini-4-hydrogen", "gemini-3.8-flash"]);
   });
 
   it("treats a geo-block as failover and cools the host", async () => {
