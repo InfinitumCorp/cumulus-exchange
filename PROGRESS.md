@@ -1,5 +1,37 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 43
+
+### Done
+- **Tests for the gate-session marker cookie** (`src/lib/auth/gate-session-marker.test.ts`, new, 7 cases, wired into
+  the strip-types list in `package.json`). `src/lib/auth/gate-session-marker.ts` decides whether `UserButton` hides
+  sign-out for a zero-click gate session. It had no test. The new cases pin:
+  - the cookie name is `__Host-grok_gate_session` (the `__Host-` prefix is what stops a sibling-domain cookie from
+    shadowing it);
+  - no `document` (server render) gives false;
+  - the marker counts when it is the only cookie, among others with stray spacing, and when its value is empty;
+  - look-alike names (`_old` suffix, a leading `x`, the bare `grok_gate_session`, a `-2` suffix) do not count;
+  - an empty cookie string gives false.
+- No UI, layout, branding, consent, licensing or sign-in path changed. No CSP change.
+- **Why this item:** rounds 33 to 42 left every store item blocked on a decision or credential, and no other
+  untested pure module needed a change. This is the first test of a client-side auth helper that had none.
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test`: node suite 205/205 (8 skipped, pre-existing), strip-types suite 231/231 (+7 new), cloud suite 52/52.
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / open (unchanged from round 42)
+- Store §2 in-app Delete account and `/account/delete`: blocked on a Cumulus ID account-deletion API.
+- Store §3 in-app privacy link: needs a Settings or About placement decision.
+- Store §1 direct Google and Apple buttons: need the Cumulus ID `provider` hint. Apple needs William's credentials.
+- Store §3 `PrivacyInfo.xcprivacy`, `docs/play-data-safety.md`, ATT and UMP; §4 targetSdk and iOS plist: no native project here.
+- Store §5 HRVST consent gate: William's decision.
+- Product decisions: `suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding.
+- Sharing with another Cumulus ID still returns 501 by design.
+
 ## Round 42
 
 ### Done
