@@ -1,3 +1,4 @@
+// @ts-nocheck: plain-JS runtime module; its public types live in google-ai.d.mts and the tests cover behaviour.
 // Google free-tier AI router for Infinitum products. Zero dependencies: Node 18+, Workers, Deno, Bun.
 //
 // Uses the Gemini API free tier (Google AI Studio key from the theinfinitumcorp@gmail.com

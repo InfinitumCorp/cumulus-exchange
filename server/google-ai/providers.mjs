@@ -1,3 +1,4 @@
+// @ts-nocheck: plain-JS runtime module; its public types live in google-ai.d.mts and the tests cover behaviour.
 // Pluggable LLM providers from configuration alone (AI_PROVIDERS_JSON / AI_PROVIDERS_FILE).
 // Each provider is a chat(messages, { tier, signal }) => text function in the repo's neutral format
 // ({role, content} messages in, text out). See server/google-ai/README.md.

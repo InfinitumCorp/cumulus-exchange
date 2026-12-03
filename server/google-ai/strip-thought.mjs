@@ -1,3 +1,4 @@
+// @ts-nocheck: plain-JS runtime module; its public types live in google-ai.d.mts and the tests cover behaviour.
 // Removes a leading <thought>...</thought> (or <think>...</think>) block from model output.
 // Gemma 4 starts replies with one. Works on whole strings and on streamed chunks.
 

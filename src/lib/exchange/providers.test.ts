@@ -8,7 +8,7 @@ const MISTRAL = { name: "mistral", kind: "openai", baseUrl: "https://api.mistral
 const CLAUDE = { name: "claude", kind: "anthropic", apiKeyEnv: "ANTHROPIC_API_KEY", smart: ["claude-sonnet-5-5"], priority: 30 };
 const json = (v: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(v), { status, headers });
 const openaiOk = (text: string) => json({ choices: [{ message: { content: text } }] });
-const MSGS = [{ role: "system", content: "be brief" }, { role: "user", content: "hi" }];
+const MSGS: Array<{ role: "system" | "user" | "assistant"; content: string }> = [{ role: "system", content: "be brief" }, { role: "user", content: "hi" }];
 
 type Call = { url: string; headers: Record<string, string>; body: Record<string, unknown> };
 function mock(handler: (c: Call) => Response) {

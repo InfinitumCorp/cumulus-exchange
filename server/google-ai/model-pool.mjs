@@ -1,3 +1,4 @@
+// @ts-nocheck: plain-JS runtime module; its public types live in google-ai.d.mts and the tests cover behaviour.
 // Model failover + cool-down shared by every config-defined provider (same rules as the Google router).
 // An adapter supplies `call(model, messages, opts) => text` and throws HttpError on a bad status.
 

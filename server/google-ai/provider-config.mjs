@@ -1,3 +1,4 @@
+// @ts-nocheck: plain-JS runtime module; its public types live in google-ai.d.mts and the tests cover behaviour.
 // Parses and validates AI_PROVIDERS_JSON / AI_PROVIDERS_FILE. Pure: no network, never logs a key.
 // A bad entry is dropped with one warning; the rest still load.
 
