@@ -1,5 +1,35 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 112 (overnight builder, round 23 of the EXCHANGE 48-hour build)
+
+### Done
+- **Triage with real gate runs. No product code changed.** Bash ran this round for single commands. Compound commands
+  (`&&`, `;`, `git -C`) were refused, so each gate ran as its own call.
+  - `npm run typecheck`: clean (`tsc --noEmit`, no output).
+  - `npm run lint`: clean (`eslint .`, no output).
+  - `npm test`: node 222 tests, 214 pass / 0 fail / 8 skipped (environment-gated); strip-types 287 / 287; cloud 139 / 139.
+- Store rules re-read in full (`~/10h-qwen-free/STORE-LAUNCH-RULES.md`, §0 to §5). No new item since round 111.
+- Native check: a Grep for `targetSdk`, `PrivacyInfo`, `NSUserTrackingUsageDescription`, `capacitor`, `UMP` and
+  `ConsentInformation` (outside `node_modules`) hits only `PROGRESS.md`, `docs/play-data-safety.md` and `package-lock.json`.
+  There is still no Android, iOS or Capacitor project, so §3 native items and §4 platform items have nothing to change.
+
+### Why no product code changed
+- §0 Cognito: still removed. The guard test `src/lib/auth/no-cognito.test.ts` passes.
+- §1 direct Google and Apple buttons: need the Cumulus ID `provider=google|apple` hint in infinitum-nexus. That repo is
+  outside this clone. The sign-in screen names Google and Apple (`SIGN_IN_METHODS_NOTE`), as §1 prescribes until the hint exists.
+- §2 in-app Delete account: needs the Cumulus ID deletion API (outside this clone) and a Settings or Account placement,
+  which is a layout change. `/account/delete` is in place.
+- §3 in-app privacy link: needs a Settings or About placement, which is a layout change. The link exists only on the
+  landing page.
+- §5 HRVST consent gate: William's decision. HRVST code unchanged.
+- Money and policy calls, still William's: `dollarsToCents` sub-cent rounding (`src/lib/exchange/model.ts`, around line 320),
+  `suggestPrice` even-count median (around line 447), failed-delete policy (round 108), version blobs after a delete (round 107).
+
+### Next step
+- William to decide the items above. The next code-only step is in infinitum-nexus (`packages/cid`): the `provider` hint.
+  That needs a shell in that repo.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 111 (overnight builder, round 22 of the EXCHANGE 48-hour build)
 
 ### Done
