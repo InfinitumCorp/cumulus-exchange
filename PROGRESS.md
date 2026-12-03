@@ -1,5 +1,38 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 119 (overnight builder, round 30 of the EXCHANGE 48-hour build)
+
+### Done
+- **Top priority checked: Amazon Cognito removal (STORE-LAUNCH-RULES §0) is already complete in this tree.** Searched
+  `src/`, `server/`, `cloud/src`, `scripts/`, `docs/`, `landing/`, `package.json` and `.env.example`. The only remaining
+  `cognito` hits are guard tests (`src/lib/auth/no-cognito.test.ts`, which fails the build if Cognito returns; and a
+  `cloud/test/cid-auth.test.mjs` fixture that feeds a Cognito-style issuer to the verifier and expects rejection), the
+  `no-cognito.test.ts` filename in the `npm test` glob, and PROGRESS.md history. No product code offers or signs in with
+  Cognito, and no COGNITO_* setting or Amplify/Cognito dependency remains.
+- **Brief items confirmed present, no change needed:** the 85% owner share and the soulbound CDAT wording in the exchange
+  surfaces (`home.tsx`, `market.tsx`, `licenses.tsx`); Amplitude privacy options (page views and sessions only, IP tracking
+  off, remote config off) in `src/lib/amplitude-privacy.ts`; the sign-in screen line naming Google and Apple in
+  `src/lib/auth/cumulus-id.ts`.
+
+### Gates on this round
+- `npm run typecheck`: clean.
+- `npm test`: node 224 tests, 216 pass / 0 fail / 8 skipped (environment-gated); strip-types 287 / 287; cloud 140 / 140.
+- `npm run lint` and `npm run build` not re-run this round (build chains `db:migrate`, which the brief forbids).
+
+### Why no product code changed
+- Every open store item still needs a decision, another repo or a native project, as in round 118:
+  - Direct Google and Apple buttons need the `provider` hint in infinitum-nexus (`packages/cid`).
+  - The in-app Delete account control and in-app privacy link need a Settings or About placement (layout), and the
+    deletion itself is a Cumulus ID call.
+  - PrivacyInfo, ATT, UMP and targetSdk belong to native projects; this repo has none (no Xcode or Gradle files, no AdMob).
+  - The HRVST consent gate is William's decision.
+  - The failed-delete policy and the `dollarsToCents` and `suggestPrice` money calls are William's.
+
+### Next step
+- Decide the failed-delete policy (retry versus orphan sweep). It is the only unblocked code change left in this repo
+  once it is decided.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 118 (overnight builder, round 29 of the EXCHANGE 48-hour build)
 
 ### Done
