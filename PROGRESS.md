@@ -1,5 +1,36 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 51
+
+### Done
+- **Backlog reconciled against the code; no product code changed.** Several "next candidates" carried since rounds 1 to 3
+  were already finished. Checked by reading the code and its tests:
+  - *Partial scope withdrawal read gate* (round 3 open finding): resolved fail-closed. `setScope` narrows accepted and
+    offered licenses and marks them `narrowed`; `readRows` denies any licensee whose CDAT is narrowed; regranting does
+    not restore reads. Covered by `lifecycle.test.ts` (narrowed-license cases around lines 240 to 300).
+  - *Drive "sign out this device"* (round 2 next step): wired. `src/components/exchange/drive.tsx` lists devices from
+    `op=sessions` and calls `op: "revoke-session"` with the existing layout. The server route is in
+    `src/lib/drive/http-parity.ts`, and the per-user 404 is tested in `parity.test.ts`.
+  - *Offers narrowed by a withdrawal* (round 1): covered by the same narrowing path and tests.
+- Gates on this round: `npm run typecheck` clean; `npm run lint` clean; `npm test` passes (node suite 205/205, 8 skipped
+  and pre-existing; strip-types suite 234/234; cloud suite 82/82). `npm run build` not run (chains `db:migrate`).
+  `src/routeTree.gen.ts` remains modified in the working tree and is not part of this commit.
+
+### Open finding (needs a product decision, not changed)
+- **Revoking an accepted license after the owner has settled its payout keeps the licensee's money.** In
+  `revokeLicense` (`src/lib/exchange/lifecycle.ts`), the refund branch runs only when `payout && !payout.paid`. Once
+  `settlePayout` has credited the owner's wallet, revoke burns the CDAT and marks the license revoked. The sale stays
+  `completed`, and the licensee gets no refund and the owner is not debited. Refunding would take the owner's wallet
+  below zero, so the fix needs a decision: (a) block revoke after settlement, (b) allow it and debit the owner,
+  possibly negative, or (c) keep the current behaviour and document it. No test pins this case yet.
+
+### Store-launch items (unchanged, still blocked)
+- §2 Delete account, §3 in-app privacy link, §1 direct Google and Apple buttons, §5 HRVST consent gate: as in round 50.
+- §3 `docs/play-data-safety.md`: no Android project in this repo, so there is nothing to match yet.
+
+### Not done / next candidates
+- Decide the settled-payout revoke case above, then add a test that pins the chosen behaviour.
+
 ## Round 50
 
 ### Done
