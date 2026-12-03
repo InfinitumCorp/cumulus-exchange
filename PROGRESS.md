@@ -1,5 +1,35 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 37
+
+### Done
+- **The dependency-free `cloud/` tests now run in `npm test`.** Rounds 26 to 28 ran `cloud/test/*.test.mjs` by hand,
+  and `cloud/` had no root script, so its suite never ran in the gates. A new root script, `test:cloud`, runs the nine
+  cloud files that import only Node built-ins, `jose`, `pg` or local `cloud/src` modules: `atomic`, `crypto`, `realm`,
+  `supabase-auth`, `supabase-shape`, `cid-auth`, `function-parity`, `function-tenant` and `function-cid`. `npm test`
+  now ends with `&& npm run test:cloud`. Result: 38/38.
+- Not wired, on purpose: `guard`, `parity`, `domains`, `drive`, `geo` and `dev-preview` import `cloud/src/storage.mjs`,
+  which needs `@aws-sdk/client-s3`. That package is not in the root `node_modules`, so those files fail to load here.
+  The `containers`, `e2e-*` and `hosted-drive` files need live services. Install `cloud/` dependencies and wire the
+  rest once that is decided.
+- No code, UI, layout or branding changed. No consent or licensing path touched. The only edits are `package.json`
+  (one script and one chained call) and this note.
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test`: node suite 205/205 (8 skipped, pre-existing), strip-types suite 210/210, cloud suite 38/38.
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / open (unchanged from round 36)
+- Store §2 in-app Delete account and the `/account/delete` web page: blocked on a Cumulus ID account-deletion API.
+- Store §3 in-app privacy link: needs a Settings or About placement decision.
+- Store §1 direct Google and Apple buttons: need the Cumulus ID `provider` hint. Apple needs William's credentials and an ID server redeploy.
+- Product decisions: `suggestPrice` upper-middle median (`[10, 20]` gives 20), `dollarsToCents` half-cent rounding (`1.005` gives 100 cents).
+- Browser check of the Devices control (carried from round 9).
+- Sharing with another Cumulus ID still returns 501 by design.
+
 ## Round 36
 
 ### Done
