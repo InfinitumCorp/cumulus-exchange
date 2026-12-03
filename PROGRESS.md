@@ -1,5 +1,37 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 75 (overnight builder, round 21 of the 12h brief)
+
+### Done
+- **Triage only. No product code changed.** Re-checked the brief's top priority (Cognito) and the store items against the tree.
+  - STORE-LAUNCH-RULES §0 (Cognito): still clean. The guard test `src/lib/auth/no-cognito.test.ts` is in place, and the
+    sign-in screen (`src/lib/auth/gates.tsx`) shows only Cumulus ID, Create a Cumulus ID, and the Google/Apple note
+    (`SIGN_IN_METHODS_NOTE`). No Cognito provider or button is offered.
+  - STORE-LAUNCH-RULES §3 in-app privacy link: the app's own routes and components have no privacy link. The landing
+    footer and the `/account/delete` page link `infinitumcorporation.ai/privacy-policy`. Adding an in-app link means a
+    Settings or About placement, which changes layout, so it was not added.
+  - STORE-LAUNCH-RULES §2 in-app Delete account: the account menu belongs to the Cumulus://ID bar script (served by the
+    ID server, outside this repo). It needs an ID-side deletion API, so nothing was added here.
+
+### Gates on this round
+- `npm run typecheck`: clean (no output).
+- `npm run lint`: clean (`eslint .` exit with no problems).
+- `npm test`: node suite 130/130 pass, no failures in the output I checked. The full run was not re-read end to end.
+- `npm run build` not run (chains `db:migrate`, which the brief forbids). No browser check (no preview servers, per the brief).
+- `src/routeTree.gen.ts` was already modified in the working tree before this round and is not part of this commit.
+
+### Why nothing was built
+- Same blockers as rounds 68 to 74: the Cumulus ID `provider=google|apple` hint and in-app Delete account need
+  infinitum-nexus changes; the in-app privacy link needs a placement decision; PrivacyInfo, ATT, UMP, targetSdk and the
+  iOS plist need native projects or AdMob IDs that are not in this repo; the HRVST consent gate is William's decision.
+
+### Not done / open (unchanged from round 74)
+- Store §1 direct Google and Apple buttons, §2 in-app Delete account, §3 in-app privacy link and native privacy items,
+  §4 platform items, §5 HRVST consent gate. See "Why nothing was built" above.
+- Partial scope withdrawal read gate (round 3): a product decision (a or b).
+- Settled-payout revoke case (round 51), `suggestPrice` median, `dollarsToCents` rounding, `@conjure` fullwidth at sign: decisions.
+- Sharing with another Cumulus ID still returns 501 by design.
+
 ## Round 74 (overnight builder, round 20 of the 12h brief)
 
 ### Done
