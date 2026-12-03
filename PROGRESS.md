@@ -1,5 +1,31 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 83 (overnight builder, round 32 of the 12h brief)
+
+### Done
+- **Store §1: fail-closed loader for the social providers the server names** (`src/lib/auth/social-providers.ts`).
+  - `socialProvidersUrl(issuer)` builds `<issuer origin>/api/auth/providers`. Only the origin is kept, so the realm path
+    (`/realms/cumulus`) is dropped. A non-URL issuer returns `null`.
+  - `loadVisibleSocialProviders(issuer, fetchImpl)` calls that endpoint and passes the body through
+    `visibleSocialProviders`. A bad issuer, a network error, a non-OK status or a body that is not JSON all return `[]`. No
+    social button can appear on a failed lookup.
+  - Tests in `src/lib/auth/social-providers.test.ts`: 7 filter cases (existing), 2 URL cases, 4 loader cases with a fake fetch
+    (origin only, non-OK, throw, bad issuer with no network call). The fetch is injected, so the tests make no network calls.
+- Still not wired to any screen. The direct Google and Apple buttons wait on the Cumulus ID `provider` hint, per §1.
+
+### Gates on this round
+- `npm run typecheck`: clean.
+- `npm run lint`: clean.
+- `npm test`: passes. The `&&` chain reached the cloud step (130/130), so the node suite and strip-types suite exited 0.
+  Social-providers file alone: 13/13.
+- `npm run build` not run (chains `db:migrate`, which the brief forbids). No browser check (no preview servers on 8080 or
+  20128, per the brief).
+- `src/routeTree.gen.ts` was already modified in the working tree before this round and is not part of this commit.
+
+### Not done / open (unchanged from round 82)
+- Store §1 direct Google and Apple buttons (need the authorize `provider` hint in `infinitum-nexus`), §2 in-app Delete account
+  (needs the account-deletion API), §3 in-app privacy link and native privacy items, §4 platform items, §5 HRVST consent gate.
+
 ## Round 82 (overnight builder, round 31 of the 12h brief)
 
 ### Done
