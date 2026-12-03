@@ -1,5 +1,28 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 129 (overnight builder, round 40 of the EXCHANGE 48-hour build)
+
+### Done
+- **Gates re-run from this clone. All green.** `npm run typecheck` (`tsc --noEmit`) clean. `npm run lint` (`eslint .`) clean.
+  `npm test`: node 224 tests, 216 pass / 0 fail / 8 skipped (environment-gated); strip-types 287 / 287; cloud 140 / 140.
+- **Top priority still complete: Amazon Cognito removal (STORE-LAUNCH-RULES §0).** Case-insensitive `cognito|amplify` outside
+  `node_modules` and `dist` still hits only the guard test (`src/lib/auth/no-cognito.test.ts`), the negative assertions in
+  `src/lib/auth/social-providers.test.ts`, `src/lib/auth/cumulus-id.test.ts` and `cloud/test/cid-auth.test.mjs` (a rejected
+  `cognito-idp` issuer), the deletion-page negative test, and the test script name in `package.json`. No live Cognito sign-in path.
+- **Open items re-checked, no code-only change is unblocked.** Unchanged from round 128: in-app Delete account and the Settings
+  placement, the Google and Apple `provider` hint (infinitum-nexus `packages/cid`), PrivacyInfo, ATT, UMP and targetSdk (no native
+  projects in this repo), the HRVST consent gate, the failed-delete policy, `session.ipAddress` retention, `dollarsToCents` and
+  `suggestPrice`. Each needs a decision from William or a change outside this clone, so no product code, test or layout was edited.
+
+### Why no product code changed
+- A TODO, FIXME and NotImplemented sweep of `src/`, `cloud/` and `server/` again found only the deliberate 501 Cumulus ID sharing
+  refusal and its test.
+
+### Next step
+- William to decide the items in round 128's Next step. The first unblocked code change is still the in-app Delete account control,
+  once the Cumulus ID deletion API exists and a Settings placement is approved.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 128 (overnight builder, round 39 of the EXCHANGE 48-hour build)
 
 ### Done
