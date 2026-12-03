@@ -59,6 +59,14 @@ test("PRIVACY_OPTIONS still matches the scope the draft describes", () => {
   assert.match(privacySource, /fetchRemoteConfig:\s*false/);
 });
 
+test("failed storage deletes are logged, not silently swallowed, as the draft states", () => {
+  const drive = readFileSync(path.join(root, "cloud", "src", "drive.mjs"), "utf8");
+  assert.doesNotMatch(drive, /catch\(\s*\(\)\s*=>\s*undefined\s*\)/, "a silent catch would hide orphaned bytes");
+  const logged = "blob delete failed; bytes may be orphaned";
+  assert.ok(drive.includes(logged), "discardBlob must log the failed delete");
+  assert.ok(doc.includes(logged), "the draft must cite the exact log message");
+});
+
 test("no advertising SDK is present, so the draft's no-ads answers hold", () => {
   const sourceExt = /\.(ts|tsx|js|jsx|mjs|cjs|html|json)$/;
   const adSdk = /admob|adsense|googletag|GoogleMobileAds|userMessagingPlatform/i;

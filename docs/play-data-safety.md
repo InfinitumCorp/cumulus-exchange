@@ -50,7 +50,7 @@ The running build writes the `user` and `session` tables through Better Auth. Be
 | Other user-generated content (folder and file names, share settings) | Yes | Only when shared | No | App functionality |
 
 Deletion: deleting a file removes its metadata record and calls `storage.delete` for its blob. The S3-compatible driver sends a `DeleteObject` for the same key that was written (`cloud/src/storage.mjs`, covered by `cloud/test/storage-s3.test.mjs` against a loopback stub; not yet run against a live bucket). **CONFIRM:** two gaps before the Play "delete data" answer is given:
-- `cloud/src/drive.mjs` ignores a failed storage delete (`.catch(() => undefined)`), so the app can report a delete as done while the bytes remain in the backend.
+- A failed storage delete does not fail the API call. `discardBlob` in `cloud/src/drive.mjs` logs it at error level (`blob delete failed; bytes may be orphaned`, with the tenant and blob ID, never the object key; `cloud/test/drive-blob-delete.test.mjs`). The person is still told the delete succeeded, and the orphaned bytes stay until an operator removes them. **CONFIRM:** whether an operator log is enough for the "delete data" answer, or whether orphaned blobs need a retry or sweep.
 - Earlier versions of a file keep their blob IDs in the `versions` table, and a delete does not remove those version blobs.
 
 ## Cumulus Exchange (dataset licensing)

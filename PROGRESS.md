@@ -1,5 +1,38 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 114 (overnight builder, round 25 of the EXCHANGE 48-hour build)
+
+### Done
+- **Play data-safety draft brought in line with the code (`docs/play-data-safety.md`, Deletion section).** The draft
+  still listed "a failed storage delete is silently ignored" as an open gap. That is stale: `discardBlob` in
+  `cloud/src/drive.mjs` logs the failure (`blob delete failed; bytes may be orphaned`, tenant and blob ID, no object key),
+  and `cloud/test/drive-blob-delete.test.mjs` pins it. The draft now says that, and keeps a CONFIRM on whether an operator
+  log is enough for the Play "delete data" answer.
+- **Guard test for that claim** (`scripts/play-data-safety.test.mjs`, new case). It fails if `cloud/src/drive.mjs` gains a
+  silent `catch(() => undefined)`, if `discardBlob` stops logging the message, or if the draft stops citing that message.
+- The version-blob gap in the same section is still real and is **not changed**: `deleteObject` in `cloud/src/drive.mjs`
+  removes the object's blob but not the `versions` rows or their blobs. Clearing them is the policy call logged in round 107.
+
+### Gates on this round
+- `npm run typecheck`: clean.
+- `npm run lint`: clean.
+- `npm test`: node 223 tests, 215 pass / 0 fail / 8 skipped (environment-gated, unchanged); strip-types 287 / 287;
+  cloud 139 / 139.
+- `npm run build` not run (it chains `db:migrate`, which the brief forbids).
+
+### Still blocked (unchanged from round 113)
+- §1 direct Google and Apple buttons (Cumulus ID `provider` hint, infinitum-nexus). §2 in-app Delete account (Settings
+  placement plus the ID deletion API). §3 in-app privacy link (layout). §4 native items (no native project). §5 HRVST
+  consent gate (William's decision).
+- Money and policy calls, still William's: `dollarsToCents` (`src/lib/exchange/model.ts`, around line 320: `toFixed(2)`
+  truncates sub-cent input, so `1.005` becomes 100 cents), `suggestPrice` even-count median (around line 447: picks the
+  upper middle price, not the mean), version blobs after a delete (round 107), failed-delete policy (round 108).
+
+### Next step
+- William to decide the policy items above. The version-blob cleanup on delete is the next store-relevant code step once
+  decided. The in-app Delete account entry is the next step once the Settings placement is approved.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 113 (overnight builder, round 24 of the EXCHANGE 48-hour build)
 
 ### Done
