@@ -177,6 +177,23 @@ describe("filterRows", () => {
     );
   });
 
+  it("orders numeric strings by their number, as rollup does", () => {
+    const mixed: SampleRow[] = [
+      { id: "s", region: "ord", score: "7", note: "csv row" },
+      { id: "t", region: "ord", score: " 3 ", note: "csv row" },
+      { id: "u", region: "ord", score: "", note: "blank" },
+      { id: "v", region: "ord", score: "n/a", note: "text" },
+    ];
+    assert.deepEqual(
+      filterRows(mixed, "score > 5").map((r) => r.id),
+      ["s"],
+    );
+    assert.deepEqual(
+      filterRows(mixed, "score <= 3").map((r) => r.id),
+      ["t"],
+    );
+  });
+
   it("treats contains as a case-insensitive substring match", () => {
     assert.deepEqual(
       filterRows(rows, "note contains CLOUD").map((r) => r.id),

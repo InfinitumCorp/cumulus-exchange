@@ -476,11 +476,22 @@ function matchClause(row: SampleRow, clause: string): boolean {
   const bothNum = typeof value === "number" && Number.isFinite(num);
   if (op === "=") return bothNum ? value === num : String(value) === raw;
   if (op === "!=") return bothNum ? value !== num : String(value) !== raw;
-  if (!bothNum) return false;
-  if (op === "<") return value < num;
-  if (op === ">") return value > num;
-  if (op === "<=") return value <= num;
-  return value >= num;
+  // Ordering compares numbers. A numeric string (for example from an imported CSV) counts as its number,
+  // the same way rollup() reads it, so "score > 5" does not silently drop string-typed values.
+  const ordered = orderedNumber(value);
+  if (ordered === null || !Number.isFinite(num)) return false;
+  if (op === "<") return ordered < num;
+  if (op === ">") return ordered > num;
+  if (op === "<=") return ordered <= num;
+  return ordered >= num;
+}
+
+function orderedNumber(value: string | number): number | null {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  const text = value.trim();
+  if (text === "") return null;
+  const parsed = Number(text);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 export function rollup(rows: SampleRow[], field: string) {

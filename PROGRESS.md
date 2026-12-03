@@ -1,5 +1,68 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 144 (overnight builder, round 13 of the 12-hour brief)
+
+### Done
+- **Committed the round 143 numeric-string ordering fix** (`src/lib/exchange/model.ts` `matchClause` and
+  `orderedNumber`, plus the `filterRows` test in `src/lib/exchange/model.test.ts`). It had been left uncommitted.
+  I re-read the diff and confirmed it changes only ordering (`<`, `>`, `<=`, `>=`); `=` and `!=` are unchanged.
+- **Known difference, not changed:** `rollup()` reads a blank string as `Number("") === 0` and sums it, while
+  `orderedNumber()` treats a blank as not comparable. The ordering rule is deliberate, so the two are left as they are.
+- `src/routeTree.gen.ts` is still modified in the working tree (build noise) and is not part of this commit.
+
+### Gates on this round
+- `npm run typecheck`: clean.
+- `npm run lint`: clean.
+- `npm test`: node 224 / 216 pass / 0 fail / 8 skipped (same environment-gated skips); strip-types 291 / 291; cloud 140 / 140.
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids.
+
+### Re-checked, nothing new to build
+- Cognito (STORE-LAUNCH-RULES §0): no Cognito sign-in path, setting, SDK dependency or doc remains in `src`,
+  `server`, `cloud/src`, `scripts`, `docs`, `landing` or `package.json`. The only matches are negative tests
+  (`src/lib/auth/no-cognito.test.ts`, `social-providers.test.ts`, `cumulus-id.test.ts`, `cloud/test/cid-auth.test.mjs`)
+  that reject a Cognito issuer or provider.
+- TODO, FIXME and NotImplemented sweep of `src/`, `server/`, `cloud/`, `scripts/`, `landing/`: only the by-design 501 for
+  sharing with another Cumulus ID.
+- Amplitude (`src/lib/infinitum-amplitude.ts`) still uses `PRIVACY_OPTIONS`. No CSP exists, so there is no `connect-src` to edit.
+
+### Still blocked, not built this round
+- §2 in-app Delete account and §3 in-app privacy link: both need a Settings or Account placement (a layout decision) and,
+  for deletion, the Cumulus ID deletion call in infinitum-nexus.
+- §1 direct Google and Apple buttons: need the `provider` hint in infinitum-nexus `packages/cid`.
+- §5 HRVST consent gate, the failed-delete policy, `dollarsToCents` sub-cent rounding and the `suggestPrice`
+  even-count median: William's decisions. Each changes money or consent behaviour, so none was changed.
+
+### Next step
+- William to decide the items above. Nothing code-only is unblocked in this clone.
+
+## Round 143 (overnight builder, round 12 of the 12-hour brief)
+
+### Done
+- **Query ordering on numeric strings** (`src/lib/exchange/model.ts`, `matchClause`). `<`, `>`, `<=` and `>=` only
+  compared against values typed as `number`, so a numeric string (for example a CSV-imported `"7"`) matched nothing,
+  while `rollup()` already reads the same value as a number. Ordering now uses a new `orderedNumber()` helper: a
+  finite number, or a non-blank string that parses to a finite number (`" 3 "` counts as 3; `""` and `"n/a"` do not).
+  `=` and `!=` are unchanged.
+- **Test** (`src/lib/exchange/model.test.ts`, `filterRows`, new case "orders numeric strings by their number, as rollup does").
+  No licensing, consent, pricing or split code changed.
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test`: node 224 / 216 pass / 0 fail / 8 skipped (same environment-gated skips); strip-types 291 / 291 (+1); cloud 140 / 140.
+- Build not re-run this round; the change is type-only at the call site and the typecheck covers it.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
+### Re-checked, nothing new to build
+- The 85% owner share is set by `REV_SHARE` everywhere and covered by `seed.test.ts` and `lifecycle.test.ts`.
+- Amplitude: `src/lib/infinitum-amplitude.ts` passes only `PRIVACY_OPTIONS` (page views and sessions, `ipAddress: false`).
+  The repo has no Content-Security-Policy file, so there is no `connect-src` to extend.
+- The partial-withdrawal read gate is closed fail-closed (`isNarrowed`, round 136). Still open for William: whether
+  a narrowed offer should be refused at accept (see round 136 notes).
+
+### Still blocked on William (unchanged)
+- §2 in-app Delete account and §3 in-app privacy link placement, plus the Cumulus ID deletion endpoint.
+- §5 HRVST consent gate, failed-delete policy, `dollarsToCents` half-cent rounding, `suggestPrice` even-count median.
+
 ## Round 142 (overnight builder, round 53 of the EXCHANGE 48-hour build)
 
 ### Done
