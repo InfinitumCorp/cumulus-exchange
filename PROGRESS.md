@@ -1,5 +1,31 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 130 (overnight builder, round 41 of the EXCHANGE 48-hour build)
+
+### Done
+- **Gates re-run from this clone. All green.** `npm run typecheck` (`tsc --noEmit`) clean. `npm run lint` (`eslint .`) clean.
+  `npm test`: node 224 tests, 216 pass / 0 fail / 8 skipped (environment-gated); strip-types 287 / 287; cloud 140 / 140.
+- **Top priority still complete: Amazon Cognito removal (STORE-LAUNCH-RULES §0).** `git grep -i "cognito|amplify"` outside
+  `node_modules` hits only the guard test, the negative tests, the deletion-page test, PROGRESS.md history and the test script name
+  in `package.json`. No Amplify or Cognito dependency, button, provider or `COGNITO_*` setting remains.
+- **In-app Delete account (§2) confirmed absent.** Searching `src`, `cloud/src` and `server` for delete-account or account-deletion
+  code finds nothing outside tests, and `src/routes` has no Settings or About screen. The control needs a Settings placement
+  (a layout decision) and a Cumulus ID deletion call (outside this clone), so it was not built.
+- **Play data-safety doc (`docs/play-data-safety.md`) read against the code.** Its CONFIRM items (session IP retention, orphaned
+  blobs after a failed delete, Amplitude IP location, HTTPS enforcement, database encryption at rest) need William or the
+  hosting provider. No code change would settle them.
+
+### Why no product code changed
+- Every remaining store item is blocked on a decision or an external repo, as in rounds 120 to 129. No failing test, broken
+  flow or missing build gate was found this round.
+- `suggestPrice` (`src/lib/exchange/model.ts`) still returns the upper middle for an even peer count. It is a seller-facing price
+  rule, so it was left for William to decide.
+
+### Next step
+- William to decide the items in round 129's Next step, starting with where the in-app privacy link and Delete account control
+  should live. Once that is settled, the Delete account control is the first unblocked code change.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 129 (overnight builder, round 40 of the EXCHANGE 48-hour build)
 
 ### Done
