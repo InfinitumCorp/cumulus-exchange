@@ -1,5 +1,35 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 89 (overnight builder, round 38 of the 12h brief)
+
+### Done
+- **Triage only. No product code changed.** Re-read the brief and this log, then re-checked the top priority.
+  - STORE-LAUNCH-RULES §0 (Cognito, brief top priority): still clean. A case-insensitive `cognito|amplify` search outside
+    `node_modules`, `dist` and `.git` hits only the guard `src/lib/auth/no-cognito.test.ts`, the negative tests
+    (`src/lib/auth/cumulus-id.test.ts`, `src/lib/auth/social-providers.test.ts`, `cloud/test/cid-auth.test.mjs`), the
+    deletion-page test (`scripts/account-delete-page.test.mjs`), this log and the test script name in `package.json`.
+  - Branch `feat/exchange-build-2026-12-03`; `src/routeTree.gen.ts` is still modified in the working tree and is not part of
+    this commit.
+
+### Why nothing was built
+- Same blockers as rounds 68 to 88. Store §1 direct Google and Apple buttons need the Cumulus ID `provider` hint (in
+  `infinitum-nexus`). Store §2 in-app Delete account needs the ID account-deletion API. Store §3 in-app privacy link needs a
+  Settings or About placement, which is a layout change the brief forbids. Store §3 native items and §4 have no native
+  project in this repo. Store §5 HRVST consent gate is William's decision.
+- Product calls still open, not changed: settled-payout revoke case (round 51), `suggestPrice` median (upper middle for an
+  even count), `dollarsToCents` rounding (`toFixed(2)`), `@conjure` fullwidth at sign, partial scope withdrawal read gate
+  (round 3). Each changes a user-visible or money-visible outcome, so each needs a decision first.
+
+### Gates on this round
+- No code, test or config changed, so no gate was re-run for this commit. Last recorded results (round 88):
+  `npm run typecheck` and `npm run lint` clean; `npm test` passes (cloud 130/130).
+- `npm run build` not run (chains `db:migrate`, which the brief forbids). No browser check (no preview servers on 8080 or
+  20128, per the brief).
+
+### Not done / open (unchanged from round 88)
+- Store §1 direct Google and Apple buttons, §2 in-app Delete account, §3 in-app privacy link and native privacy items,
+  §4 platform items, §5 HRVST consent gate. See "Why nothing was built" above.
+
 ## Round 88 (overnight builder, round 37 of the 12h brief)
 
 ### Done
