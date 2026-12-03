@@ -1,5 +1,44 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 52
+
+### Done
+- **Direct tests for the catalog mention router** (`src/lib/exchange/mentions.test.ts`, new, 8 cases, wired into the
+  strip-types list in `npm test`). `src/lib/exchange/mentions.ts` decides which assistant a message goes to (`@conjure`
+  live forecast, `@scalvs`/`@scalus`, `@search`). Only `search.test.ts` touched it, for `@search`. The new cases pin:
+  - each trigger routes to its own assistant; `@scalus` routes to SCALVS;
+  - matching is case-insensitive and works after `(`, `,` or at the start of the text;
+  - `@conjure` wins when a message names several assistants (the order is conjure, scalvs, search);
+  - the fullwidth at sign (`＠`) is accepted for `@scalvs` and `@search`;
+  - a trigger inside a word, email address, path, or longer name (`@searching`, `@search-tools`, `@scalvs.js`,
+    `file@conjure`, `./@scalvs`) does not match;
+  - `@openclaw`, plain text and the empty string route nowhere.
+- No product code changed. No UI, layout, branding, consent, licensing, CSP or sign-in path touched.
+
+### Observed, not changed (needs a decision)
+- **`@conjure` does not accept the fullwidth at sign, but `@scalvs` and `@search` do.** `CONJURE_MENTION` in
+  `mentions.ts` matches only ASCII `@`. So `＠conjure hi` routes to nothing. Widening it would send more messages to the
+  live forecast call, which costs money, so it is a product call. The new test pins the current behaviour and says so in
+  its comment.
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test`: node suite 205/205 (8 skipped, pre-existing), strip-types suite 242/242 (+8 new), cloud suite 82/82.
+- `npm exec -- node scripts/with-app-env.mjs vite build`: succeeds. `npm run build` was not run because it chains
+  `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / open (unchanged from round 51)
+- Settled-payout revoke case (round 51): still needs the (a), (b) or (c) decision before a test can pin it.
+- Store §2 in-app Delete account and `/account/delete`: blocked on a Cumulus ID account-deletion API.
+- Store §3 in-app privacy link: needs a Settings or About placement decision.
+- Store §1 direct Google and Apple buttons: need the Cumulus ID `provider` hint. Apple needs William's credentials.
+- Store §3 `PrivacyInfo.xcprivacy`, `docs/play-data-safety.md`, ATT and UMP; §4 targetSdk and iOS plist: no native project here.
+- Store §5 HRVST consent gate: William's decision.
+- Product decisions: `suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding.
+- Sharing with another Cumulus ID still returns 501 by design.
+
 ## Round 51
 
 ### Done
