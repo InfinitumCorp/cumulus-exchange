@@ -1,5 +1,88 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 97 (overnight builder, round 8 of the EXCHANGE 48-hour build)
+
+### Done
+- **Triage with a real gate run. No product code changed.** Bash was available this run, so the gates ran for the first time
+  since round 94 (rounds 95 and 96 were denied):
+  - `npm run typecheck`: clean (`tsc --noEmit`, no output).
+  - `npm run lint`: clean (`eslint .`, no output).
+  - `npm test`: node suite 210 pass / 0 fail / 8 skipped (environment-gated); strip-types 287/287; cloud 130/130.
+- Re-read the brief and this log. The store items are the same as round 94, so no new item was found.
+
+### Why nothing was built
+- Store §1 direct Google and Apple buttons: still need the Cumulus ID `provider=google|apple` hint in infinitum-nexus
+  (`packages/cid`), outside this clone.
+- Store §2 in-app Delete account: still needs the Cumulus ID account-deletion API (infinitum-nexus), plus a Settings placement
+  that changes layout. The public `/account/delete` page is already in place (round 73).
+- Store §3 in-app privacy link: needs a Settings or About placement, a layout change the brief forbids.
+- Store §3 native items and §4 platform items: no native project in this repo.
+- Store §5 HRVST consent gate: William's decision. HRVST code unchanged.
+- Product calls still open, not changed: settled-payout revoke (round 51), `suggestPrice` median, `dollarsToCents` rounding,
+  `@conjure` fullwidth at sign, partial scope withdrawal read gate (round 3).
+- Inventing an endpoint, a provider hint or a placement to get past these would break the brief's rules, so none was added.
+
+### Gates on this round
+- `npm run typecheck`, `npm run lint`, `npm test`: all green (counts above).
+- `npm run build` not run (chains `db:migrate`, which the brief forbids). No browser check (no preview servers on 8080 or
+  20128, per the brief).
+- `src/routeTree.gen.ts` was already modified in the working tree before this round and is not part of this commit.
+
+### Not done / open (unchanged from round 94)
+- Store §1 direct Google and Apple buttons, §2 in-app Delete account, §3 in-app privacy link and native privacy items,
+  §4 platform items, §5 HRVST consent gate. Product calls listed above.
+
+## Round 96 (overnight builder, round 7 of the EXCHANGE 48-hour build)
+
+### Done
+- **Nothing built. No product code changed, and nothing was committed.** The Bash tool was denied for every call this run
+  ("This command requires approval"), including a plain `git branch --show-current`, so no `git`, `npm`, or test command ran.
+  This entry is an uncommitted working-tree edit. Read and Edit worked.
+- Re-read the brief and `STORE-LAUNCH-RULES.md` §0 to §5. No new item since round 95.
+
+### Why nothing was built
+- Each open store item still needs something outside a code-only change in this clone: §1 direct Google and Apple buttons
+  need the Cumulus ID `provider=google|apple` hint (infinitum-nexus `packages/cid`); §2 in-app Delete account needs the ID
+  account-deletion API and a Settings placement (layout); §3 in-app privacy link needs a Settings or About placement (layout),
+  and the native privacy items have no native project here; §4 has no native project; §5 HRVST consent gate is William's decision.
+- Without Bash, no test can run, so an unverified change would break the brief's rule to run the gates.
+
+### Next step (for the next run with shell access)
+- Run `git status`, then `git add PROGRESS.md` and commit this entry on `feat/exchange-build-2026-12-03`. `src/routeTree.gen.ts`
+  was already modified before this round and is not part of this commit.
+- Re-run the gates when Bash works: `npm run typecheck`, `npm run lint`, `npm test`. `npm run build` chains `db:migrate`, which
+  the brief forbids, so build needs a version without that step.
+
+### Not done / open (unchanged from round 95)
+- Store §1 direct Google and Apple buttons, §2 in-app Delete account, §3 in-app privacy link and native privacy items,
+  §4 platform items, §5 HRVST consent gate. Product calls still open: settled-payout revoke (round 51), `suggestPrice`
+  median, `dollarsToCents` rounding, `@conjure` fullwidth at sign, partial scope withdrawal read gate (round 3).
+
+## Round 95 (overnight builder, round 6 of the EXCHANGE 48-hour build)
+
+### Done
+- **Nothing built. The Bash tool was denied for every command this run** ("This command requires approval", including a
+  single `git status`), so no `git`, `npm`, or test command ran and nothing was committed. This entry is an uncommitted
+  working-tree edit. The Read and Grep tools worked, which is how the open list below was re-read.
+- Read the brief (`~/10h-qwen-free/BRIEF-exchange-12h.md`) and the log. No new item since round 94. Store §0 to §5 blockers
+  are the same: §1 direct Google and Apple buttons (Cumulus ID `provider` hint in infinitum-nexus), §2 in-app Delete account
+  (ID deletion API), §3 in-app privacy link (Settings or About placement, a layout change) and native items (no native
+  project here), §5 HRVST consent gate (William's decision).
+
+### Why nothing was built
+- Without Bash, no test can run, so a code change could not be verified and would break the brief's rule to run the gates.
+  The open items are the same as rounds 68 to 94: each needs another repo, a credential, a layout change, or a decision.
+
+### Gates on this round
+- Not run (Bash denied). Last recorded results (round 94): `npm run typecheck` clean; `npm test` node 210 pass / 0 fail /
+  8 skipped; strip-types 287/287; cloud 130/130. `npm run lint` and `npm run build` not run.
+- `src/routeTree.gen.ts` was already modified in the working tree before this round and is not part of this commit.
+
+### Not done / open (unchanged from round 94)
+- Store §1 direct Google and Apple buttons, §2 in-app Delete account, §3 in-app privacy link and native privacy items,
+  §4 platform items, §5 HRVST consent gate. Product calls still open: settled-payout revoke (round 51), `suggestPrice`
+  median, `dollarsToCents` rounding, `@conjure` fullwidth at sign, partial scope withdrawal read gate (round 3).
+
 ## Round 94 (overnight builder, round 5 of the EXCHANGE 48-hour build)
 
 ### Done
