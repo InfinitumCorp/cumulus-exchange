@@ -1,5 +1,44 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 68 (overnight builder)
+
+### Done
+- **No product code changed. Triage only.** Checked the brief's open items against the repo before picking anything,
+  so the next run does not repeat the same search.
+  - STORE-LAUNCH-RULES §0 (Cognito): already removed. `no-cognito.test.ts` guards it. The only `cognito` strings left
+    are negative tests (`cid-auth.test.mjs`, `cumulus-id.test.ts`).
+  - §1 sign-in copy: "Use your Cumulus ID, Google or Apple account." is already in `cumulus-id.ts`
+    (`SIGN_IN_METHODS_NOTE`). Direct Google and Apple buttons still wait on the Cumulus ID `provider` hint.
+  - Brief product items: 85% split (`REV_SHARE`), soulbound CDAT and opt-in licensing already have tests in
+    `lifecycle.test.ts` and `model.test.ts`.
+  - No TODO or FIXME markers in `src/`, `server/` or `cloud/src/`. The only stubs are deliberate: `syncDesign()` in
+    `src/lib/drive/sync-design.ts`, the "deferred" security and mail statuses in `cloud/src/parity.mjs`, and the 501
+    for sharing with another Cumulus ID.
+  - Untested-module sweep: the candidates I opened (`cloud/src/config.mjs`, `src/lib/auth/origins.ts`,
+    `src/lib/auth/providers.ts`, `src/lib/exchange/search-core.ts`, `src/lib/preview-embedder-origin.ts`,
+    `src/lib/geo/preference.ts`) all have tests. `cloud/src/limits.mjs` is constants only. I did not finish a
+    full file-by-file sweep.
+
+### Why nothing was built
+- Every remaining item needs a decision or credential from William, or a repo outside this one:
+  - §1 direct Google and Apple buttons: Cumulus ID `provider` hint (infinitum-nexus `packages/cid`).
+  - §2 in-app Delete account and `/account/delete`: needs a Cumulus ID account-deletion API. A static
+    `/account/delete` page would not satisfy Play, because users need a way to request deletion.
+  - §3 in-app privacy link: needs a placement decision (Settings or About) and a privacy-policy URL. Neither is in the
+    repo. Adding one would also change the existing layout.
+  - §3 `PrivacyInfo.xcprivacy`, ATT, UMP and `docs/play-data-safety.md`: no iOS, Android or AdMob code here.
+  - §4 targetSdk and the iOS plist: no native project here.
+  - §5 HRVST consent gate: William's decision. Not changed.
+  - Settled-payout revoke case, `suggestPrice` median, `dollarsToCents` rounding, `@conjure` fullwidth at sign: decisions.
+  - Drive and Exchange as one product: no slice found that can be finished without a product decision.
+
+### Gates on this round
+- `npm test`: node suite 205/213 pass, 0 fail (8 skipped, pre-existing); strip-types 281/281; cloud 128/128.
+  Run on the unchanged branch as a baseline.
+- Not run: `npm run typecheck`, `npm run lint`, `npm run build` (the build chains `db:migrate`, which the brief forbids),
+  and the browser check (no preview servers on 8080 or 20128).
+- `src/routeTree.gen.ts` was already modified in the working tree before this round and is not part of this commit.
+
 ## Round 67 (overnight builder)
 
 ### Done
