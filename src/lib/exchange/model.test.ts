@@ -4,10 +4,12 @@ import {
   applyRecipe,
   canRead,
   columnsOf,
+  dollarsToCents,
   enclaveReceipt,
   filterRows,
   isActiveToken,
   meaningScore,
+  moneyCents,
   rollup,
   splitAmount,
   splitRevenueCents,
@@ -117,6 +119,28 @@ describe("splitAmount and splitRevenueCents edges", () => {
     assert.throws(() => splitRevenueCents(-1, 85), /non-negative/);
     assert.throws(() => splitRevenueCents(100, 101), /0 to 100/);
     assert.throws(() => splitRevenueCents(100, 85.5), /0 to 100/);
+  });
+});
+
+describe("dollarsToCents and moneyCents boundaries", () => {
+  it("converts whole and fractional dollars without float drift", () => {
+    assert.equal(dollarsToCents(0), 0);
+    assert.equal(dollarsToCents(0.1 + 0.2), 30);
+    assert.equal(dollarsToCents(1234.5), 123450);
+  });
+
+  it("refuses negative, non-finite and exponent-form amounts instead of guessing", () => {
+    assert.throws(() => dollarsToCents(-0.01), /non-negative/);
+    assert.throws(() => dollarsToCents(Number.NaN), /non-negative/);
+    assert.throws(() => dollarsToCents(Number.POSITIVE_INFINITY), /non-negative/);
+    assert.throws(() => dollarsToCents(1e21), /could not be converted/);
+  });
+
+  it("formats integer cents with a thousands separator and two decimals", () => {
+    assert.equal(moneyCents(0), "$0.00");
+    assert.equal(moneyCents(5), "$0.05");
+    assert.equal(moneyCents(123456), "$1,234.56");
+    assert.equal(moneyCents(-150), "-$1.50");
   });
 });
 

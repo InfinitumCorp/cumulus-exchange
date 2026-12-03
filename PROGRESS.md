@@ -1,5 +1,30 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 131 (overnight builder, round 42 of the EXCHANGE 48-hour build)
+
+### Done
+- **Gates re-run from this clone. All green.** `npm run typecheck` and `npm run lint` clean. `npm test`: node 224 tests,
+  216 pass / 0 fail / 8 skipped (environment-gated); strip-types 290 / 290 (was 287); cloud 140 / 140.
+  `npm run build` not run (it chains `db:migrate`, which the brief forbids).
+- **Money boundary tests added** (`src/lib/exchange/model.test.ts`, new block `dollarsToCents and moneyCents boundaries`).
+  They pin: float-safe conversion (`0.1 + 0.2` gives 30 cents), refusal of negative, NaN and infinite amounts, refusal of
+  exponent-form amounts (`1e21` throws instead of mis-parsing), and `moneyCents` formatting (thousands separator, negative sign).
+  No product code changed. The sub-cent rounding rule is deliberately not pinned, because it is still William's call.
+- **Top priority still complete: Amazon Cognito removal (STORE-LAUNCH-RULES §0).** Not re-swept this round; round 130 found
+  no live path.
+
+### Why no product code changed
+- Store items §2 (in-app Delete account), §3 (in-app privacy link) and §1 (direct Google and Apple buttons) still need a Settings
+  or About placement, which is a layout decision, or a change in infinitum-nexus `packages/cid`. The sign-in screen already names
+  Google and Apple through `SIGN_IN_METHODS_NOTE` (`src/lib/auth/cumulus-id.ts`, shown in `gates.tsx` and `drive.tsx`).
+- The privacy policy URL (`https://infinitumcorporation.ai/privacy-policy`) is already used by the landing pages. The app has no
+  footer or About screen to host an in-app link, so none was added without a placement decision.
+
+### Next step
+- William to decide the Settings or About placement. That unblocks the in-app privacy link and the Delete account control (§2, §3).
+- William to decide the failed-delete policy (retry or orphan sweep) and the sub-cent rounding rule in `dollarsToCents`.
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 130 (overnight builder, round 41 of the EXCHANGE 48-hour build)
 
 ### Done
