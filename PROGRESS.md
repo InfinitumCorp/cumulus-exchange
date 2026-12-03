@@ -1,5 +1,40 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 152 (overnight builder, round 21 of the 12-hour brief)
+
+### Done
+- **Gates run on the working tree (HEAD `7343d72`).** `npm run typecheck` and `npm run lint` are clean.
+  `npm test` exits green: the node suite and the strip-types suite passed, and the chain reached
+  `npm run test:cloud`, which passed 140 / 140. `npm run check:auth` could not read the dev server's
+  resolved `VITE_AUTH_ENABLED` outside a running dev server, so it was not treated as a pass.
+- **Production build step verified without migrations.** `npm run build` chains `vite build` and then
+  `db:migrate`, which the brief forbids against a remote database. I ran only the Vite step, through
+  `npm exec -- node scripts/with-app-env.mjs vite build`. It built all client and server bundles with no errors.
+  The full `npm run build` is still unrun, for the same reason as earlier rounds.
+- **Top-priority Cognito removal (STORE-LAUNCH-RULES §0) re-checked.** `grep -i cognito` outside `node_modules`
+  finds only the guard and negative tests (`src/lib/auth/no-cognito.test.ts`, `social-providers.test.ts`,
+  `cumulus-id.test.ts`, `cloud/test/cid-auth.test.mjs`, `scripts/account-delete-page.test.mjs`) and the test script
+  name in `package.json`. No change.
+
+### Still blocked, not built this round
+- §2 in-app Delete account: still no control and no deletion endpoint in `src/` or `cloud/`. Building the button
+  without the Cumulus ID deletion call would ship a broken flow, and the placement (Settings, then Account) is
+  William's decision.
+- §3 in-app privacy link: the app has no Settings or About surface, and the placement is William's decision. The
+  policy URL (`https://infinitumcorporation.ai/privacy-policy`) is already linked from the landing pages.
+- §1 direct Google and Apple buttons: need the `provider` hint in infinitum-nexus `packages/cid`.
+- §5 HRVST consent gate: William's decision. HRVST code is not changed. Builds that would need a consent gate for
+  store review: any build that ships HRVST collection with no opt-in.
+- §3 and §4 native items: this repo has no iOS or Android project.
+
+### Working-tree note
+- `src/routeTree.gen.ts` shows as modified. It is generator output and is not part of this commit.
+
+### Next step
+- No code-only store item is unblocked in this clone. William to decide: the Delete account placement and the
+  Cumulus ID deletion endpoint, the in-app privacy link placement, the `provider` hint, Apple credentials and
+  redeploy, the HRVST consent gate, and the two money rules from round 150.
+
 ## Round 151 (overnight builder, round 20 of the 12-hour brief)
 
 ### Done
