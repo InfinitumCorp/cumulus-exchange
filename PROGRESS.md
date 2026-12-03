@@ -1,5 +1,44 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 66 (overnight builder)
+
+### Done
+- **Tests for the Fetch-Metadata sibling-isolation decision** (`src/lib/auth/isolation-policy.ts`, new, pure; `src/lib/auth/isolation-policy.test.ts`, new, 7 cases, in the strip-types list in `npm test`).
+  `isolation.server.ts` is the `authMiddleware` guard that refuses scripted cross-site and same-site requests (the
+  sibling-tenant attack surface). It imports `@tanstack/react-start/server`, so it could not load under strip-types and
+  had no test. Its decision is now a pure function, `isSameSiteRequestAllowed(method, headers)`. The `.server.ts`
+  wrapper still reads the live request and throws `CrossSiteRequestError` on `false`.
+- The move is behaviour-preserving: same branches, same exact `GET` check. The new tests pin: no `Sec-Fetch-Site` allowed;
+  `same-origin` and `none` allowed; scripted `same-site` and `cross-site` refused for GET and POST; top-level GET navigation
+  allowed when cross-site; a non-GET navigation refused; a navigate GET into `object` or `embed` refused; a non-navigate
+  cross-site GET refused.
+- No UI, layout, branding, consent, licensing, CSP or sign-in flow changed.
+
+### Why this item
+- The brief's store and product items are all still blocked on a decision or credential (see below). The pure-module
+  sweep of `src/lib` found no other untested guard with logic. `sync-design.ts` is a deferred stub, and
+  `multiplayer/p2p.ts` is a WebRTC module that needs browser mocks, so both were left alone.
+
+### Gates on this round
+- `npm test`: node suite 205/213 pass, 0 fail (8 skipped, pre-existing); strip-types 281/281 (+7 new); cloud 124/124.
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids. Instead the bundle was built with
+  `npm exec -- node scripts/with-app-env.mjs vite build`, which succeeds and does not touch any database.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` was already modified in the working tree before this round and is not part of this commit.
+
+### Not done / open (unchanged from round 65)
+- Store §1 direct Google and Apple buttons: need the Cumulus ID `provider` hint (in the infinitum-nexus repo, not here).
+  Apple needs William's credentials.
+- Store §2 in-app Delete account and `/account/delete`: blocked on a Cumulus ID account-deletion API.
+- Store §3 in-app privacy link: needs a Settings or About placement decision.
+- Store §4: no Android or iOS project in this repo.
+- Store §5 HRVST consent gate: William's decision.
+- Settled-payout revoke case (round 51): needs the (a), (b) or (c) decision.
+- Product decisions: `suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding, `@conjure` fullwidth at sign.
+- Sharing with another Cumulus ID still returns 501 by design.
+- Postgres path of `cloud/src/db.mjs`: needs a live local Postgres.
+
 ## Round 65 (overnight builder)
 
 ### Done
