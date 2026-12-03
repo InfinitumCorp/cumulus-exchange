@@ -1,5 +1,39 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 50
+
+### Done
+- **Tests for the cloud CORS allowlist** (`cloud/test/cors-config.test.mjs`, new, 7 cases, wired into `test:cloud` in
+  `package.json`). `corsHeaders()` and the `CUMULUS_CORS_ORIGINS` parsing in `cloud/src/config.mjs` had no direct test;
+  `domains.test.mjs` covered only the defaults and two refusals. The new cases pin:
+  - `corsHeaders` echoes an allowlisted origin with `Vary: Origin`, the methods, the headers and `max-age 600`, and
+    never `*`;
+  - a missing, empty, unknown, prefix/suffix look-alike, or `http:` variant of an allowed origin gets no CORS headers,
+    and an empty allowlist allows nothing;
+  - origins are normalised to scheme, host and port (`HTTPS://Drive.Example.test/` becomes `https://drive.example.test`);
+  - origins with a path, query, fragment or credentials, a non-http scheme, or no URL form are refused;
+  - hostnames must be exact (`*.x`, `localhost` with no dot, underscores, spaces and a leading hyphen are refused), and
+    the root domain is lowercased;
+  - trailing slashes are stripped from `CID_ISSUER` and `CUMULUS_PUBLIC_BASE_URL`.
+- No product code changed. No UI, layout, branding, consent, licensing, CSP or sign-in path touched. Test-only change plus
+  one script entry.
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean.
+- `npm test`: node suite 205/205 (8 skipped, pre-existing), strip-types suite 234/234, cloud suite 82/82 (+7 new).
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / open (unchanged from round 49)
+- Store §2 in-app Delete account and `/account/delete`: blocked on a Cumulus ID account-deletion API.
+- Store §3 in-app privacy link: needs a Settings or About placement decision.
+- Store §1 direct Google and Apple buttons: need the Cumulus ID `provider` hint. Apple needs William's credentials.
+- Store §3 `PrivacyInfo.xcprivacy`, `docs/play-data-safety.md`, ATT and UMP; §4 targetSdk and iOS plist: no native project here.
+- Store §5 HRVST consent gate: William's decision.
+- Product decisions: `suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding.
+- Sharing with another Cumulus ID still returns 501 by design.
+
 ## Round 49
 
 ### Done
