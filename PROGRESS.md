@@ -1,5 +1,34 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 108 (overnight builder, round 19 of the EXCHANGE 48-hour build)
+
+### Done
+- **Failed blob deletes are now logged, not silently dropped (`cloud/src/drive.mjs`).** Three call sites used
+  `storage.delete(...).catch(() => undefined)`: the rollback after a failed put, the replaced version's blob, and the
+  blob of a deleted object. They now go through one helper, `discardBlob`, which logs
+  `"blob delete failed; bytes may be orphaned"` at error level with the reason, tenant id, blob id and error message.
+  The object key is not logged. API results are unchanged: a delete still returns 204 when the bytes cannot be removed.
+- Tests: new `cloud/test/drive-blob-delete.test.mjs` (3 cases: a clean delete logs nothing and removes the bytes; a refused
+  delete still resolves and logs one redacted error line; a missing object is a 404 that never touches storage). Added to
+  `test:cloud` in `package.json`.
+- Gates on this tree: `npm run typecheck` clean; `npm run lint` clean; `npm run test:cloud` 139 / 139 (was 136, +3);
+  `npm test` node 214 pass / 0 fail / 8 skipped; strip-types 287 / 287; cloud 139 / 139.
+
+### Still open (needs a decision, not changed)
+- **A failed storage delete still reports success to the caller.** The metadata is removed first, so a refused S3 delete
+  leaves the bytes behind while the API says the file is gone. This round only makes that visible in the logs. A real fix
+  is a choice for William: fail the request and keep the metadata (so a retry can finish), or keep the current order and
+  add an orphan-sweep table.
+- Version blobs still survive a delete (round 107), and the store "delete data" answer depends on that decision.
+- Unchanged product calls: `dollarsToCents` sub-cent rounding, `suggestPrice` even-count median, `@conjure` fullwidth at
+  sign, settled-payout revoke (round 51), partial scope withdrawal read gate (already implemented; round 103).
+- Store §1 to §5 items are unchanged from round 107: each still needs a Cumulus ID change in `infinitum-nexus`, a layout
+  decision, a native project, or William's HRVST decision.
+
+### Next step
+- William to decide the failed-delete policy (above). Then the orphan path can be finished and the Play "delete data"
+  answer can be finalised.
+
 ## Round 107 (overnight builder, round 18 of the EXCHANGE 48-hour build)
 
 ### Done

@@ -50,6 +50,24 @@ async function tenantFromCid(db, cid) {
   return tenant;
 }
 
+/**
+ * Removes a blob from the storage backend. A failure does not change the API
+ * result (the metadata is already gone or was never committed), but it is
+ * logged so an operator can find bytes that were left behind.
+ */
+async function discardBlob(storage, tenantId, blobId, reason) {
+  try {
+    await storage.delete(tenantId, blobId);
+  } catch (error) {
+    log("error", "blob delete failed; bytes may be orphaned", {
+      reason,
+      tenant: tenantId,
+      blob: blobId,
+      err: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
 function quotaError(message) {
   const error = new HttpError(403, "QuotaExceeded", message);
   error.quota = true;
@@ -178,10 +196,10 @@ export function createDrive(options) {
         ]);
       });
     } catch (error) {
-      await storage.delete(tenant.id, blobId).catch(() => undefined);
+      await discardBlob(storage, tenant.id, blobId, "put rolled back");
       throw error;
     }
-    if (previousBlob) await storage.delete(tenant.id, previousBlob).catch(() => undefined);
+    if (previousBlob) await discardBlob(storage, tenant.id, previousBlob, "replaced object");
     if (extras.sealedName || extras.previewClass) {
       await db.query(
         "update objects set sealed_name = $4, preview_class = $5 where tenant_id = $1 and bucket = $2 and object_key = $3",
@@ -239,7 +257,7 @@ export function createDrive(options) {
         num(current.used_objects) - 1,
       ]);
     });
-    if (blobId) await storage.delete(tenant.id, blobId).catch(() => undefined);
+    if (blobId) await discardBlob(storage, tenant.id, blobId, "object deleted");
   }
 
   async function createShare(tenant, bucket, objectKey, ttlSeconds, extra = {}) {
