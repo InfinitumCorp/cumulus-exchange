@@ -1,5 +1,37 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 86 (overnight builder, round 35 of the 12h brief)
+
+### Done
+- **Triage only. No product code changed.** Re-read the brief, STORE-LAUNCH-RULES §0 to §5 and the open list, then ran the gates.
+  - STORE-LAUNCH-RULES §0 (Cognito, brief top priority): still clean. `git grep -i cognito` outside this log hits only the
+    guard `src/lib/auth/no-cognito.test.ts`, negative tests, the deletion-page test and the `test` script name in `package.json`.
+  - §1 sign-in copy: `SIGN_IN_METHODS_NOTE` names Google and Apple, and `src/lib/auth/social-providers.ts` is still not wired
+    to any screen (direct buttons wait on the Cumulus ID `provider` hint in infinitum-nexus).
+  - §2: the public `/account/delete` page exists (round 73). The in-app Delete account control still needs the ID deletion API.
+  - Brief hard rules: Russia-mirror issuer setting (`CID_ISSUER`) is present and tested. Amplitude and CSP unchanged (no CSP
+    exists to extend).
+  - TODO/FIXME/placeholder sweep of `src/`, `cloud/`, `server/`, `scripts/`, `docs/`: only the og.grok.me placeholder-card logic
+    and the Postgres test name. No unfinished code.
+
+### Why nothing was built
+- Same blockers as rounds 68 to 85. §1 direct buttons need the ID `provider` hint; §2 in-app deletion needs the ID API; §3
+  in-app privacy link needs a Settings or About placement (a layout change the brief forbids); §5 HRVST needs William's decision.
+- Product calls still open, not changed: settled-payout revoke case (round 51), `suggestPrice` median, `dollarsToCents`
+  rounding (`toFixed(2)`), `@conjure` fullwidth at sign.
+
+### Gates on this round
+- `npm run typecheck`: clean (`tsc --noEmit`, no output).
+- `npm run lint`: clean (`eslint .`, no output).
+- `npm test`: node suite 210 pass, 0 fail, 8 skipped (environment-gated, as before); strip-types 287/287; cloud 130/130.
+- `npm run build` not run (chains `db:migrate`, which the brief forbids). No browser check (no preview servers on 8080 or
+  20128, per the brief).
+- `src/routeTree.gen.ts` was already modified in the working tree before this round and is not part of this commit.
+
+### Not done / open (unchanged from round 85)
+- Store §1 direct Google and Apple buttons, §2 in-app Delete account, §3 in-app privacy link and native privacy items,
+  §4 platform items, §5 HRVST consent gate. See "Why nothing was built" above.
+
 ## Round 85 (overnight builder, round 34 of the 12h brief)
 
 ### Done
