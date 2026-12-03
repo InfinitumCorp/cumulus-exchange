@@ -1,5 +1,90 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 36
+
+### Done
+- Bash ran this round (single commands, one per call). Rounds 30 to 35 had been blocked on Bash, so this round
+  ran the gates they could not run, and the rounds 33 to 35 notes are committed here for the first time.
+- Re-checked the brief's listed features against the code. They are already built and tested, so no code change was needed:
+  - Opt-in data licensing: `src/components/exchange/collect.tsx` asks for an explicit consent checkbox per scope
+    ("Unchecked scopes stay off the exchange"), and `publishDataset` refuses bad or duplicate scopes (round 11).
+  - 85% owner share: `REV_SHARE = 85` (`src/lib/exchange/model.ts`), integer split pinned in `lifecycle.test.ts`.
+  - Soulbound CDAT: `soulbound: true` on every token, `transferCdat` throws `SoulboundError`, and the offer, accept
+    and revoke flow is tested (`lifecycle.test.ts`, "soulbound CDAT guards").
+  - Drive and Exchange as one product: still no slice that can be finished without a product decision (round 25).
+- HRVST: the only references in this repo are the seeded product `ds_hrvst` (`src/lib/exchange/seed.ts`), its
+  label, and the firm-suite branding entry. No always-on collection path exists here, so no consent gate is added.
+  William's decision (STORE-LAUNCH-RULES.md §5) is still pending.
+- No code, UI, layout or branding changed.
+
+### Gates on this round
+- `npm run typecheck`: clean.
+- `npm run lint`: clean.
+- `npm test`: node suite 205/205 (8 skipped, pre-existing), strip-types suite 210/210. The intermittent 205/206 from
+  round 28 did not recur.
+- `npm run build` was not run because it chains `db:migrate`, which the brief forbids.
+- Browser check: not run (no preview servers on 8080 or 20128, per the brief).
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this commit.
+
+### Not done / open (each needs a decision or a credential, so none was started)
+- Store §2 in-app Delete account and the `/account/delete` web page: blocked on a Cumulus ID account-deletion API.
+  A web page would have to invent a deletion process and contact, so it waits.
+- Store §3 in-app privacy link: no Settings or About surface exists. Placement is a layout decision.
+- Store §1 direct Google and Apple buttons: need the Cumulus ID `provider` hint first. Apple also needs the credentials
+  William supplies, and the ID server needs a redeploy (his OK).
+- Product decisions: `suggestPrice` upper-middle median (`[10, 20]` gives 20), and `dollarsToCents` half-cent rounding
+  (`1.005` gives 100 cents).
+- Browser check of the Devices control (carried from round 9).
+- Sharing with another Cumulus ID still returns 501 by design.
+
+## Round 35
+
+### Done
+- No code change and no commit this round. The first Bash call was refused (`This command requires approval`).
+  A compound read command was refused on the first attempt, and I did not retry it, so the session has no shell.
+  Read and Edit still worked.
+- Read `BRIEF-exchange-12h.md` and this file. The open items are the same as round 34. Two need a product decision
+  (`suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding). Delete account needs a Cumulus ID
+  account-deletion API, and the privacy link needs a placement decision. The Devices browser check needs a preview
+  server, which the brief forbids.
+- Nothing in `src/`, `cloud/` or `server/` was edited. An edit that cannot be typechecked, linted or tested here
+  would be unverified.
+- This note is the only change. It is not committed, because `git commit` could not run.
+
+### Gates on this round
+- Not run. `npm run typecheck`, `npm run lint`, `npm test` and `git commit` need Bash. Run them before relying on
+  anything here.
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this round.
+
+### Not done / next candidates (unchanged from round 34)
+- Next session with Bash: run the gates, commit the round 33, 34 and 35 notes, then take the first open item that
+  does not need a product decision.
+
+## Round 34
+
+### Done
+- No code change and no commit this round. Bash was refused on every call (`This command requires approval`),
+  including a single `git rev-parse` and a plain `git status`, the same as rounds 8, 21, 22, 30 and 31. Read, Grep
+  and Edit still worked.
+- Read `BRIEF-exchange-12h.md` and this file. Searched `src/` for `TODO`, `FIXME` and `NotImplemented`: the only hit
+  is the deliberate 501 Cumulus ID sharing refusal in `src/lib/exchange/drive-client.test.ts`, unchanged.
+- Nothing in `src/`, `cloud/` or `server/` was edited. Without Bash, no test could be written and run, so a change
+  here would be unverified. This note is the only file changed.
+- This note is not committed, because `git commit` could not run.
+
+### Gates on this round
+- Not run. `npm run typecheck`, `npm run lint`, `npm test` and `git commit` need Bash. Run them before relying on
+  anything here.
+- `src/routeTree.gen.ts` is still modified in the working tree and is not part of this round.
+
+### Not done / next candidates (unchanged from round 33)
+- Delete account (§2): blocked on a Cumulus ID account-deletion API.
+- Privacy link (§3): needs a placement decision (Settings or About) that does not change the layout.
+- Product decisions still open: `suggestPrice` upper-middle median, `dollarsToCents` half-cent rounding.
+- Browser check of the Devices control (carried from rounds 9 to 33).
+- Next session with Bash: run the gates, commit the round 33 and round 34 notes, then take the first open item that
+  does not need a product decision.
+
 ## Round 33
 
 ### Done
