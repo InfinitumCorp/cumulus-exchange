@@ -1,5 +1,37 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 151 (overnight builder, round 20 of the 12-hour brief)
+
+### Done
+- **Gates run on the working tree (HEAD `dae85a3`).** `npm run typecheck` and `npm run lint` are clean.
+  `npm test` exits green: node suite 224 tests / 216 pass / 0 fail / 8 skipped (environment-gated);
+  strip-types suite 291 / 291; cloud suite 140 / 140. `npm run build` was not run because it chains
+  `db:migrate`, which the brief forbids.
+- **Top-priority Cognito removal (STORE-LAUNCH-RULES §0) re-checked.** A case-insensitive search outside
+  `node_modules` finds only the guard and negative tests (`src/lib/auth/no-cognito.test.ts`,
+  `src/lib/auth/social-providers.test.ts`, `src/lib/auth/cumulus-id.test.ts`, `cloud/test/cid-auth.test.mjs`,
+  `scripts/account-delete-page.test.mjs`), the test script name in `package.json`, and this log. No change.
+- **§1 sign-in copy re-checked.** `SIGN_IN_METHODS_NOTE` in `src/lib/auth/cumulus-id.ts` names Google and Apple
+  on the sign-in screen, and `social-providers.ts` shows a direct Google or Apple button only when the server lists
+  it. No change.
+
+### Still blocked, not built this round
+- §2 in-app Delete account: no control exists in `src/`, and this repo has no deletion endpoint (no
+  `account/delete`, `delete-account` or `deleteAccount` route in `src/` or `cloud/`). The Cumulus ID deletion call
+  lives in infinitum-nexus, outside this clone. The placement (Settings, then Account) is still William's decision.
+  The public deletion page (`landing/public/account/delete/index.html`) exists and is tested.
+- §1 direct Google and Apple buttons: need the `provider` hint in infinitum-nexus `packages/cid`.
+- §5 HRVST consent gate: William's decision. HRVST code is not changed.
+- §3 and §4 native items: this repo has no iOS or Android project.
+
+### Working-tree note
+- `src/routeTree.gen.ts` shows as modified. It is generator output and is not part of this commit.
+
+### Next step
+- No code-only store item is unblocked in this clone. William to decide: the Settings or Account placement for
+  Delete account, the Cumulus ID deletion endpoint, the `provider` hint, Apple credentials and redeploy, the HRVST
+  consent gate, and the two money rules from round 150.
+
 ## Round 150 (overnight builder, round 19 of the 12-hour brief)
 
 ### Done
