@@ -1,5 +1,28 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 132 (overnight builder, round 43 of the EXCHANGE 48-hour build)
+
+### Done
+- **Gates re-run from this clone. All green.** `npm run typecheck` clean. `npm run lint` clean (no output, exit 0).
+  `npm test`: node 224 tests, 216 pass / 0 fail / 8 skipped (environment-gated); strip-types 290 / 290; cloud 140 / 140.
+  `npm run build` not run (it chains `db:migrate`, which the brief forbids).
+- **Stale "next candidates" corrected by reading the code.** Two items listed as open in earlier rounds are already done:
+  - *Partial scope withdrawal read gate* (round 3 open finding). `setScope` marks a narrowed license `narrowed: true`
+    (`src/lib/exchange/lifecycle.ts`, around line 599) and `readRows` refuses it with `TenantIsolationError` (around line 156).
+    The model comment in `src/lib/exchange/model.ts` (around line 135) says it fails closed. Tests already pin this
+    (`src/lib/exchange/lifecycle.test.ts`: "regranting the withdrawn scope does not restore a narrowed CDAT's reads" and
+    "an offer narrowed by a withdrawal can be accepted, but its licensee reads nothing"). So the finding is resolved in code.
+  - *Drive "sign out this device" control* (round 2 open item). `src/components/exchange/drive.tsx` loads
+    `op=sessions` and calls `signOutDevice` → `op: "revoke-session"`, wired to a button in the existing device list.
+    Covered by `src/lib/drive/parity.test.ts` (run via `npm run test:drive`).
+- No product code, test or layout was edited this round. The only change is this note.
+
+### Still open (needs William, unchanged)
+- In-app Delete account (§2) and the in-app privacy link (§3): Settings or About placement, plus the Cumulus ID deletion call.
+- Failed-delete policy (`cloud/src/drive.mjs` `deleteObject`), `dollarsToCents` sub-cent rounding, `suggestPrice` even-count rule.
+- Sharing with another Cumulus ID still returns 501 by design (`src/lib/exchange/drive-client.ts`).
+- `src/routeTree.gen.ts` was already modified before this round and is left out of the commit.
+
 ## Round 131 (overnight builder, round 42 of the EXCHANGE 48-hour build)
 
 ### Done
