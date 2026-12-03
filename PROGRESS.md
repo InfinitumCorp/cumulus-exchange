@@ -1,5 +1,33 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 156 (overnight builder, round 2 of the exchange build)
+
+### Done
+- **Gates run on the working tree (HEAD `ce426b7`). No product code changed.**
+  - `npm run typecheck`: clean. `npm run lint`: clean (no output).
+  - `npm test`: node suite 224 tests / 216 pass / 0 fail / 8 skipped (environment-gated); strip-types suite 291 / 291;
+    cloud suite 140 / 140; 0 `not ok` lines.
+  - `npm run build` not run, because it chains `db:migrate`, which the brief forbids.
+- **Account menu location checked.** The account menu (sign-in, sign-out and any account items) is rendered by the
+  external Cumulus ID bar, `https://id.cumuluscloud.app/id/bar.js`. `src/components/cumulus-bar.tsx` only loads it and
+  passes `/login` and `/logout`. It sends no menu items. So an in-app **Delete account** or **privacy link** may belong
+  in that bar's menu, which lives in infinitum-nexus, not in this clone. No bar menu option is documented in this repo
+  (`docs/` has no bar integration notes), so none was invented here.
+- **Content Security Policy checked.** No `connect-src` or CSP is defined anywhere in the repo (outside `node_modules`).
+  The brief's Amplitude CSP rule therefore has nothing to change.
+- **`docs/play-data-safety.md` re-read against the code.** Its mechanical guard test (`scripts/play-data-safety.test.mjs`)
+  passes in the node suite. No change.
+
+### Still blocked (not built this round)
+- §2 in-app Delete account: needs the Cumulus ID deletion call (infinitum-nexus) and a placement decision. The
+  placement may be the external bar's menu, so the decision is also whether that bar gets the item.
+- §3 in-app privacy link: needs a placement decision. Same external-bar question as above.
+- §1 direct Google and Apple buttons, §4 native items, §5 HRVST consent gate: unchanged from round 155.
+
+### Next step
+- Ask William whether the Delete account and privacy-link items go in the Cumulus ID bar (infinitum-nexus) or in this app.
+  Either answer unblocks the next code-only increment.
+
 ## Round 155 (overnight builder, round 1 of the exchange round-robin)
 
 ### Done
