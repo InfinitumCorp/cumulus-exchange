@@ -1,5 +1,38 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 82 (overnight builder, round 31 of the 12h brief)
+
+### Done
+- **Triage only. No product code changed.** Re-read the brief and STORE-LAUNCH-RULES §0 to §5, then swept the repo.
+  - STORE-LAUNCH-RULES §0 (Cognito, brief top priority): still clean. `src/lib/auth/no-cognito.test.ts` is the guard.
+  - TODO, FIXME and stub sweep of `cloud/`, `server/`, `scripts/` and `src/` (excluding tests): no unfinished code. The only hits
+    are placeholder-text copy, the `og.grok.me` placeholder-card logic in `scripts/brand-check.mjs` and `scripts/grok-pwa-shared.mjs`,
+    and the 501 `NotImplemented` for sharing with another Cumulus ID (tested in `src/lib/exchange/drive-client.test.ts`).
+  - Store §3 in-app privacy link: the app has no Settings, About or footer surface (`git grep -i "footer|settings"` in
+    `src/components` and `src/routes` finds none). The only privacy link is on the landing page. Adding a surface would be a layout
+    change the brief forbids.
+  - Store §2 account deletion: the web page `landing/public/account/delete/index.html` exists and is pinned by
+    `scripts/account-delete-page.test.mjs`. The in-app control still needs the account-deletion API in `infinitum-nexus`.
+
+### Why nothing was built
+- The remaining store items each need one of: a Cumulus ID change in `infinitum-nexus` (provider hint, account-deletion API), a
+  credential only William can supply, a layout change the brief forbids, or William's HRVST decision (§5).
+- The product calls listed in round 80 are still open decisions, not bugs: settled-payout revoke case (round 51),
+  `suggestPrice` median, `dollarsToCents` rounding (`toFixed(2)`), `@conjure` fullwidth at sign, partial scope withdrawal read
+  gate (round 3). Changing any of them now would bake in an undecided outcome.
+
+### Gates on this round
+- `npm run typecheck`: clean (`tsc --noEmit`, no output).
+- `npm run lint`: clean (`eslint .`, no output).
+- `npm test`: node suite 210 pass, 0 fail, 8 skipped (environment-gated, as before); strip-types 281/281; cloud 130/130.
+- `npm run build` not run (chains `db:migrate`, which the brief forbids). No browser check (no preview servers on 8080 or
+  20128, per the brief).
+- `src/routeTree.gen.ts` was already modified in the working tree before this round and is not part of this commit.
+
+### Not done / open (unchanged from round 81)
+- Store §1 direct Google and Apple buttons, §2 in-app Delete account, §3 in-app privacy link and native privacy items,
+  §4 platform items, §5 HRVST consent gate. See "Why nothing was built" above.
+
 ## Round 81 (overnight builder, round 29 of the 12h brief)
 
 ### Done
