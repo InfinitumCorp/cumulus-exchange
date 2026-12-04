@@ -1,5 +1,45 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 158 (Claude Code session on DESKTOP-TUMOL3M, 4 Dec 2026)
+
+### Done
+- **Partial scope withdrawal read gate, decision 1 (option b)** (`src/lib/exchange/model.ts`,
+  `src/lib/exchange/lifecycle.ts`). Each dataset row can carry a scope tag (`rowScopes`, aligned by index).
+  `readRows` now filters a narrowed licensee's reads to rows tagged with a scope the license still holds.
+  Rules: whole license reads every row (untagged included); a narrowed license never reads an untagged row;
+  a license with no scopes reads nothing; all scopes withdrawn revokes the CDAT, so reads throw as before.
+  `publishDataset` validates tags: one entry per row, each tag an opted-in scope or null.
+  Tests in `src/lib/exchange/lifecycle.test.ts`: full license, one scope withdrawn, all scopes withdrawn,
+  untagged rows, narrowed offer, regrant does not widen, publish validation.
+- **Cognito removal, section 0**: verified complete. No Cognito sign-in path, setting, dependency or doc remains
+  outside tests. The remaining "cognito" strings are negative tests (`no-cognito.test.ts`,
+  `social-providers.test.ts`) and one rejected-issuer fixture in `cloud/test/cid-auth.test.mjs`.
+
+### Decisions applied
+- **Decision 4, HRVST consent gate (section 5):** this app contains no HRVST collection code. `hrvst` appears
+  only as a product label (`model.ts`) and one seeded sample listing (`seed.ts`, `ds_hrvst`). No gate is
+  needed here. Store-review note: the seeded HRVST listing presents HRVST-labelled data as a sellable product,
+  so review should not treat it as collection evidence either way.
+
+### Blocked, needs a placement decision (not built)
+- **Decision 2, in-app Delete account control, and decision 3, Privacy policy link.** This app has no
+  Settings screen, no About screen and no footer. The only navigation is the header nav (`app.tsx`) and the
+  Cumulus ID account bar, which is external. Adding a Settings screen or a footer is a layout change, which the
+  brief rules out. The request target is already built (`src/lib/auth/account-deletion.ts`). The privacy URL to
+  use is `https://infinitumcorporation.ai/privacy-policy`, the link already in the landing footer. Needed from
+  William: where the Settings or Account entry should go.
+- **Drive sign-out-this-device control:** the `revoke-session` route exists (round 2) but no UI calls it. It
+  still needs a placement inside the existing Drive layout.
+
+### Environment
+- The worktree had no `node_modules`. `npm ci` was run to install the declared dependencies. `npm run typecheck`
+  is clean after the change.
+
+### Gates on this round
+- `npm run typecheck`: clean.
+- Lifecycle suite (`src/lib/exchange/lifecycle.test.ts`): 41 / 41 pass.
+- `npm run build` not run (chains `db:migrate`, which the brief forbids). Full `npm test` not re-run this round.
+
 ## Round 157 (overnight builder, round 3 of the exchange build)
 
 ### Done
