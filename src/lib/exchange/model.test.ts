@@ -41,7 +41,8 @@ function token(overrides: Partial<CdatToken> = {}): CdatToken {
     terms: "30d",
     amountUsd: 10,
     issuedAt: new Date(NOW - DAY).toISOString(),
-    expiresAt: new Date(NOW + DAY).toISOString(),
+    // canRead reads the real clock, so the default token must stay live relative to it.
+    expiresAt: new Date(Date.now() + DAY).toISOString(),
     burned: false,
     soulbound: true,
     transferable: false,
