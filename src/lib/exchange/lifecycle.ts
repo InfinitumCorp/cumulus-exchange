@@ -146,25 +146,38 @@ export function recordRejectedTransfer(
   };
 }
 
-function isNarrowed(books: Books, tokenId: string): boolean {
-  return books.licenses.some((license) => license.cdatTokenId === tokenId && license.narrowed === true);
-}
-
+/**
+ * The rows a person may read. The owner reads everything. A licensee reads every row while a
+ * license is whole. Once the owner withdraws a scope, the license is narrowed, and the licensee
+ * reads only rows tagged with a scope the license still holds. Untagged rows are never readable
+ * through a narrowed license, and a license with no scopes left reads nothing.
+ */
 export function readRows(books: Books, actorCid: string, datasetId: string): SampleRow[] {
   const dataset = requireDataset(books, datasetId);
   if (dataset.ownerCid === actorCid) return dataset.rows.map((row) => ({ ...row }));
-  // A CDAT whose license was narrowed by a scope withdrawal no longer reads the dataset.
-  const licensed = books.tokens.some(
+  const activeTokens = books.tokens.filter(
     (token) =>
       token.datasetId === datasetId &&
       token.licensee === actorCid &&
       token.soulbound === true &&
       token.transferable === false &&
-      isActiveToken(token) &&
-      !isNarrowed(books, token.tokenId),
+      isActiveToken(token),
   );
-  if (!licensed) throw new TenantIsolationError(actorCid, dataset.ownerCid);
-  return dataset.rows.map((row) => ({ ...row }));
+  if (activeTokens.length === 0) throw new TenantIsolationError(actorCid, dataset.ownerCid);
+  let whole = false;
+  const readable = new Set<string>();
+  for (const token of activeTokens) {
+    const license = books.licenses.find((item) => item.cdatTokenId === token.tokenId);
+    if (license && license.narrowed !== true) whole = true;
+    else if (license) for (const scope of license.scopes) readable.add(scope);
+  }
+  if (whole) return dataset.rows.map((row) => ({ ...row }));
+  return dataset.rows
+    .filter((_, index) => {
+      const tag = dataset.rowScopes?.[index];
+      return typeof tag === "string" && readable.has(tag);
+    })
+    .map((row) => ({ ...row }));
 }
 
 export function recordExistingListing(books: Books, dataset: Dataset, at = dataset.createdAt): Books {
@@ -230,6 +243,8 @@ export function publishDataset(
     title: string;
     description: string;
     rows: SampleRow[];
+    /** Optional scope tag per input row, aligned by index. Omit to publish untagged rows. */
+    rowScopes?: Array<string | null>;
     scopes: string[];
     licenseTerms: string;
     priceUsd: number;
@@ -247,6 +262,15 @@ export function publishDataset(
   const scopes = [...new Set(input.scopes)];
   for (const scope of scopes) {
     if (!SCOPE_NAME.test(scope)) throw new LifecycleError(`Invalid scope name: ${JSON.stringify(scope)}`);
+  }
+  const rowScopes = input.rowScopes ? input.rowScopes.slice() : undefined;
+  if (rowScopes && rowScopes.length !== input.rows.length) {
+    throw new LifecycleError("Each row needs a scope tag entry (or null)");
+  }
+  for (const tag of rowScopes ?? []) {
+    if (tag !== null && !scopes.includes(tag)) {
+      throw new LifecycleError(`Row scope ${JSON.stringify(tag)} is not one of the opted-in scopes`);
+    }
   }
   const rows = applyRecipe(input.rows, input.recipe);
   const columns = columnsOf(rows);
@@ -266,6 +290,7 @@ export function publishDataset(
     schema: columns.join(","),
     columns,
     rows,
+    ...(rowScopes ? { rowScopes } : {}),
     sizeEstimate: rows.length * 1200,
     privacyLevel: "aggregated",
     licenseTerms: input.licenseTerms,

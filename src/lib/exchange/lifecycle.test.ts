@@ -52,6 +52,7 @@ function sample(owner = "cid_alex"): Dataset {
     revSharePct: REV_SHARE,
     status: "listed",
     createdAt: "2026-11-01T00:00:00.000Z",
+    rowScopes: ["usage_metrics", "workflow_stats"],
     scopes: ["usage_metrics", "workflow_stats"],
     region: "iad",
     modality: "aggregate",
@@ -217,7 +218,17 @@ describe("consent", () => {
 });
 
 describe("partial withdrawal read gate", () => {
-  it("a licensee loses read access when the owner withdraws one scope from an accepted CDAT", () => {
+  it("a full license reads every row, including untagged rows", () => {
+    const untagged = { ...sample(), id: "ds_untagged" };
+    delete (untagged as Partial<Dataset>).rowScopes;
+    let books = recordExistingListing(emptyBooks(), untagged);
+    books = offerLicense(books, { actorCid: "cid_harbor", datasetId: "ds_untagged", at: "2026-11-05T00:00:00.000Z" });
+    const offer = books.licenses[0];
+    books = acceptLicense(books, { actorCid: "cid_alex", licenseId: offer?.id ?? "", at: "2026-11-05T01:00:00.000Z" });
+    assert.equal(readRows(books, "cid_harbor", "ds_untagged").length, 2);
+  });
+
+  it("one withdrawn scope leaves the licensee only the rows tagged with the scope still held", () => {
     let books = recordExistingListing(emptyBooks(), sample());
     books = offerLicense(books, { actorCid: "cid_harbor", datasetId: "ds_unit", at: "2026-11-05T00:00:00.000Z" });
     const offer = books.licenses[0];
@@ -233,8 +244,35 @@ describe("partial withdrawal read gate", () => {
     });
     assert.equal(books.licenses[0]?.phase, "accepted");
     assert.equal(books.tokens[0]?.burned, false);
-    assert.throws(() => readRows(books, "cid_harbor", "ds_unit"), TenantIsolationError);
+    assert.deepEqual(readRows(books, "cid_harbor", "ds_unit"), [{ category: "photos", count: 2 }]);
     assert.equal(readRows(books, "cid_alex", "ds_unit").length, 2);
+  });
+
+  it("untagged rows are not readable through a narrowed license", () => {
+    const untagged = { ...sample(), id: "ds_untagged" };
+    delete (untagged as Partial<Dataset>).rowScopes;
+    let books = recordExistingListing(emptyBooks(), untagged);
+    books = offerLicense(books, { actorCid: "cid_harbor", datasetId: "ds_untagged", at: "2026-11-05T00:00:00.000Z" });
+    const offer = books.licenses[0];
+    books = acceptLicense(books, { actorCid: "cid_alex", licenseId: offer?.id ?? "", at: "2026-11-05T01:00:00.000Z" });
+    books = setScope(books, {
+      actorCid: "cid_alex",
+      datasetId: "ds_untagged",
+      scope: "workflow_stats",
+      grant: false,
+      at: "2026-11-05T02:00:00.000Z",
+    });
+    assert.deepEqual(readRows(books, "cid_harbor", "ds_untagged"), []);
+  });
+
+  it("all scopes withdrawn: the licensee reads nothing", () => {
+    let books = recordExistingListing(emptyBooks(), sample());
+    books = offerLicense(books, { actorCid: "cid_harbor", datasetId: "ds_unit", at: "2026-11-05T00:00:00.000Z" });
+    const offer = books.licenses[0];
+    books = acceptLicense(books, { actorCid: "cid_alex", licenseId: offer?.id ?? "", at: "2026-11-05T01:00:00.000Z" });
+    books = setScope(books, { actorCid: "cid_alex", datasetId: "ds_unit", scope: "workflow_stats", grant: false, at: "2026-11-05T02:00:00.000Z" });
+    books = setScope(books, { actorCid: "cid_alex", datasetId: "ds_unit", scope: "usage_metrics", grant: false, at: "2026-11-05T03:00:00.000Z" });
+    assert.throws(() => readRows(books, "cid_harbor", "ds_unit"), TenantIsolationError);
   });
 
   it("regranting the withdrawn scope does not restore a narrowed CDAT's reads", () => {
@@ -258,10 +296,10 @@ describe("partial withdrawal read gate", () => {
       at: "2026-11-05T03:00:00.000Z",
     });
     assert.deepEqual(books.licenses[0]?.scopes, ["usage_metrics"]);
-    assert.throws(() => readRows(books, "cid_harbor", "ds_unit"), TenantIsolationError);
+    assert.deepEqual(readRows(books, "cid_harbor", "ds_unit"), [{ category: "photos", count: 2 }]);
   });
 
-  it("an offer narrowed by a withdrawal can be accepted, but its licensee reads nothing", () => {
+  it("an offer narrowed by a withdrawal can be accepted, and its licensee reads only the scope it kept", () => {
     let books = recordExistingListing(emptyBooks(), sample());
     books = offerLicense(books, { actorCid: "cid_harbor", datasetId: "ds_unit", at: "2026-11-05T00:00:00.000Z" });
     books = setScope(books, {
@@ -275,7 +313,7 @@ describe("partial withdrawal read gate", () => {
     assert.ok(offer);
     books = acceptLicense(books, { actorCid: "cid_alex", licenseId: offer.id, at: "2026-11-05T02:00:00.000Z" });
     assert.equal(books.licenses[0]?.phase, "accepted");
-    assert.throws(() => readRows(books, "cid_harbor", "ds_unit"), TenantIsolationError);
+    assert.deepEqual(readRows(books, "cid_harbor", "ds_unit"), [{ category: "photos", count: 2 }]);
   });
 
   it("regranting a withdrawn scope does not widen a narrowed offer before it is accepted", () => {
@@ -300,7 +338,29 @@ describe("partial withdrawal read gate", () => {
     assert.equal(offer?.narrowed, true);
     books = acceptLicense(books, { actorCid: "cid_alex", licenseId: offer?.id ?? "", at: "2026-11-05T03:00:00.000Z" });
     assert.deepEqual(books.licenses[0]?.scopes, ["usage_metrics"]);
-    assert.throws(() => readRows(books, "cid_harbor", "ds_unit"), TenantIsolationError);
+    assert.deepEqual(readRows(books, "cid_harbor", "ds_unit"), [{ category: "photos", count: 2 }]);
+  });
+
+  it("publish rejects row tags that are not opted-in scopes or do not line up with the rows", () => {
+    const base = {
+      actorCid: "cid_alex",
+      product: "cumulus" as const,
+      title: "t",
+      description: "d",
+      rows: [{ category: "photos", count: 2 }],
+      scopes: ["usage_metrics"],
+      licenseTerms: "CDAT-research-1y",
+      priceUsd: 1,
+      region: "iad" as const,
+      modality: "aggregate" as const,
+      topics: {},
+      recipe: { drop: [], redact: [], bucket: [] },
+      at: "2026-11-06T00:00:00.000Z",
+    };
+    assert.throws(() => publishDataset(emptyBooks(), { ...base, rowScopes: ["workflow_stats"] }), LifecycleError);
+    assert.throws(() => publishDataset(emptyBooks(), { ...base, rowScopes: [] }), LifecycleError);
+    const ok = publishDataset(emptyBooks(), { ...base, rowScopes: ["usage_metrics"] });
+    assert.deepEqual(ok.datasets[0]?.rowScopes, ["usage_metrics"]);
   });
 });
 

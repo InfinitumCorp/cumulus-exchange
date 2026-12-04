@@ -32,6 +32,12 @@ export interface Dataset {
   schema: string;
   columns: string[];
   rows: SampleRow[];
+  /**
+   * The scope each row was contributed under, aligned to `rows` by index. A missing or null entry
+   * is an untagged row. A narrowed license reads only rows tagged with a scope it still holds, so
+   * untagged rows are never readable through a narrowed license (fail closed).
+   */
+  rowScopes?: Array<string | null>;
   sizeEstimate: number;
   privacyLevel: PrivacyLevel;
   licenseTerms: string;
