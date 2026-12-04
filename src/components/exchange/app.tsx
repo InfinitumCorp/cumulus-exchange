@@ -10,6 +10,7 @@ import { MarketView } from "@/components/exchange/market";
 import { QueryView } from "@/components/exchange/query";
 import { HTMLSelect } from "@blueprintjs/core";
 import { CumulusBar } from "@/components/cumulus-bar";
+import { LegalFooter } from "@/components/legal-footer";
 import { cidClientIdForOrigin } from "@/lib/auth/cumulus-id";
 import { money, PREVIEW_TENANTS } from "@/lib/exchange/model";
 import { session, useExchange, type View } from "@/lib/exchange/store";
@@ -96,6 +97,7 @@ export function ExchangeApp() {
           {view === "query" && <QueryView />}
           {view === "collect" && <CollectView />}
           {view === "home" && <FirmSuite product="cumulus-exchange" />}
+          <LegalFooter />
         </main>
       </div>
       <nav className="tabbar" aria-label="Cumulus://Cloud">

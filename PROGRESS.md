@@ -1,5 +1,30 @@
 # PROGRESS — Cumulus Exchange build (branch feat/exchange-build-2026-12-03)
 
+## Round 159 (Claude Code on DESKTOP-TUMOL3M, 4 Dec 2026)
+
+### Done
+- **Decision 2 and 3 built: in-app Delete account and privacy link** (`src/components/legal-footer.tsx`,
+  mounted at the end of the scrolling content in `src/components/exchange/app.tsx`). The shell layout does not change.
+  - "Privacy policy" link to `https://infinitumcorporation.ai/privacy-policy`, the URL the landing footer already uses.
+  - "Delete account" appears only for a signed-in account, never the dev fallback. It asks for confirmation
+    (`ACCOUNT_DELETION_CONFIRMATION`), then opens the existing request mailto (`accountDeletionMailto()`). It deletes nothing itself.
+  - After confirming, it says the request is ready to send, nothing is deleted until confirmed, and links the web deletion page.
+  - Placement note: the app has no Settings or About screen, so the row sits at the foot of the main content. This is the one
+    placement choice made here; move it if William prefers another spot.
+  - Limit: a mailto cannot confirm receipt. The copy says what is true rather than claiming the request was received.
+- **Tests** (`src/lib/auth/account-deletion.test.ts`): privacy URL matches the landing footer, web deletion URL, the row is mounted,
+  Delete account is hidden for the dev fallback, confirmation precedes the request, and no network call is made.
+- **Earlier uncommitted fix committed** (`180e801`): clock-dependent CDAT expiry fixture in `model.test.ts`.
+
+### Already built (checked, no change needed)
+- **Drive sign-out-this-device**: the Devices button lists sessions and each row signs that device out through `revoke-session`
+  (`src/components/exchange/drive.tsx`). The earlier "no UI calls it" note is out of date.
+- **Sign-in screen naming Google and Apple**: `SIGN_IN_METHODS_NOTE` already reads "Use your Cumulus ID, Google or Apple account."
+
+### Gates on this round
+- `npm run typecheck`: clean. `npm run lint`: clean. `npm test`: exit 0.
+- `npm run build` not run (chains `db:migrate`, which the brief forbids).
+
 ## Round 158 (Claude Code session on DESKTOP-TUMOL3M, 4 Dec 2026)
 
 ### Done
@@ -38,7 +63,10 @@
 ### Gates on this round
 - `npm run typecheck`: clean.
 - Lifecycle suite (`src/lib/exchange/lifecycle.test.ts`): 41 / 41 pass.
-- `npm run build` not run (chains `db:migrate`, which the brief forbids). Full `npm test` not re-run this round.
+- `npm test`: all suites pass (strip-types suite, node suite and cloud suite 140/140). `npm run lint`: clean.
+- Fixed a clock-dependent fixture in `src/lib/exchange/model.test.ts`: the default CDAT expiry was a fixed 2026-12-04 instant, which `canRead` (real clock) saw as expired. It now expires one day after the real clock.
+- `cloud/` has its own manifest: `npm ci` was run there too, so `@aws-sdk/client-s3` is present for the cloud suite.
+- `npm run build` not run (chains `db:migrate`, which the brief forbids).
 
 ## Round 157 (overnight builder, round 3 of the exchange build)
 

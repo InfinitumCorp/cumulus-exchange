@@ -662,3 +662,21 @@ body {
     animation: none !important;
   }
 }
+@layer components {
+  .legal-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1.25rem;
+    border-top: 1px solid var(--color-line);
+    padding: 0.9rem 1rem;
+    font-size: 0.875rem;
+  }
+
+  .legal-footer-confirm {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    flex-basis: 100%;
+  }
+}

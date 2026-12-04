@@ -34,3 +34,18 @@ export const ACCOUNT_DELETION_CONFIRMATION = {
   confirmLabel: "Request deletion",
   cancelLabel: "Cancel",
 } as const;
+
+/** Privacy policy the app links in-app (STORE-LAUNCH-RULES §3). Same URL as the landing site footer. */
+export const PRIVACY_POLICY_URL = "https://infinitumcorporation.ai/privacy-policy";
+
+/** Public web deletion page (Google Play requires a web URL for deletion requests). */
+export const ACCOUNT_DELETION_WEB_URL = "https://cumuluscloud.app/account/delete";
+
+/**
+ * What the person sees after the request is opened in their mail app. The app cannot
+ * tell whether the email was sent, so the copy says what is true: the request is ready,
+ * nothing is deleted yet, and the company replies to confirm.
+ */
+export const ACCOUNT_DELETION_NEXT_STEPS =
+  "Your deletion request is ready in your email app. Send it to finish. " +
+  "We reply to confirm it, and nothing is deleted until we confirm.";

@@ -8,6 +8,8 @@ import {
   ACCOUNT_DELETION_EMAIL,
   ACCOUNT_DELETION_PAGE_PATH,
   ACCOUNT_DELETION_SUBJECT,
+  ACCOUNT_DELETION_WEB_URL,
+  PRIVACY_POLICY_URL,
   accountDeletionMailto,
 } from "./account-deletion.ts";
 
@@ -56,5 +58,38 @@ describe("in-app account deletion request (STORE-LAUNCH-RULES §2)", () => {
   it("offers no Cognito or Amplify sign-in in its copy", () => {
     const copy = `${accountDeletionMailto()} ${Object.values(ACCOUNT_DELETION_CONFIRMATION).join(" ")}`;
     assert.doesNotMatch(copy, /cognito|amplify/i);
+  });
+});
+
+describe("in-app legal row (STORE-LAUNCH-RULES §2 and §3)", () => {
+  const landingFooter = readFileSync(path.join(repoRoot, "landing/public/index.html"), "utf8");
+  const footerSource = readFileSync(path.join(repoRoot, "src/components/legal-footer.tsx"), "utf8");
+  const appSource = readFileSync(path.join(repoRoot, "src/components/exchange/app.tsx"), "utf8");
+
+  it("links the privacy policy the landing site already publishes", () => {
+    assert.equal(PRIVACY_POLICY_URL, "https://infinitumcorporation.ai/privacy-policy");
+    assert.ok(landingFooter.includes(PRIVACY_POLICY_URL), "landing footer must use the same policy URL");
+  });
+
+  it("links the public web deletion page the app's request points to", () => {
+    assert.equal(ACCOUNT_DELETION_WEB_URL, "https://cumuluscloud.app/account/delete");
+    assert.ok(footerSource.includes("ACCOUNT_DELETION_WEB_URL"));
+  });
+
+  it("is mounted in the exchange app shell", () => {
+    assert.match(appSource, /import \{ LegalFooter \} from "@\/components\/legal-footer"/);
+    assert.match(appSource, /<LegalFooter \/>/);
+  });
+
+  it("only offers Delete account to a real signed-in account, never the dev fallback", () => {
+    assert.match(footerSource, /!current\.isDevFallback/);
+    assert.match(footerSource, /accountDeletionMailto\(\)/);
+  });
+
+  it("confirms before it opens the request, and deletes nothing itself", () => {
+    const confirmIndex = footerSource.indexOf("setConfirming(true)");
+    const sendIndex = footerSource.indexOf("window.location.href = accountDeletionMailto()");
+    assert.ok(confirmIndex > 0 && sendIndex > 0);
+    assert.doesNotMatch(footerSource, /fetch\(|DELETE/);
   });
 });
