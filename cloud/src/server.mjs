@@ -3,7 +3,7 @@ import { openDatabase } from "./db.mjs";
 import { createFilesystemDriver, createS3Driver } from "./storage.mjs";
 import { createCidVerifier, createKeycloakVerifier, createSupabaseVerifier } from "./auth.mjs";
 import { createDrive, createHandler } from "./drive.mjs";
-import { parseMasterKey } from "./crypto.mjs";
+import { parseLegacyKey, parseMasterKey } from "./crypto.mjs";
 import { assertNotLiveSupabase } from "./guard.mjs";
 import { loadConfig } from "./config.mjs";
 
@@ -20,7 +20,7 @@ export async function createServer(options) {
       storage = createS3Driver({ ...options.s3, loopbackOnly: options.s3.loopbackOnly === true });
       await storage.ensureBucket();
     } else {
-      storage = createFilesystemDriver(options.blobsDir);
+      storage = createFilesystemDriver(options.blobsDir, { masterKey: options.masterKey });
     }
   }
   const config = options.config ?? loadConfig(options.env ?? {});
@@ -49,6 +49,7 @@ export async function createServer(options) {
     db,
     storage,
     masterKey: options.masterKey,
+    legacyKey: options.legacyKey,
     shareSecret: options.shareSecret,
     limits: options.limits,
     now: options.now,
@@ -75,4 +76,9 @@ export async function createServer(options) {
 
 export function masterKeyFromEnv(env = process.env) {
   return parseMasterKey(env.CUMULUS_KMS_MASTER_KEY);
+}
+
+/** Optional 32-byte key from before inf512-v1, used only to open and migrate old objects. */
+export function legacyKeyFromEnv(env = process.env) {
+  return parseLegacyKey(env.CUMULUS_KMS_LEGACY_KEY);
 }

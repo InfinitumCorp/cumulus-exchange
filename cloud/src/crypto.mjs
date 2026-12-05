@@ -1,28 +1,33 @@
-import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createDecipheriv, createHash, createHmac } from "node:crypto";
 import { HttpError } from "./errors.mjs";
+import { context, ctEqual, hmac512, openRecord, parseMasterKey512, sealRecord, sha512 } from "./inf512.mjs";
 
+/** Legacy SHA-256 digests (64 hex) stay verifiable; new digests are SHA-512 (128 hex). */
 export function sha256(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-export function parseMasterKey(value) {
-  if (typeof value !== "string" || value.trim() === "") {
-    throw new Error("CUMULUS_KMS_MASTER_KEY is required (32 bytes, base64 or hex)");
-  }
-  const trimmed = value.trim();
-  const buf = /^[0-9a-fA-F]{64}$/.test(trimmed)
-    ? Buffer.from(trimmed, "hex")
-    : Buffer.from(trimmed, "base64");
-  if (buf.length !== 32) throw new Error("CUMULUS_KMS_MASTER_KEY must decode to 32 bytes");
-  return buf;
+export function digest(bytes) {
+  return sha512(bytes);
 }
 
-function wrapDek(master, dek) {
-  const nonce = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", master, nonce);
-  const body = Buffer.concat([cipher.update(dek), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  return `v1:${Buffer.concat([nonce, tag, body]).toString("base64")}`;
+export function digestMatches(bytes, stored) {
+  const expected = String(stored).length === 64 ? sha256(bytes) : sha512(bytes);
+  return ctEqual(expected, String(stored));
+}
+
+/** CUMULUS_KMS_MASTER_KEY is a 512-bit key: 64 bytes, base64 or hex. */
+export function parseMasterKey(value) {
+  return parseMasterKey512(value);
+}
+
+/** Optional 32-byte pre-inf512 key. It only opens old v1 envelopes so they can be migrated. */
+export function parseLegacyKey(value) {
+  if (!value) return null;
+  const trimmed = String(value).trim();
+  const buf = /^[0-9a-fA-F]{64}$/.test(trimmed) ? Buffer.from(trimmed, "hex") : Buffer.from(trimmed, "base64");
+  if (buf.length !== 32) throw new Error("CUMULUS_KMS_LEGACY_KEY must decode to 32 bytes");
+  return buf;
 }
 
 function unwrapDek(master, packed) {
@@ -38,61 +43,67 @@ function unwrapDek(master, packed) {
   return Buffer.concat([decipher.update(body), decipher.final()]);
 }
 
-/** Envelope encryption. The data key is random per object and stored only wrapped. */
-export function createEnvelope(masterKey) {
-  if (!Buffer.isBuffer(masterKey) || masterKey.length !== 32) {
-    throw new Error("Envelope master key must be 32 bytes");
+/**
+ * Envelope encryption, inf512-v1. Each object is an INF5 record: a fresh HKDF-SHA-512 subkey
+ * from the 512-bit master, AES-256-GCM, AAD bound to product/purpose/tenant/blob.
+ * Rows with {v:1} (old random-DEK AES-GCM format) still open with the legacy key and
+ * are re-sealed by migrate().
+ */
+export function createEnvelope(masterKey, legacyKey = null) {
+  if (!Buffer.isBuffer(masterKey) || masterKey.length !== 64) {
+    throw new Error("Envelope master key must be 64 bytes (512 bits)");
   }
+  const ctx = (aad) => context("cumulus-drive", "object", aad);
   return {
     seal(plaintext, aad) {
-      const dek = randomBytes(32);
-      const nonce = randomBytes(12);
-      try {
-        const cipher = createCipheriv("aes-256-gcm", dek, nonce);
-        cipher.setAAD(Buffer.from(aad));
-        const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
-        const tag = cipher.getAuthTag();
-        return {
-          ciphertext,
-          envelope: {
-            v: 1,
-            alg: "AES-256-GCM",
-            wrappedDek: wrapDek(masterKey, dek),
-            nonce: nonce.toString("base64"),
-            tag: tag.toString("base64"),
-          },
-        };
-      } finally {
-        dek.fill(0);
-      }
+      return {
+        ciphertext: sealRecord(masterKey, ctx(aad), plaintext),
+        envelope: { v: 2, fmt: "inf512-v1", alg: "AES-256-GCM", kdf: "HKDF-SHA-512" },
+      };
     },
     open(ciphertext, envelope, aad) {
-      if (!envelope || envelope.v !== 1 || envelope.alg !== "AES-256-GCM") {
-        throw new HttpError(500, "InvalidEnvelope", "Unsupported object envelope");
+      if (envelope && envelope.v === 2 && envelope.fmt === "inf512-v1") {
+        try {
+          return openRecord(masterKey, ctx(aad), ciphertext);
+        } catch {
+          throw new HttpError(500, "DecryptFailed", "Object could not be decrypted");
+        }
       }
-      const dek = unwrapDek(masterKey, envelope.wrappedDek);
-      try {
-        const decipher = createDecipheriv("aes-256-gcm", dek, Buffer.from(envelope.nonce, "base64"));
-        decipher.setAAD(Buffer.from(aad));
-        decipher.setAuthTag(Buffer.from(envelope.tag, "base64"));
-        return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
-      } catch {
-        throw new HttpError(500, "DecryptFailed", "Object could not be decrypted");
-      } finally {
-        dek.fill(0);
+      if (envelope && envelope.v === 1 && envelope.alg === "AES-256-GCM" && legacyKey) {
+        return openLegacy(legacyKey, ciphertext, envelope, aad);
       }
+      throw new HttpError(500, "InvalidEnvelope", "Unsupported object envelope");
+    },
+    isLegacy(envelope) {
+      return !envelope || envelope.v !== 2;
     },
   };
 }
 
+function openLegacy(master, ciphertext, envelope, aad) {
+  const dek = unwrapDek(master, envelope.wrappedDek);
+  try {
+    const decipher = createDecipheriv("aes-256-gcm", dek, Buffer.from(envelope.nonce, "base64"));
+    decipher.setAAD(Buffer.from(aad));
+    decipher.setAuthTag(Buffer.from(envelope.tag, "base64"));
+    return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+  } catch {
+    throw new HttpError(500, "DecryptFailed", "Object could not be decrypted");
+  } finally {
+    dek.fill(0);
+  }
+}
+
+/** Share links: HMAC-SHA-512 (128 hex). Old HMAC-SHA-256 links (64 hex) still verify until they expire. */
 export function signShare(secret, shareId, exp) {
-  return createHmac("sha256", secret).update(`${shareId}.${exp}`).digest("hex");
+  return hmac512(secret, Buffer.from(`${shareId}.${exp}`)).toString("hex");
 }
 
 export function verifyShare(secret, shareId, exp, signature) {
-  const expected = signShare(secret, shareId, exp);
-  const left = Buffer.from(expected);
-  const right = Buffer.from(String(signature));
-  if (left.length !== right.length) return false;
-  return timingSafeEqual(left, right);
+  const sig = String(signature);
+  const expected =
+    sig.length === 64
+      ? createHmac("sha256", secret).update(`${shareId}.${exp}`).digest("hex")
+      : signShare(secret, shareId, exp);
+  return ctEqual(expected, sig);
 }

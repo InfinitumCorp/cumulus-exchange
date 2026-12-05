@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { HttpError } from "./errors.mjs";
 import { LIMITS } from "./limits.mjs";
 import { authenticate, requirePurpose } from "./auth.mjs";
-import { createEnvelope, sha256, signShare, verifyShare } from "./crypto.mjs";
+import { createEnvelope, digest, digestMatches, signShare, verifyShare } from "./crypto.mjs";
 import { hashSharePassword, readGranted, runParity, sharePasswordMatches } from "./parity.mjs";
 import { log } from "./log.mjs";
 import { corsHeaders } from "./config.mjs";
@@ -62,7 +62,7 @@ function quotaError(message) {
  */
 export function createDrive(options) {
   const limits = { ...LIMITS, ...options.limits };
-  const envelope = createEnvelope(options.masterKey);
+  const envelope = createEnvelope(options.masterKey, options.legacyKey ?? null);
   const db = options.db;
   const storage = options.storage;
   const now = options.now ?? (() => new Date());
@@ -76,7 +76,7 @@ export function createDrive(options) {
     }
     const blobId = randomBytes(16).toString("hex");
     const sealed = envelope.seal(plaintext, aadFor(tenant.id, blobId));
-    const digest = sha256(sealed.ciphertext);
+    const blobDigest = digest(sealed.ciphertext);
     await storage.put(tenant.id, blobId, sealed.ciphertext);
     let previousBlob = null;
     try {
@@ -142,8 +142,8 @@ export function createDrive(options) {
             [
               plaintext.length,
               blobId,
-              digest,
-              sha256(plaintext),
+              blobDigest,
+              digest(plaintext),
               contentType,
               JSON.stringify(sealed.envelope),
               now().toISOString(),
@@ -164,8 +164,8 @@ export function createDrive(options) {
               objectKey,
               plaintext.length,
               blobId,
-              digest,
-              sha256(plaintext),
+              blobDigest,
+              digest(plaintext),
               contentType,
               JSON.stringify(sealed.envelope),
               now().toISOString(),
@@ -195,18 +195,18 @@ export function createDrive(options) {
       objectKey,
       now().toISOString(),
     ]);
-    return { size: plaintext.length, sha256: sha256(plaintext) };
+    return { size: plaintext.length, sha256: digest(plaintext) };
   }
 
   async function readObject(tenantId, bucket, objectKey) {
     const row = await db.getObject(tenantId, bucket, objectKey);
     if (!row) throw new HttpError(404, "NoSuchKey", "Object not found");
     const ciphertext = await storage.get(tenantId, row.blob_id);
-    if (sha256(ciphertext) !== row.sha256) {
+    if (!digestMatches(ciphertext, row.sha256)) {
       throw new HttpError(500, "ChecksumMismatch", "Stored bytes failed the checksum");
     }
     const plaintext = envelope.open(ciphertext, JSON.parse(row.envelope_json), aadFor(tenantId, row.blob_id));
-    if (sha256(plaintext) !== row.plaintext_sha256) {
+    if (!digestMatches(plaintext, row.plaintext_sha256)) {
       throw new HttpError(500, "ChecksumMismatch", "Decrypted bytes failed the checksum");
     }
     return { plaintext, contentType: row.content_type, size: row.size_bytes };
@@ -572,7 +572,7 @@ async function route(drive, options, req, res, url) {
       body = await readGranted(drive, principal.cid, located.bucket, located.key);
       if (!body) throw error;
     }
-    send(res, 200, body.plaintext, { "content-type": body.contentType, etag: `"${sha256(body.plaintext)}"` });
+    send(res, 200, body.plaintext, { "content-type": body.contentType, etag: `"${digest(body.plaintext)}"` });
     return 200;
   }
   if (req.method === "PUT" && located.key !== null) {

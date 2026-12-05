@@ -14,7 +14,7 @@ const docker = spawnSync("docker", ["--version"], { stdio: "ignore" });
 nodeTest("postgres quotas and seaweedfs S3 stub stay on loopback", { skip: docker.status === 0 ? false : "docker is not installed" }, async (t) => {
   await ensureContainers();
   const keys = await testKeys();
-  const masterKey = randomBytes(32);
+  const masterKey = randomBytes(64);
   const bootstrapToken = `boot_${randomBytes(12).toString("base64url")}`;
   const shareSecret = `share_${randomBytes(12).toString("base64url")}`;
   const dir = await mkdtemp(path.join(tmpdir(), "cumulus-pg-"));

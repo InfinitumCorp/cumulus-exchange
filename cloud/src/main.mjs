@@ -1,6 +1,6 @@
 import http from "node:http";
 import path from "node:path";
-import { createServer, masterKeyFromEnv } from "./server.mjs";
+import { createServer, legacyKeyFromEnv, masterKeyFromEnv } from "./server.mjs";
 import { assertNotLiveSupabase } from "./guard.mjs";
 import { LIMITS } from "./limits.mjs";
 import { loadConfig } from "./config.mjs";
@@ -54,6 +54,7 @@ const geo = prepared?.index ? { enabled: true, index: prepared.index } : null;
 const app = await createServer({
   config,
   masterKey: masterKeyFromEnv(env),
+  legacyKey: legacyKeyFromEnv(env),
   bootstrapToken: env.CUMULUS_BOOTSTRAP_TOKEN,
   shareSecret: env.CUMULUS_SHARE_SECRET,
   authMode,

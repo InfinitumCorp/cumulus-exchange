@@ -74,7 +74,7 @@ export async function listen(handler) {
 export async function fixture(t, limits) {
   const dir = await mkdtemp(path.join(tmpdir(), "cumulus-drive-"));
   const keys = await testKeys();
-  const masterKey = randomBytes(32);
+  const masterKey = randomBytes(64);
   const bootstrapToken = `boot_${randomBytes(18).toString("base64url")}`;
   const shareSecret = `share_${randomBytes(18).toString("base64url")}`;
   const clock = { ms: Date.parse("2026-11-07T00:00:00Z") };

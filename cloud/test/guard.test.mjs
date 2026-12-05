@@ -57,7 +57,7 @@ test("migrate and process startup refuse the live database", async () => {
   assert.notEqual(migrated.code, 0);
   assert.match(migrated.stderr, /Refusing live Supabase/);
   const started = await run("src/main.mjs", {
-    CUMULUS_KMS_MASTER_KEY: "aa".repeat(32),
+    CUMULUS_KMS_MASTER_KEY: "aa".repeat(64),
     CUMULUS_BOOTSTRAP_TOKEN: "bootstrap-token-value",
     CUMULUS_SHARE_SECRET: "share-secret-value",
     CUMULUS_KEYCLOAK_JWKS_JSON: "{}",

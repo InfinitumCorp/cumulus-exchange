@@ -122,7 +122,7 @@ test("hosted Drive keeps versions, grants a Cumulus ID, and limits a password sh
         CUMULUS_S3_ACCESS_KEY: "access",
         CUMULUS_S3_SECRET_KEY: "secret",
         CUMULUS_SERVICE_ROLE_KEY: "service-role-test",
-        CUMULUS_KMS_MASTER_KEY: Buffer.alloc(32, 7).toString("base64"),
+        CUMULUS_KMS_MASTER_KEY: Buffer.alloc(64, 7).toString("base64"),
         CUMULUS_SHARE_SECRET: "test-share-secret",
         CUMULUS_PUBLIC_BASE_URL: "https://drive.cumuluscloud.app",
       },

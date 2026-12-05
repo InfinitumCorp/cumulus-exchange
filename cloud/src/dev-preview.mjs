@@ -116,7 +116,7 @@ async function loadSecrets(dir) {
   jwk.kid = "dev-preview";
   jwk.use = "sig";
   const saved = {
-    masterKey: randomBytes(32).toString("base64"),
+    masterKey: randomBytes(64).toString("base64"),
     bootstrap: `dev_${randomBytes(24).toString("base64url")}`,
     share: `dev_${randomBytes(24).toString("base64url")}`,
     privateKey: await exportPKCS8(privateKey),

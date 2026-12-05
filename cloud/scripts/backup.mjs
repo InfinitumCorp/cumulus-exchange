@@ -2,7 +2,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { atomicWrite } from "../src/atomic.mjs";
-import { sha256 } from "../src/crypto.mjs";
+import { digest, digestMatches, parseMasterKey } from "../src/crypto.mjs";
 import { openDatabase } from "../src/db.mjs";
 import { createFilesystemDriver } from "../src/storage.mjs";
 
@@ -16,19 +16,19 @@ export async function backupDrive({ db, storage, outDir }) {
   const files = [];
   for (const object of dump.objects) {
     const bytes = await storage.get(object.tenant_id, object.blob_id);
-    if (sha256(bytes) !== object.sha256) {
+    if (!digestMatches(bytes, object.sha256)) {
       throw new Error(`Checksum mismatch for blob ${object.blob_id}`);
     }
     const relative = path.join("blobs", object.tenant_id, object.blob_id);
     await atomicWrite(path.join(outDir, relative), bytes);
-    files.push({ path: relative, sha256: sha256(bytes), bytes: bytes.length });
+    files.push({ path: relative, sha256: digest(bytes), bytes: bytes.length });
   }
   const tables = `${JSON.stringify(dump)}\n`;
   await atomicWrite(path.join(outDir, "tables.json"), tables);
-  files.push({ path: "tables.json", sha256: sha256(Buffer.from(tables)), bytes: Buffer.byteLength(tables) });
+  files.push({ path: "tables.json", sha256: digest(Buffer.from(tables)), bytes: Buffer.byteLength(tables) });
   files.sort((a, b) => (a.path < b.path ? -1 : 1));
   const manifest = {
-    format: "cumulus-drive-backup-v1",
+    format: "cumulus-drive-backup-v1", // sha256 fields hold SHA-512 (128 hex) for new backups; 64-hex SHA-256 still verifies
     createdAt: new Date().toISOString(),
     files,
     note: "Ciphertext and metadata only. The master key and share secret are not in this backup.",
@@ -45,7 +45,7 @@ export async function restoreDrive({ db, storage, backupDir }) {
   if (manifest.format !== "cumulus-drive-backup-v1") throw new Error("Unknown backup format");
   for (const file of manifest.files) {
     const bytes = await readFile(path.join(backupDir, file.path));
-    if (sha256(bytes) !== file.sha256 || bytes.length !== file.bytes) {
+    if (!digestMatches(bytes, file.sha256) || bytes.length !== file.bytes) {
       throw new Error(`Backup file ${file.path} failed checksum verification`);
     }
   }
@@ -129,7 +129,9 @@ async function main() {
     process.exit(2);
   }
   const db = await openDatabase({ sqlitePath: map.get("--sqlite"), databaseUrl: map.get("--database-url") });
-  const storage = createFilesystemDriver(map.get("--blobs"));
+  // Blobs at rest are inf512-v1 XTS+HMAC files; the 512-bit master key is needed to read and rewrite them.
+  const masterKey = process.env.CUMULUS_KMS_MASTER_KEY ? parseMasterKey(process.env.CUMULUS_KMS_MASTER_KEY) : undefined;
+  const storage = createFilesystemDriver(map.get("--blobs"), { masterKey });
   try {
     if (command === "backup") await backupDrive({ db, storage, outDir: map.get("--dir") });
     else await restoreDrive({ db, storage, backupDir: map.get("--dir") });

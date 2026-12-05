@@ -10,6 +10,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { atomicWrite } from "./atomic.mjs";
 import { assertLoopbackEndpoint, assertNotLiveSupabase } from "./guard.mjs";
+import { context, isInf5, openFile, sealFile } from "./inf512.mjs";
 
 const TENANT_ID = /^[A-Za-z0-9_-]{1,80}$/;
 const BLOB_ID = /^[a-f0-9]{32}$/;
@@ -22,9 +23,14 @@ function assertIds(tenantId, blobId) {
 /**
  * Primary driver. Bytes live on disk under tenants/<tenantId>/<blobId>.
  * Writes are atomic. The service checks the SHA-256 against metadata.
+ * With a 512-bit master key, files at rest are also wrapped in inf512-v1 AES-256-XTS + HMAC-SHA-512,
+ * verified before any decryption. Files written before that (no INF5 magic) still read.
  * @param {string} root
+ * @param {{ masterKey?: Buffer }} [options]
  */
-export function createFilesystemDriver(root) {
+export function createFilesystemDriver(root, options = {}) {
+  const atRest = options.masterKey ?? null;
+  const ctx = (tenantId, blobId) => context("cumulus-drive", "file-at-rest", `${tenantId}/${blobId}`);
   const base = path.resolve(root);
   function location(tenantId, blobId) {
     assertIds(tenantId, blobId);
@@ -36,10 +42,13 @@ export function createFilesystemDriver(root) {
   return {
     kind: "filesystem",
     async put(tenantId, blobId, bytes) {
-      await atomicWrite(location(tenantId, blobId), bytes);
+      const out = atRest ? sealFile(atRest, ctx(tenantId, blobId), bytes) : bytes;
+      await atomicWrite(location(tenantId, blobId), out);
     },
     async get(tenantId, blobId) {
-      return readFile(location(tenantId, blobId));
+      const raw = await readFile(location(tenantId, blobId));
+      if (!atRest || !isInf5(raw)) return raw;
+      return openFile(atRest, ctx(tenantId, blobId), raw);
     },
     async delete(tenantId, blobId) {
       await rm(location(tenantId, blobId), { force: true });

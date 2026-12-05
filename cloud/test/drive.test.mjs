@@ -12,7 +12,7 @@ import { listen } from "./helpers.mjs";
 
 async function runNode(args, cwd) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, args, { cwd, env: process.env });
+    const child = spawn(process.execPath, args, { cwd, env: { ...process.env, CUMULUS_KMS_MASTER_KEY: process.env.TEST_MASTER_KEY ?? "" } });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk) => {
@@ -33,6 +33,7 @@ test("upload, download, share, delete, quotas, isolation, and restore", async (t
     defaultTenantObjects: 10,
   });
   const limits = await call(fx.port, { path: "/v1/limits" });
+  process.env.TEST_MASTER_KEY = fx.masterKey.toString("base64");
   assert.equal(limits.status, 200);
   const published = JSON.parse(limits.body.toString("utf8"));
   assert.equal(published.driver, "filesystem");
