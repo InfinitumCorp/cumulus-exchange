@@ -10,10 +10,10 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as ApiGeoRouteImport } from './routes/api/geo'
 import { Route as HealthzRouteImport } from './routes/healthz'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as LogoutRouteImport } from './routes/logout'
+import { Route as ApiGeoRouteImport } from './routes/api/geo'
 import { Route as ApiHealthzRouteImport } from './routes/api/healthz'
 import { Route as V1SplatRouteImport } from './routes/v1/$'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
@@ -31,11 +31,6 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiGeoRoute = ApiGeoRouteImport.update({
-  id: '/api/geo',
-  path: '/api/geo',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const HealthzRoute = HealthzRouteImport.update({
   id: '/healthz',
   path: '/healthz',
@@ -49,6 +44,11 @@ const LoginRoute = LoginRouteImport.update({
 const LogoutRoute = LogoutRouteImport.update({
   id: '/logout',
   path: '/logout',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiGeoRoute = ApiGeoRouteImport.update({
+  id: '/api/geo',
+  path: '/api/geo',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiHealthzRoute = ApiHealthzRouteImport.update({
@@ -109,10 +109,10 @@ const ApiDriveObjectsIdSharesRoute = ApiDriveObjectsIdSharesRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/api/geo': typeof ApiGeoRoute
   '/healthz': typeof HealthzRoute
   '/login': typeof LoginRoute
   '/logout': typeof LogoutRoute
+  '/api/geo': typeof ApiGeoRoute
   '/api/healthz': typeof ApiHealthzRoute
   '/v1/$': typeof V1SplatRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -127,10 +127,10 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/api/geo': typeof ApiGeoRoute
   '/healthz': typeof HealthzRoute
   '/login': typeof LoginRoute
   '/logout': typeof LogoutRoute
+  '/api/geo': typeof ApiGeoRoute
   '/api/healthz': typeof ApiHealthzRoute
   '/v1/$': typeof V1SplatRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -146,10 +146,10 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/api/geo': typeof ApiGeoRoute
   '/healthz': typeof HealthzRoute
   '/login': typeof LoginRoute
   '/logout': typeof LogoutRoute
+  '/api/geo': typeof ApiGeoRoute
   '/api/healthz': typeof ApiHealthzRoute
   '/v1/$': typeof V1SplatRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -166,10 +166,10 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/api/geo'
     | '/healthz'
     | '/login'
     | '/logout'
+    | '/api/geo'
     | '/api/healthz'
     | '/v1/$'
     | '/api/auth/$'
@@ -184,10 +184,10 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/api/geo'
     | '/healthz'
     | '/login'
     | '/logout'
+    | '/api/geo'
     | '/api/healthz'
     | '/v1/$'
     | '/api/auth/$'
@@ -202,10 +202,10 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
-    | '/api/geo'
     | '/healthz'
     | '/login'
     | '/logout'
+    | '/api/geo'
     | '/api/healthz'
     | '/v1/$'
     | '/api/auth/$'
@@ -221,10 +221,10 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  ApiGeoRoute: typeof ApiGeoRoute
   HealthzRoute: typeof HealthzRoute
   LoginRoute: typeof LoginRoute
   LogoutRoute: typeof LogoutRoute
+  ApiGeoRoute: typeof ApiGeoRoute
   ApiHealthzRoute: typeof ApiHealthzRoute
   V1SplatRoute: typeof V1SplatRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
@@ -243,13 +243,6 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/geo': {
-      id: '/api/geo'
-      path: '/api/geo'
-      fullPath: '/api/geo'
-      preLoaderRoute: typeof ApiGeoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/healthz': {
@@ -271,6 +264,13 @@ declare module '@tanstack/react-router' {
       path: '/logout'
       fullPath: '/logout'
       preLoaderRoute: typeof LogoutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/geo': {
+      id: '/api/geo'
+      path: '/api/geo'
+      fullPath: '/api/geo'
+      preLoaderRoute: typeof ApiGeoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/healthz': {
@@ -378,10 +378,10 @@ const ApiDriveObjectsRouteWithChildren = ApiDriveObjectsRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  ApiGeoRoute: ApiGeoRoute,
   HealthzRoute: HealthzRoute,
   LoginRoute: LoginRoute,
   LogoutRoute: LogoutRoute,
+  ApiGeoRoute: ApiGeoRoute,
   ApiHealthzRoute: ApiHealthzRoute,
   V1SplatRoute: V1SplatRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
