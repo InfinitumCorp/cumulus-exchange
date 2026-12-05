@@ -11,6 +11,7 @@ import {
   parseAppEnv,
   projectRoot,
   readAppEnv,
+  resolveExecutable,
 } from "./with-app-env.mjs";
 
 const execFileAsync = promisify(execFile);
@@ -112,6 +113,36 @@ test("a signal-killed command is never reported as success", async () => {
     ]),
     (err) => err.signal === "SIGTERM" || err.code !== 0,
   );
+});
+
+test("the wrapper resolves bare .bin commands (vite) on every platform", async () => {
+  // On Windows, `vite` is only present as .cmd/.ps1 shims plus an sh script,
+  // none of which a non-shell spawn can exec; the resolver must land on
+  // vite.cmd and route it through cmd.exe (Node >= 20.12 EINVALs direct
+  // batch spawns). On POSIX this is a plain passthrough.
+  await execFileAsync(process.execPath, [WRAPPER, "node", "-e", PRINT_FLAG]);
+});
+
+test("resolveExecutable prefers PATHEXT-ordered candidates over the bare name", () => {
+  if (process.platform !== "win32") return; // resolution only diverges on Windows
+  const bin = join(projectRoot(), "node_modules", ".bin");
+  const env = { PATH: bin, PATHEXT: ".COM;.EXE;.BAT;.CMD" };
+  const resolved = resolveExecutable("vite", env);
+  assert.equal(resolved.viaCmd, true);
+  assert.match(resolved.file, /vite\.cmd$/i);
+});
+
+test("resolveExecutable leaves paths and unresolved names untouched", () => {
+  const looksLikePath = resolveExecutable("./scripts/x.mjs", { PATH: "" });
+  assert.deepEqual(looksLikePath, { file: "./scripts/x.mjs", viaCmd: false });
+  const missing = resolveExecutable("definitely-not-a-command-xyz", {
+    PATH: join(projectRoot(), "scripts"),
+    PATHEXT: ".CMD",
+  });
+  assert.deepEqual(missing, {
+    file: "definitely-not-a-command-xyz",
+    viaCmd: false,
+  });
 });
 
 test("the CLI still runs when invoked through a symlinked path", { skip: !HAS_SHIPPED_APP_ENV }, async () => {
