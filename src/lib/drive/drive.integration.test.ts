@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmod, mkdtemp, readdir, readFile, symlink } from "node:fs/promises";
+import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -235,9 +235,14 @@ test("filesystem Drive persists, isolates tenants, and enforces quota", async ()
   assert.equal(after.bytesStored + after.bytesReserved, before.bytesStored + before.bytesReserved + 800);
 
   const held = after.bytesReserved;
-  const userDirs = await readdir(path.join(blobRoot, "drive"));
-  const blockedDir = path.join(blobRoot, "drive", userDirs[0]);
-  await chmod(blockedDir, 0o555);
+  // Block the next store.put() in a cross-platform way: a read-only directory
+  // only blocks writes on POSIX, but a regular file sitting where the blob
+  // store's temp directory (.tmp) goes makes mkdir(..., {recursive}) throw on
+  // every platform. Earlier uploads may have already created .tmp as a real
+  // directory, so replace it either way.
+  const tmpPath = path.join(blobRoot, ".tmp");
+  await rm(tmpPath, { recursive: true, force: true });
+  await writeFile(tmpPath, "");
   const failed = await uploadObject({
     userId: userA,
     bytes: new TextEncoder().encode("fail-upload"),
@@ -248,7 +253,7 @@ test("filesystem Drive persists, isolates tenants, and enforces quota", async ()
     () => "stored",
     (err: Error) => err.message,
   );
-  await chmod(blockedDir, 0o700);
+  await rm(tmpPath);
   assert.equal(failed, "store_failed");
   const released = await quotaFor(userA);
   assert.equal(released.bytesReserved, held);
@@ -293,10 +298,13 @@ test("filesystem Drive persists, isolates tenants, and enforces quota", async ()
 
   assert.throws(() => assertObjectKey("drive/../etc/passwd"));
   const link = path.join(path.dirname(blobRoot), `blob-link-${randomUUID()}`);
-  await symlink(blobRoot, link);
+  // "junction" creates directory links without admin/Developer Mode on
+  // Windows; Node ignores the type argument on POSIX, so this stays portable.
+  await symlink(blobRoot, link, "junction");
   process.env.CUMULUS_BLOB_ROOT = link;
   await assert.rejects(readDriveConfig(), /symlink/);
   process.env.CUMULUS_BLOB_ROOT = blobRoot;
+  await rm(link);
 
   const roundtripId = wins[0].ok ? wins[0].value.id : stored.id;
   const outFile = path.join(blobRoot, "roundtrip-out.txt");

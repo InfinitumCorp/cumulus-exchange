@@ -24,6 +24,7 @@ interface ObjectRow {
   status: string;
   idempotency_key: string;
   created_at: string | Date;
+  stored_at?: string | Date | null;
   folder_id?: string | null;
   trashed_at?: string | Date | null;
   starred?: boolean;
@@ -95,7 +96,7 @@ export async function reconcileDrive(): Promise<void> {
   const { config, store } = await ready();
   const pg = await database();
   const pending = await pg.query<ObjectRow>(
-    "select id, owner_user_id, byte_size, media_type, sha256, display_name, object_key, status, idempotency_key, created_at from drive_object where status in ('pending', 'deleting')",
+    "select id, owner_user_id, byte_size, media_type, sha256, display_name, object_key, status, idempotency_key, created_at, stored_at from drive_object where status in ('pending', 'deleting')",
   );
   const cutoff = Date.now() - config.staleMs;
   for (const row of pending.rows) {
@@ -134,6 +135,9 @@ export async function reconcileDrive(): Promise<void> {
         });
       }
     } else {
+      // Recovered 'deleting' row. finishDelete re-reads the row and uses
+      // stored_at to pick the quota bucket, so a delete that crashed while
+      // the object was pending refunds bytes_reserved, not bytes_stored.
       await store.remove(row.object_key);
       await finishDelete(pg, row);
     }
@@ -146,7 +150,7 @@ async function finishDelete(
 ) {
   await pg.transaction(async (tx) => {
     const current = await tx.query<ObjectRow>(
-      "select id, owner_user_id, byte_size, status, object_key from drive_object where id = $1 and status = 'deleting'",
+      "select id, owner_user_id, byte_size, status, object_key, stored_at from drive_object where id = $1 and status = 'deleting'",
       [row.id],
     );
     const live = current.rows[0];
@@ -154,12 +158,17 @@ async function finishDelete(
     await tx.query("update drive_object set status = 'deleted' where id = $1 and status = 'deleting'", [
       row.id,
     ]);
+    // Which quota counter holds this object's bytes is decided by the DB row,
+    // not the caller's snapshot: a reservation moves bytes_reserved ->
+    // bytes_stored exactly when stored_at is stamped, so stored_at stays the
+    // truth across crashed deletes and concurrent delete callers.
+    const bucket = live.stored_at == null ? "pending" : "stored";
     await tx.query(
       `update drive_quota set
-         bytes_stored = case when $3 = 'stored' then bytes_stored - $2 else bytes_stored end,
-         bytes_reserved = case when $3 = 'pending' then bytes_reserved - $2 else bytes_reserved end
+         bytes_stored = case when $3 = 'stored' then greatest(bytes_stored - $2, 0) else bytes_stored end,
+         bytes_reserved = case when $3 = 'pending' then greatest(bytes_reserved - $2, 0) else bytes_reserved end
        where owner_user_id = $1`,
-      [live.owner_user_id, live.byte_size, row.status === "pending" ? "pending" : "stored"],
+      [live.owner_user_id, live.byte_size, bucket],
     );
     await audit(tx, live.owner_user_id, "delete", live.id, null);
   });
@@ -431,7 +440,7 @@ export async function deleteObject(userId: string, objectId: string): Promise<vo
   const pg = await database();
   const claimed = await pg.transaction(async (tx) => {
     const found = await tx.query<ObjectRow>(
-      `select id, owner_user_id, byte_size, media_type, sha256, display_name, object_key, status, idempotency_key, created_at
+      `select id, owner_user_id, byte_size, media_type, sha256, display_name, object_key, status, idempotency_key, created_at, stored_at
        from drive_object where id = $1 and owner_user_id = $2 and status in ('pending', 'stored', 'deleting')
        for update`,
       [objectId, userId],
@@ -447,7 +456,11 @@ export async function deleteObject(userId: string, objectId: string): Promise<vo
     return row;
   });
   await store.remove(claimed.object_key);
-  await finishDelete(pg, { ...claimed, status: claimed.status === "deleting" ? "stored" : claimed.status });
+  // Pass the pre-claim snapshot through; finishDelete re-reads the DB row and
+  // uses stored_at to pick the right quota bucket, so a delete racing another
+  // delete (or recovering one that crashed mid-flight) refunds the same
+  // counter the reservation was actually held in.
+  await finishDelete(pg, claimed);
 }
 
 export async function createShare(input: {
