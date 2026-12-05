@@ -306,5 +306,54 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   assert.equal(events.some((event) => event.action === "upload_stored"), true);
   assert.equal(events.some((event) => event.action === "mail_handoff"), true);
 
+  // Purge a folder that holds a live file and a grant shared with someone
+  // else: the purge must unlink the child object's folder_id and delete the
+  // folder grant so the folder row itself can be dropped (previously an FK
+  // violation made the purge fail).
+  const purgeFolder = await ops.driveOps(
+    authed("http://localhost:8080/api/drive/ops", cookieA, "POST", JSON.stringify({ op: "folder", name: "PurgeMe" })),
+  );
+  assert.equal(purgeFolder.status, 201, await purgeFolder.clone().text());
+  const purgeFolderId = ((await purgeFolder.json()) as { id: string }).id;
+  const purgeFile = await http.postObject(
+    authed("http://localhost:8080/api/drive/objects", cookieA, "POST", "purge-body", {
+      "content-type": "text/plain",
+      "idempotency-key": randomUUID(),
+      "x-display-name": "purge.txt",
+      "x-folder-id": purgeFolderId,
+      "x-preview-class": "text",
+    }),
+  );
+  assert.equal(purgeFile.status, 201, await purgeFile.clone().text());
+  const purgeFileId = ((await purgeFile.json()) as { id: string }).id;
+  const folderGrant = await ops.driveOps(
+    authed(
+      "http://localhost:8080/api/drive/ops",
+      cookieA,
+      "POST",
+      JSON.stringify({ op: "grant", folderId: purgeFolderId, grantee: emailB, role: "viewer" }),
+    ),
+  );
+  assert.equal(folderGrant.status, 201, await folderGrant.clone().text());
+
+  // A stranger cannot purge someone else's folder.
+  const strangerPurge = await ops.driveOps(
+    authed("http://localhost:8080/api/drive/ops", cookieB, "POST", JSON.stringify({ op: "purge", id: purgeFolderId })),
+  );
+  assert.equal(strangerPurge.status, 404);
+
+  const purged = await ops.driveOps(
+    authed("http://localhost:8080/api/drive/ops", cookieA, "POST", JSON.stringify({ op: "purge", id: purgeFolderId })),
+  );
+  assert.equal(purged.status, 200, await purged.clone().text());
+  const foldersList = await ops.driveOps(authed("http://localhost:8080/api/drive/ops?op=folders", cookieA));
+  const folderList = ((await foldersList.json()) as { folders: { id: string }[] }).folders;
+  assert.equal(folderList.some((item) => item.id === purgeFolderId), false);
+  const purgedFile = await http.getObject(authed(`http://localhost:8080/api/drive/objects/${purgeFileId}`, cookieA), purgeFileId);
+  assert.equal(purgedFile.status, 404);
+  const sharedAfterPurge = await ops.driveOps(authed("http://localhost:8080/api/drive/ops?op=shared", cookieB));
+  const grantsAfterPurge = ((await sharedAfterPurge.json()) as { grants: { folderId: string | null }[] }).grants;
+  assert.equal(grantsAfterPurge.some((item) => item.folderId === purgeFolderId), false);
+
   await closeDrive();
 });

@@ -562,7 +562,14 @@ export async function purgeOwned(userId: string, objectId: string): Promise<void
       [objectId, userId],
     );
     for (const file of files.rows) await deleteObject(userId, file.id);
-    await pg.query("delete from drive_folder where id = $1 and owner_user_id = $2", [objectId, userId]);
+    // deleteObject() soft-deletes file rows but keeps folder_id set, and
+    // drive_grant holds a grant row that shares the folder_id, so the folder
+    // itself cannot be deleted until those references are unlinked.
+    await pg.transaction(async (tx) => {
+      await tx.query("update drive_object set folder_id = null where folder_id = $1", [objectId]);
+      await tx.query("delete from drive_grant where folder_id = $1", [objectId]);
+      await tx.query("delete from drive_folder where id = $1", [objectId]);
+    });
     return;
   }
   await deleteObject(userId, objectId);
