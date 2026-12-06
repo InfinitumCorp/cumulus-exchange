@@ -4,6 +4,7 @@ import { newObjectKey, type BlobStore } from "@/lib/drive/blob-store";
 import { readDriveConfig, type DriveConfig } from "@/lib/drive/config";
 import { DriveError } from "@/lib/drive/errors";
 import { localBlobStore, prepareBlobRoot } from "@/lib/drive/local-blob";
+import { sealingBlobStore } from "@/lib/drive/inf512";
 import { isAllowedType, magicMatches, type AllowedType } from "@/lib/drive/magic";
 import { isPreviewClass } from "@/lib/drive/preview-class";
 
@@ -53,7 +54,7 @@ async function loadReady(): Promise<Ready> {
   const config = await readDriveConfig();
   const root = await prepareBlobRoot(config.blobRoot);
   await getSql();
-  return { config, store: localBlobStore(root) };
+  return { config, store: sealingBlobStore(localBlobStore(root)) };
 }
 
 async function database(): Promise<Queryable & { transaction<T>(fn: (tx: Queryable) => Promise<T>): Promise<T> }> {
