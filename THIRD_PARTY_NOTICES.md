@@ -26,6 +26,16 @@ Copyright Palantir Technologies
 
 `@blueprintjs/core`, `@blueprintjs/table`, and `@blueprintjs/icons` (required by the table package). Used for the catalog table, selects, scope switches, and the license-offer overlay. Legacy `Overlay` and `Popover` are not rendered.
 
+### infinitum-crypto (vendored) — InfinitumCorp first-party
+
+<https://github.com/InfinitumCorp/infinitum-crypto>
+
+Vendored unmodified into `third_party/inf512-v1/` (see `third_party/UPSTREAM.md`
+for the pinned commit). First-party reference implementation of the inf512-v1
+encryption envelope; provides the AES-256-GCM/HKDF-SHA-512 primitives used for
+Drive at-rest encryption. Upstream marks the package `UNLICENSED`; it is an
+internal InfinitumCorp work, not a third-party distribution.
+
 ## Reviewed and not copied
 
 ### Anduril Lattice sample-app-entity-visualizer
