@@ -149,6 +149,20 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   );
   assert.equal(limited.status, 403);
 
+  // Concurrent downloads cannot overrun the limit.
+  const twiceRes = await http.postShare(
+    authed(`http://localhost:8080/api/drive/objects/${file.id}/shares`, cookieA, "POST", JSON.stringify({ consent: true, expiresInSeconds: 3600, maxDownloads: 2 })),
+    file.id,
+  );
+  assert.equal(twiceRes.status, 201, await twiceRes.clone().text());
+  const twice = ((await twiceRes.json()) as { token: string }).token;
+  const burst = await Promise.all(
+    Array.from({ length: 6 }, () =>
+      http.getShared(new Request("http://localhost:8080/api/drive/shared", { headers: { authorization: `Bearer ${twice}` } })),
+    ),
+  );
+  assert.deepEqual(burst.map((r) => r.status).sort(), [200, 200, 403, 403, 403, 403]);
+
   const identity = await ops.driveOps(
     authed("http://localhost:8080/api/drive/ops", cookieA, "POST", JSON.stringify({ op: "identity", cid: "cid_cara" })),
   );

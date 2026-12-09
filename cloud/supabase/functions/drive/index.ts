@@ -567,11 +567,23 @@ async function shared(req: Request, url: URL) {
   // A file in the trash stops serving its links; restoring it brings them back.
   // Checked before counting, so a refused request does not use up a download.
   if (!objects?.[0] || objects[0].trashed_at) throw new ApiError(404, "NoSuchKey", "Object not found");
-  await rest(serviceKey, serviceKey, `/shares?id=eq.${encodeURIComponent(shareId)}`, {
-    method: "PATCH",
-    headers: { prefer: "return=minimal" },
-    body: JSON.stringify({ download_count: Number(share.download_count ?? 0) + 1 }),
-  });
+  const seen = Number(share.download_count ?? 0);
+  if (share.max_downloads != null) {
+    // Limited link: claim this download only if nobody else counted one since the read above, so
+    // concurrent requests cannot all pass a stale limit check.
+    const claimed = await rest(serviceKey, serviceKey, `/shares?id=eq.${encodeURIComponent(shareId)}&download_count=eq.${seen}`, {
+      method: "PATCH",
+      headers: { prefer: "return=representation" },
+      body: JSON.stringify({ download_count: seen + 1 }),
+    });
+    if (!Array.isArray(claimed) || claimed.length === 0) throw new ApiError(403, "DownloadLimit", "Share download limit was reached");
+  } else {
+    await rest(serviceKey, serviceKey, `/shares?id=eq.${encodeURIComponent(shareId)}`, {
+      method: "PATCH",
+      headers: { prefer: "return=minimal" },
+      body: JSON.stringify({ download_count: seen + 1 }),
+    });
+  }
   return await plaintextResponse(share.tenant_id, objects[0]);
 }
 

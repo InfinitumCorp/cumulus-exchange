@@ -587,7 +587,13 @@ export async function readShared(token: string, password?: string): Promise<{ me
   if (row.max_downloads != null && row.download_count >= row.max_downloads) {
     throw new DriveError(403, "download_limit");
   }
-  await pg.query("update drive_share set download_count = download_count + 1 where id = $1", [row.share_id]);
+  // Count and check in one statement, so concurrent requests cannot all pass a stale limit check.
+  const counted = await pg.query(
+    `update drive_share set download_count = download_count + 1
+     where id = $1 and (max_downloads is null or download_count < max_downloads) returning id`,
+    [row.share_id],
+  );
+  if (counted.rows.length === 0) throw new DriveError(403, "download_limit");
   const bytes = await store.get(row.object_key);
   await audit(pg, row.owner_user_id, "share_download", row.id, row.share_id);
   return { meta: present(row), bytes };
