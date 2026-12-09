@@ -496,8 +496,14 @@ async function parity(principal: Principal, req: Request, url: URL) {
     return json(200, { events: events ?? [] });
   }
   if (call.op === "shared") {
-    const grants = await rest(serviceKey, serviceKey, `/grants?grantee_cid=eq.${encodeURIComponent(principal.cid)}&revoked_at=is.null&select=id,tenant_id,bucket,object_key,role&order=created_at.desc`);
-    return json(200, { grants: grants ?? [] });
+    const grants = ((await rest(serviceKey, serviceKey, `/grants?grantee_cid=eq.${encodeURIComponent(principal.cid)}&revoked_at=is.null&select=id,tenant_id,bucket,object_key,role&order=created_at.desc`)) ?? []) as { tenant_id: string; bucket: string; object_key: string }[];
+    // A file in its owner's trash is not shared while it is there, so it is not listed (or named).
+    const trashed = new Set<string>();
+    for (const tenantId of new Set(grants.map((g) => g.tenant_id))) {
+      const rows = await rest(serviceKey, serviceKey, `/objects?tenant_id=eq.${encodeURIComponent(tenantId)}&trashed_at=not.is.null&select=bucket,object_key`);
+      for (const row of rows ?? []) trashed.add(`${tenantId}\n${row.bucket}\n${row.object_key}`);
+    }
+    return json(200, { grants: grants.filter((g) => !trashed.has(`${g.tenant_id}\n${g.bucket}\n${g.object_key}`)) });
   }
   assertBucket(call.bucket);
   assertKey(call.key);

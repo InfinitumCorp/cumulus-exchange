@@ -146,8 +146,20 @@ test("cloud plane trash, versions, password shares, grants, and deferred securit
   const hiddenFromB = await readAsB();
   assert.equal(hiddenFromB.status, 404);
   assert.equal(hiddenFromB.body.toString("utf8").includes("one"), false);
+  // "Shared with me" does not list (or name) the file while it is in the owner's trash.
+  const sharedWithB = async () =>
+    JSON.parse(
+      (
+        await call(fx.port, {
+          path: "/v1/parity?op=shared",
+          headers: { authorization: `Bearer ${tokenB}`, "x-cumulus-purpose": "drive.read" },
+        })
+      ).body.toString("utf8"),
+    ).grants.map((g) => g.object_key);
+  assert.deepEqual(await sharedWithB(), []);
   assert.equal((await parity("restore")).status, 200);
   assert.equal((await readAsB()).status, 200);
+  assert.deepEqual(await sharedWithB(), ["notes/a.txt"]);
   const security = await call(fx.port, {
     path: "/v1/parity?op=security",
     headers: { authorization: `Bearer ${tokenA}`, "x-cumulus-purpose": "drive.read" },

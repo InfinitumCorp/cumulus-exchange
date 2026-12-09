@@ -140,8 +140,11 @@ export async function runParity(drive, tenant, payload) {
   }
   if (op === "shared") {
     const rows = await drive.db.query(
-      `select id, tenant_id, bucket, object_key, role from grants
-       where grantee_cid = $1 and revoked_at is null order by created_at desc`,
+      // A file in its owner's trash is not shared while it is there, so it is not listed (or named).
+      `select g.id, g.tenant_id, g.bucket, g.object_key, g.role from grants g
+       join objects o on o.tenant_id = g.tenant_id and o.bucket = g.bucket and o.object_key = g.object_key
+       where g.grantee_cid = $1 and g.revoked_at is null and o.trashed_at is null
+       order by g.created_at desc`,
       [tenant.cid],
     );
     return { status: 200, body: { grants: rows } };
