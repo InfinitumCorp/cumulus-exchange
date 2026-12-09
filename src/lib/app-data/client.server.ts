@@ -151,6 +151,8 @@ async function gatePost(
     headers,
     body: JSON.stringify(body),
     redirect: "manual",
+    // A gate that never answers must not hold the caller's request open forever.
+    signal: AbortSignal.timeout(GATE_TIMEOUT_MS),
   });
 
   let json: GateJson = {};
@@ -189,6 +191,9 @@ function gateSigninUrl(ctx: InboundContext): string | undefined {
     return undefined;
   }
 }
+
+/** Upper bound for one gate call; connector tools answer well inside this. */
+const GATE_TIMEOUT_MS = 30_000;
 
 const PENDING_TOKEN_MISSING =
   "the preview has not received the connector token yet; it arrives once " +
@@ -401,6 +406,10 @@ export async function callTool(
     }
     if (json.errorMessage && json.ok === false) {
       return fail(json.errorMessage);
+    }
+    // redirect: "manual" hands back the 3xx itself; it carries no tool result.
+    if (status >= 300 && status < 400) {
+      return fail(json.errorMessage ?? `HTTP ${status}`);
     }
     if (status >= 400 && json.ok !== true) {
       return fail(json.errorMessage ?? `HTTP ${status}`);

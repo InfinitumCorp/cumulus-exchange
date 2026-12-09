@@ -496,3 +496,39 @@ describe("classifyCallToolError", () => {
     assert.equal(empty?.detail, undefined);
   });
 });
+
+describe("callTool gate edge cases", () => {
+  it("treats a redirect from the gate as a failure, not an empty success", async () => {
+    await withStubbedGate(302, {}, async () => {
+      const result = await callTool(
+        "google_drive_search",
+        { q: "redirect" },
+        { connectorType: ConnectorType.GoogleDrive, token: fakeJwt({ sub: "redirect-user", iat: 1, exp: 2 }) },
+      );
+      assert.equal(result.ok, false);
+      assert.equal(result.errorMessage, "HTTP 302");
+    });
+  });
+
+  it("bounds the gate request with a timeout signal", async () => {
+    process.env.GROK_CONNECTORS_URL = "https://connectors.invalid.example";
+    const realFetch = globalThis.fetch;
+    let signal: AbortSignal | null | undefined;
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+      signal = init?.signal;
+      return new Response(JSON.stringify({ ok: true, data: 1 }), { status: 200 });
+    }) as typeof fetch;
+    try {
+      const result = await callTool(
+        "google_drive_search",
+        { q: "timeout" },
+        { connectorType: ConnectorType.GoogleDrive, token: fakeJwt({ sub: "timeout-user", iat: 1, exp: 2 }) },
+      );
+      assert.equal(result.ok, true);
+      assert.ok(signal instanceof AbortSignal, "gate fetch must carry an abort signal");
+    } finally {
+      globalThis.fetch = realFetch;
+      delete process.env.GROK_CONNECTORS_URL;
+    }
+  });
+});
