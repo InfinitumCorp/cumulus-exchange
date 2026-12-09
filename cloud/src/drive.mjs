@@ -66,7 +66,6 @@ export function createDrive(options) {
   const db = options.db;
   const storage = options.storage;
   const now = options.now ?? (() => new Date());
-  const metrics = options.metrics;
 
   async function putObject(tenant, bucket, objectKey, plaintext, contentType, extras = {}) {
     assertBucket(bucket);
@@ -437,6 +436,10 @@ async function route(drive, options, req, res, url) {
     return ready ? 200 : 503;
   }
   if (req.method === "GET" && url.pathname === "/metrics") {
+    if (!options.metrics) {
+      sendJson(res, 404, { error: "not_found" });
+      return 404;
+    }
     const counts = await drive.db.counts();
     options.metrics?.set("cumulus_tenants", counts.tenants);
     options.metrics?.set("cumulus_objects", counts.objects);

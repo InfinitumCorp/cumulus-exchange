@@ -37,11 +37,6 @@ async function audit(actor: string, action: string, objectId: string | null) {
   );
 }
 
-function requireUuid(value: unknown, code: string): string {
-  if (typeof value !== "string" || !UUID.test(value)) throw new DriveError(400, code);
-  return value;
-}
-
 export interface DriveFolder {
   id: string;
   parentId: string | null;
@@ -334,6 +329,7 @@ export async function listSessions(userId: string, currentToken: string | null) 
 }
 
 export async function revokeSession(userId: string, sessionId: string): Promise<void> {
+  if (!sessionId || sessionId.length > 200) throw new DriveError(400, "bad_session");
   const pg = await db();
   const updated = await pg.query(`delete from "session" where "id" = $1 and "userId" = $2 returning "id"`, [
     sessionId,

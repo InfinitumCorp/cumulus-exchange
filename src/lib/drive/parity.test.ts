@@ -301,6 +301,26 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   const sessionBody = (await sessions.json()) as { sessions: { id: string; token?: string }[] };
   assert.ok(sessionBody.sessions.length > 0);
   assert.equal("token" in sessionBody.sessions[0], false);
+
+  // Revoke a second session of A: B cannot touch it, a blank id is rejected, A can.
+  await testSessionCookie(auth, emailA, "Cara");
+  const beforeRevoke = (await (
+    await ops.driveOps(authed("http://localhost:8080/api/drive/ops?op=sessions", cookieA))
+  ).json()) as { sessions: { id: string; current: boolean }[] };
+  const other = beforeRevoke.sessions.find((s) => !s.current);
+  assert.ok(other, "a second, non-current session exists");
+  const revokeBody = (id: string) => JSON.stringify({ op: "revoke-session", id });
+  const crossRevoke = await ops.driveOps(authed("http://localhost:8080/api/drive/ops", cookieB, "POST", revokeBody(other.id)));
+  assert.equal(crossRevoke.status, 404);
+  const blankRevoke = await ops.driveOps(authed("http://localhost:8080/api/drive/ops", cookieA, "POST", revokeBody("")));
+  assert.equal(blankRevoke.status, 400);
+  const ownRevoke = await ops.driveOps(authed("http://localhost:8080/api/drive/ops", cookieA, "POST", revokeBody(other.id)));
+  assert.equal(ownRevoke.status, 200, await ownRevoke.clone().text());
+  const afterRevoke = (await (
+    await ops.driveOps(authed("http://localhost:8080/api/drive/ops?op=sessions", cookieA))
+  ).json()) as { sessions: { id: string }[] };
+  assert.equal(afterRevoke.sessions.some((s) => s.id === other.id), false);
+
   const audit = await ops.driveOps(authed("http://localhost:8080/api/drive/ops?op=audit", cookieA));
   const events = ((await audit.json()) as { events: { action: string }[] }).events;
   assert.equal(events.some((event) => event.action === "upload_stored"), true);
