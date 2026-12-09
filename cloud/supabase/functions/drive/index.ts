@@ -97,7 +97,7 @@ Deno.serve(async (req) => {
     const located = objectPath(path);
     if (!located) return json(404, { error: { code: "NotFound", message: "Unknown route" } });
     if (req.method === "PUT" && located.key) {
-      return json(200, await putObject(principal, located.bucket, located.key, new Uint8Array(await req.arrayBuffer()), uploadMeta(req.headers)));
+      return json(200, await putObject(principal, located.bucket, located.key, await readCapped(req, FILE_CAP, () => new ApiError(413, "EntityTooLarge", "Object exceeds the per-file cap")), uploadMeta(req.headers)));
     }
     if (req.method === "GET" && located.key) return await download(principal, located.bucket, located.key);
     if (req.method === "GET" && !located.key) return json(200, await listObjects(principal, located.bucket, url.searchParams.get("view")));
@@ -131,11 +131,44 @@ function decodePart(part: string): string {
   }
 }
 
+const JSON_CAP = 1_048_576;
+
+/**
+ * The request body, refused as soon as it passes `max` bytes (declared or streamed), so an
+ * oversized upload is a 413 before it is buffered in the function's memory.
+ */
+async function readCapped(req: Request, max: number, tooLarge: () => ApiError): Promise<Uint8Array> {
+  const declared = req.headers.get("content-length");
+  if (declared && /^\d+$/.test(declared) && Number(declared) > max) throw tooLarge();
+  if (!req.body) return new Uint8Array(0);
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => undefined);
+      throw tooLarge();
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    all.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return all;
+}
+
 /** A JSON object body; bad JSON, null, arrays and scalars are 400s (they used to surface as 500s). */
 async function jsonObject(req: Request): Promise<Record<string, unknown>> {
+  const bytes = await readCapped(req, JSON_CAP, () => new ApiError(413, "EntityTooLarge", "Body is too large"));
   let value: unknown;
   try {
-    value = await req.json();
+    value = JSON.parse(new TextDecoder().decode(bytes));
   } catch {
     throw new ApiError(400, "InvalidBody", "Body must be JSON");
   }
