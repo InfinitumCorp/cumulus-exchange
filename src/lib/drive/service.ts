@@ -623,11 +623,12 @@ export async function readShared(token: string, password?: string): Promise<{ me
     if (attempts && attempts.until > Date.now() && attempts.count >= SHARE_PASSWORD_MAX_FAILURES) {
       throw new DriveError(429, "too_many_attempts");
     }
-    if (!password || !(await passwordMatches(password, row.password_hash))) {
-      // Only wrong guesses count; asking without a password is how a viewer learns one is needed.
-      if (password) notePasswordFailure(row.share_id);
-      throw new DriveError(401, "password_required");
-    }
+    // Only guesses count; asking without a password is how a viewer learns one is needed.
+    // The guess is counted before the (slow) scrypt check, so a burst of parallel guesses cannot
+    // all pass the limit above before any of them is recorded; a right one clears the count.
+    if (!password) throw new DriveError(401, "password_required");
+    notePasswordFailure(row.share_id);
+    if (!(await passwordMatches(password, row.password_hash))) throw new DriveError(401, "password_required");
     passwordFailures.delete(row.share_id);
   }
   if (row.max_downloads != null && row.download_count >= row.max_downloads) {

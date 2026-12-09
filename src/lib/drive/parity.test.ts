@@ -220,6 +220,28 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   for (let i = 0; i < 10; i++) assert.equal(await tryPassword(`wrong-${i}`), 401);
   assert.equal(await tryPassword("right-one"), 429);
 
+  // A burst of parallel guesses cannot get more than the limit's worth of tries.
+  const burstRes = await http.postShare(
+    authed(`http://localhost:8080/api/drive/objects/${file.id}/shares`, cookieA, "POST", JSON.stringify({ consent: true, expiresInSeconds: 3600, password: "right-two" })),
+    file.id,
+  );
+  assert.equal(burstRes.status, 201, await burstRes.clone().text());
+  const burstToken = ((await burstRes.json()) as { token: string }).token;
+  const guesses = await Promise.all(
+    Array.from({ length: 20 }, async (_, i) =>
+      (await http.getShared(new Request("http://localhost:8080/api/drive/shared", { headers: { authorization: `Bearer ${burstToken}`, "x-share-password": `bad-${i}` } }))).status,
+    ),
+  );
+  assert.ok(guesses.filter((status) => status === 401).length <= 10, `guesses: ${guesses.join(",")}`);
+  assert.equal(guesses.filter((status) => status === 429).length >= 10, true, `guesses: ${guesses.join(",")}`);
+
+  // A password that is not text is refused, not dropped into an unprotected link.
+  const numericPassword = await http.postShare(
+    authed(`http://localhost:8080/api/drive/objects/${file.id}/shares`, cookieA, "POST", JSON.stringify({ consent: true, expiresInSeconds: 3600, password: 12345678 })),
+    file.id,
+  );
+  assert.equal(numericPassword.status, 400, await numericPassword.clone().text());
+
   const identity = await ops.driveOps(
     authed("http://localhost:8080/api/drive/ops", cookieA, "POST", JSON.stringify({ op: "identity", cid: "cid_cara" })),
   );

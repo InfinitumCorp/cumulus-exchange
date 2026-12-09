@@ -221,6 +221,8 @@ export async function postShare(request: Request, objectId: string): Promise<Res
   try {
     const owner = await userId(request);
     const body = await readJsonObject(request, 64 * 1024);
+    // A password that is not text (e.g. a number) must not quietly create an unprotected link.
+    if (body.password != null && typeof body.password !== "string") throw new DriveError(400, "bad_password");
     const created = await createShare({
       userId: owner,
       objectId,
