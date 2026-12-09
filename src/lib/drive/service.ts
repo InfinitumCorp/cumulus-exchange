@@ -623,7 +623,9 @@ async function grantedObject(db: Queryable, userId: string, objectId: string): P
     `select ${OBJECT_COLUMNS.split(", ").map((column) => `o.${column}`).join(", ")}
      from drive_object o
      join drive_grant g on (g.object_id = o.id or (g.folder_id is not null and g.folder_id = o.folder_id))
+     left join drive_folder f on f.id = o.folder_id
      where o.id = $1 and o.status = 'stored' and o.trashed_at is null and g.revoked_at is null
+       and (f.id is null or f.trashed_at is null)
        and (g.grantee_user_id = $2 or ($3 <> '' and g.grantee_label = $3) or ($4 <> '' and g.grantee_label = $4))`,
     [objectId, userId, email, cid],
   );

@@ -385,6 +385,17 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   );
   assert.equal(folderGrant.status, 201, await folderGrant.clone().text());
 
+  // A folder grant stops reaching the file while the owner has the folder in the trash.
+  const readAsB = async () =>
+    (await http.getObject(authed(`http://localhost:8080/api/drive/objects/${purgeFileId}`, cookieB), purgeFileId)).status;
+  const opA = (body: Record<string, unknown>) =>
+    ops.driveOps(authed("http://localhost:8080/api/drive/ops", cookieA, "POST", JSON.stringify(body)));
+  assert.equal(await readAsB(), 200);
+  assert.equal((await opA({ op: "trash", id: purgeFolderId })).status, 200);
+  assert.equal(await readAsB(), 404, "grantee must not read a file in a trashed folder");
+  assert.equal((await opA({ op: "restore", id: purgeFolderId })).status, 200);
+  assert.equal(await readAsB(), 200);
+
   // A stranger cannot purge someone else's folder.
   const strangerPurge = await ops.driveOps(
     authed("http://localhost:8080/api/drive/ops", cookieB, "POST", JSON.stringify({ op: "purge", id: purgeFolderId })),
