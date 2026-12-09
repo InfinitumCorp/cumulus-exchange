@@ -70,6 +70,12 @@ describe("revenue split", () => {
     const penny = splitRevenueCents(1);
     assert.equal(penny.ownerCents + penny.platformCents, 1);
     assert.equal(dollarsToCents(80.5), 8050);
+    assert.equal(dollarsToCents(1.005), 101);
+    assert.equal(dollarsToCents(8.575), 858);
+    assert.equal(dollarsToCents(0.285), 29);
+    assert.equal(dollarsToCents(19.99), 1999);
+    assert.equal(dollarsToCents(0), 0);
+    assert.equal(dollarsToCents(1e-7), 0);
     assert.throws(() => splitRevenueCents(1.5), /safe integer/);
     assert.throws(() => splitRevenueCents(-1), /safe integer/);
   });

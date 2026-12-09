@@ -266,7 +266,7 @@ export function publishDataset(
     sizeEstimate: rows.length * 1200,
     privacyLevel: "aggregated",
     licenseTerms: input.licenseTerms,
-    priceUsd: input.priceUsd,
+    priceUsd: cents / 100, // the price as charged, so listing and charge always agree
     revSharePct: REV_SHARE,
     status: "listed",
     createdAt: input.at,

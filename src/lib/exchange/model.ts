@@ -316,10 +316,12 @@ export function dollarsToCents(amountUsd: number): number {
   if (!Number.isFinite(amountUsd) || amountUsd < 0) {
     throw new Error("amount must be a non-negative number of dollars");
   }
-  const text = amountUsd.toFixed(2);
-  const [whole, frac] = text.split(".");
-  if (whole === undefined || frac === undefined) throw new Error("amount could not be converted");
-  return Number(whole) * 100 + Number(frac);
+  // Round the amount as typed (its shortest decimal form), half up: toFixed(2) works
+  // on the binary value, so 1.005 (stored as 1.00499...) became 100 cents, not 101.
+  const text = String(amountUsd);
+  const cents = text.includes("e") ? Math.round(amountUsd * 100) : Math.round(Number(`${text}e2`));
+  if (!Number.isSafeInteger(cents)) throw new Error("amount could not be converted");
+  return cents;
 }
 
 export function moneyCents(cents: number): string {
