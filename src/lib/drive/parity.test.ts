@@ -618,5 +618,26 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   const erinGrants = ((await erinShared.json()) as { grants: { objectId: string | null }[] }).grants;
   assert.equal(erinGrants.some((item) => item.objectId === pendingFileId), true);
 
+  // JSON op bodies are capped by bytes, also when streamed without a content-length.
+  const chunkedBig = new Request("http://localhost:8080/api/drive/ops", {
+    method: "POST",
+    body: new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(`{"pad":"${"a".repeat(100_000)}"}`));
+        controller.close();
+      },
+    }),
+    duplex: "half",
+  } as RequestInit);
+  await assert.rejects(http.readJsonObject(chunkedBig, 65_536), (err: { status?: number }) => err.status === 413);
+  const multibyte = new Request("http://localhost:8080/x", { method: "POST", body: `{"t":"${"ж".repeat(40_000)}"}` });
+  multibyte.headers.delete("content-length");
+  await assert.rejects(http.readJsonObject(multibyte, 65_536), (err: { status?: number }) => err.status === 413);
+  assert.deepEqual(await http.readJsonObject(new Request("http://localhost:8080/x", { method: "POST", body: '{"ok":"да"}' }), 65_536), { ok: "да" });
+
+  // A malformed session-like cookie next to the real one does not turn the sessions list into a 500.
+  const withJunk = await ops.driveOps(authed("http://localhost:8080/api/drive/ops?op=sessions", `x.session_token=%E0%A4%A; ${cookieA}`));
+  assert.equal(withJunk.status, 200, await withJunk.clone().text());
+
   await closeDrive();
 });

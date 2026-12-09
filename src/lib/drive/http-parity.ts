@@ -42,7 +42,11 @@ function sessionToken(cookie: string | null): string | null {
   for (const part of cookie.split(";")) {
     const [name, ...rest] = part.trim().split("=");
     if (name?.includes("session_token") || name?.endsWith(".session_token")) {
-      return decodeURIComponent(rest.join("="));
+      try {
+        return decodeURIComponent(rest.join("="));
+      } catch {
+        continue; // a malformed escape in some other cookie is not ours to fail on
+      }
     }
   }
   return null;

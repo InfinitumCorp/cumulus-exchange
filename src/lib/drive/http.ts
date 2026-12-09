@@ -35,10 +35,9 @@ function fail(err: unknown): Response {
  * (null, an array, a number) or an oversized body is a 400/413, never a 500.
  */
 export async function readJsonObject(request: Request, maxBytes: number): Promise<Record<string, unknown>> {
-  const declared = request.headers.get("content-length");
-  if (declared && /^\d+$/.test(declared) && Number(declared) > maxBytes) throw new DriveError(413, "too_large");
-  const raw = await request.text();
-  if (raw.length > maxBytes) throw new DriveError(413, "too_large");
+  // Counted in bytes while streaming: a chunked body has no content-length to check up front, and
+  // string length counts UTF-16 units, not bytes.
+  const raw = new TextDecoder().decode(await readUpTo(request, maxBytes));
   let value: unknown;
   try {
     value = JSON.parse(raw || "{}");
@@ -72,12 +71,19 @@ async function userId(request: Request): Promise<string> {
 }
 
 async function readBounded(request: Request): Promise<Uint8Array> {
+  if (!request.body) throw new DriveError(400, "empty_body");
+  const out = await readUpTo(request, 26_214_400);
+  if (out.byteLength === 0) throw new DriveError(400, "empty_body");
+  return out;
+}
+
+/** The body as bytes, 413 as soon as it passes `cap` (declared or streamed). No body is empty. */
+async function readUpTo(request: Request, cap: number): Promise<Uint8Array> {
   const declared = request.headers.get("content-length");
-  const cap = 26_214_400;
   if (declared && /^\d+$/.test(declared) && Number(declared) > cap) {
     throw new DriveError(413, "too_large");
   }
-  if (!request.body) throw new DriveError(400, "empty_body");
+  if (!request.body) return new Uint8Array(0);
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -91,7 +97,6 @@ async function readBounded(request: Request): Promise<Uint8Array> {
     }
     chunks.push(step.value);
   }
-  if (total === 0) throw new DriveError(400, "empty_body");
   const out = new Uint8Array(total);
   let offset = 0;
   for (const chunk of chunks) {
