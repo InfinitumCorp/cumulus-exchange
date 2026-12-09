@@ -413,7 +413,7 @@ function sendJson(res, status, value) {
   send(res, status, JSON.stringify(value), { "content-type": "application/json; charset=utf-8" });
 }
 
-function readBody(req, limit) {
+function readBody(req, limit, message = "Object exceeds the per-file cap") {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
@@ -423,7 +423,7 @@ function readBody(req, limit) {
       size += chunk.length;
       if (size > limit) {
         failed = true;
-        reject(new HttpError(413, "EntityTooLarge", "Object exceeds the per-file cap"));
+        reject(new HttpError(413, "EntityTooLarge", message));
         return;
       }
       chunks.push(chunk);
@@ -439,7 +439,7 @@ function readBody(req, limit) {
 
 /** A JSON object body (empty means {}); anything else is the caller's mistake, so a 400, not a 500. */
 async function readJson(req) {
-  const text = (await readBody(req, 1_048_576)).toString("utf8");
+  const text = (await readBody(req, 1_048_576, "Request body is too large")).toString("utf8");
   if (!text.trim()) return {};
   let value;
   try {
