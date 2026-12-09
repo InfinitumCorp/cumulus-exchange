@@ -457,6 +457,20 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   );
   assert.equal(childFile.status, 201, await childFile.clone().text());
   const childFileId = ((await childFile.json()) as { id: string }).id;
+  // Trashing the grandparent folder hides the file's share link too.
+  const innerLinkRes = await http.postShare(
+    authed(`http://localhost:8080/api/drive/objects/${childFileId}/shares`, cookieA, "POST", JSON.stringify({ consent: true, expiresInSeconds: 3600 })),
+    childFileId,
+  );
+  assert.equal(innerLinkRes.status, 201, await innerLinkRes.clone().text());
+  const innerLink = ((await innerLinkRes.json()) as { token: string }).token;
+  const fetchInner = async () =>
+    (await http.getShared(new Request("http://localhost:8080/api/drive/shared", { headers: { authorization: `Bearer ${innerLink}` } }))).status;
+  assert.equal(await fetchInner(), 200);
+  assert.equal((await opA({ op: "trash", id: purgeFolderId })).status, 200);
+  assert.equal(await fetchInner(), 404, "file under a trashed ancestor must not serve its link");
+  assert.equal((await opA({ op: "restore", id: purgeFolderId })).status, 200);
+  assert.equal(await fetchInner(), 200);
 
   const purged = await ops.driveOps(
     authed("http://localhost:8080/api/drive/ops", cookieA, "POST", JSON.stringify({ op: "purge", id: purgeFolderId })),

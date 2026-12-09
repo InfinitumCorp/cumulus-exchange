@@ -560,6 +560,17 @@ export async function listShares(userId: string, objectId: string) {
   }));
 }
 
+/**
+ * SQL condition: no folder above `o` (its own folder, that folder's parent, and so on) is in the
+ * trash. A trashed folder hides everything below it, not just its direct children.
+ */
+const NO_TRASHED_ANCESTOR = `not exists (
+       with recursive up(id, parent_id, trashed_at) as (
+         select id, parent_id, trashed_at from drive_folder where id = o.folder_id
+         union
+         select p.id, p.parent_id, p.trashed_at from drive_folder p join up on p.id = up.parent_id
+       ) select 1 from up where trashed_at is not null)`;
+
 export async function readShared(token: string, password?: string): Promise<{ meta: StoredObject; bytes: Uint8Array }> {
   if (!token || token.length < 20) throw new DriveError(404, "not_found");
   const { store } = await ready();
@@ -571,10 +582,9 @@ export async function readShared(token: string, password?: string): Promise<{ me
             o.status, o.idempotency_key, o.created_at, s.id as share_id, s.password_hash, s.max_downloads, s.download_count
      from drive_share s
      join drive_object o on o.id = s.object_id
-     left join drive_folder f on f.id = o.folder_id
      where s.token_hash = $1 and s.revoked_at is null and s.expires_at > now() and o.status = 'stored'
-       -- A file in the trash (directly or via its folder) stops serving its links; restoring brings them back.
-       and o.trashed_at is null and (f.id is null or f.trashed_at is null)`,
+       -- A file in the trash (directly or via any folder above it) stops serving its links; restoring brings them back.
+       and o.trashed_at is null and ${NO_TRASHED_ANCESTOR}`,
     [tokenHash(token)],
   );
   const row = found.rows[0];
@@ -629,9 +639,8 @@ async function grantedObject(db: Queryable, userId: string, objectId: string): P
     `select ${OBJECT_COLUMNS.split(", ").map((column) => `o.${column}`).join(", ")}
      from drive_object o
      join drive_grant g on (g.object_id = o.id or (g.folder_id is not null and g.folder_id = o.folder_id))
-     left join drive_folder f on f.id = o.folder_id
      where o.id = $1 and o.status = 'stored' and o.trashed_at is null and g.revoked_at is null
-       and (f.id is null or f.trashed_at is null)
+       and ${NO_TRASHED_ANCESTOR}
        and (g.grantee_user_id = $2 or ($3 <> '' and g.grantee_label = $3) or ($4 <> '' and g.grantee_label = $4))`,
     [objectId, userId, email, cid],
   );
