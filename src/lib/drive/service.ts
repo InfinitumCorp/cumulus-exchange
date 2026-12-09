@@ -233,7 +233,8 @@ async function placeObject(
        where owner_user_id = $1 and status in ('pending', 'stored') and (id = $2 or version_group = $2)`,
       [input.userId, group],
     );
-    if ((counted.rows[0]?.n ?? 0) > 20) throw new DriveError(409, "version_limit");
+    // `counted` is the versions already stored; the new one would make it one more. Cap: 20 in all.
+    if ((counted.rows[0]?.n ?? 0) >= 20) throw new DriveError(409, "version_limit");
     const max = await tx.query<{ n: number }>(
       `select coalesce(max(version_number), 1)::int as n from drive_object
        where owner_user_id = $1 and (id = $2 or version_group = $2)`,

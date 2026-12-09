@@ -163,6 +163,26 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   );
   assert.deepEqual(burst.map((r) => r.status).sort(), [200, 200, 403, 403, 403, 403]);
 
+  // A file keeps at most 20 versions: the 21st upload as a version is refused.
+  const postVersion = (versionOf: string | null, n: number) =>
+    http.postObject(
+      authed("http://localhost:8080/api/drive/objects", cookieA, "POST", `v${n}`, {
+        "content-type": "text/plain",
+        "idempotency-key": randomUUID(),
+        "x-display-name": "versions.txt",
+        ...(versionOf ? { "x-version-of": versionOf } : {}),
+      }),
+    );
+  const v1 = await postVersion(null, 1);
+  assert.equal(v1.status, 201, await v1.clone().text());
+  let latest = ((await v1.json()) as { id: string }).id;
+  for (let n = 2; n <= 20; n++) {
+    const next = await postVersion(latest, n);
+    assert.equal(next.status, 201, `version ${n}: ${await next.clone().text()}`);
+    latest = ((await next.json()) as { id: string }).id;
+  }
+  assert.equal((await postVersion(latest, 21)).status, 409);
+
   // Wrong share-password guesses are limited per link.
   const guardedRes = await http.postShare(
     authed(`http://localhost:8080/api/drive/objects/${file.id}/shares`, cookieA, "POST", JSON.stringify({ consent: true, expiresInSeconds: 3600, password: "right-one" })),
