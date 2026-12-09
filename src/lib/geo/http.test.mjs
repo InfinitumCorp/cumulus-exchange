@@ -45,3 +45,19 @@ test("a missing dataset reports loaded false and still does not throw", async ()
   assert.deepEqual(await response.json(), { enabled: true, loaded: false });
   resetGeoCache();
 });
+
+test("a failed load is not retried on every request, but is retried after a short wait", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  resetGeoCache();
+  const dir = await mkdtemp(path.join(tmpdir(), "geo-retry-"));
+  const env = { INFINITUM_GEO_ENABLED: "1", INFINITUM_GEO_DIR: dir };
+  const ask = async () => (await (await handleGeoLookup(new Request("http://local/api/geo?domain=mail.google.com"), env)).json()).loaded;
+  assert.equal(await ask(), false);
+  await writeFile(path.join(dir, "geoip.dat"), fixtureGeoIpBytes());
+  await writeFile(path.join(dir, "geosite.dat"), fixtureGeoSiteBytes());
+  assert.equal(await ask(), false, "failure is remembered briefly instead of re-reading the files per request");
+  t.mock.timers.tick(60_000);
+  assert.equal(await ask(), true);
+  resetGeoCache();
+  await rm(dir, { recursive: true, force: true });
+});
