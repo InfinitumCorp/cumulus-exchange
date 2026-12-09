@@ -155,6 +155,8 @@ export function createSupabaseVerifier({ issuer, jwksUrl }) {
       const result = await jwtVerify(token, keys, {
         issuer,
         algorithms: ["ES256", "RS256"],
+        // A token with no expiry would be valid forever.
+        requiredClaims: ["exp"],
       });
       payload = result.payload;
     } catch {
@@ -173,6 +175,7 @@ export function createKeycloakVerifier({ issuer, audience, jwks, jwksUrl }) {
         issuer,
         audience,
         algorithms: ["RS256"],
+        requiredClaims: ["exp"],
       });
       payload = result.payload;
     } catch {
