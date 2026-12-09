@@ -136,6 +136,18 @@ test("cloud plane trash, versions, password shares, grants, and deferred securit
   });
   assert.equal(shared.status, 200);
   assert.equal(shared.body.toString("utf8"), "one");
+  // While the owner has it in the trash, the grantee cannot read it.
+  const readAsB = () =>
+    call(fx.port, {
+      path: "/v1/objects/drive/notes/a.txt",
+      headers: { authorization: `Bearer ${tokenB}`, "x-cumulus-purpose": "drive.read" },
+    });
+  assert.equal((await parity("trash")).status, 200);
+  const hiddenFromB = await readAsB();
+  assert.equal(hiddenFromB.status, 404);
+  assert.equal(hiddenFromB.body.toString("utf8").includes("one"), false);
+  assert.equal((await parity("restore")).status, 200);
+  assert.equal((await readAsB()).status, 200);
   const security = await call(fx.port, {
     path: "/v1/parity?op=security",
     headers: { authorization: `Bearer ${tokenA}`, "x-cumulus-purpose": "drive.read" },

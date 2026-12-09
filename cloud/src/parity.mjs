@@ -175,5 +175,8 @@ export async function readGranted(drive, cid, bucket, key) {
   );
   const grant = rows[0];
   if (!grant) return null;
+  // A file the owner has put in the trash is not shared while it is there.
+  const row = await drive.db.getObject(grant.tenant_id, bucket, key);
+  if (!row || row.trashed_at) return null;
   return drive.readObject(grant.tenant_id, bucket, key);
 }
