@@ -304,7 +304,16 @@ export function createDrive(options) {
     if (share.max_downloads != null && num(share.download_count) >= num(share.max_downloads)) {
       throw new HttpError(403, "DownloadLimit", "Share download limit was reached");
     }
-    await db.query("update shares set download_count = download_count + 1 where id = $1", [share.id]);
+    // A file in the trash stops serving its links; restoring it brings them back. Checked before
+    // counting, so a refused request does not use up a download.
+    const target = await db.getObject(share.tenant_id, share.bucket, share.object_key);
+    if (!target || target.trashed_at) throw new HttpError(404, "NoSuchKey", "Object not found");
+    // Count and check in one statement, so concurrent requests cannot all pass a stale limit check.
+    const claimed = await db.query(
+      "update shares set download_count = download_count + 1 where id = $1 and (max_downloads is null or download_count < max_downloads) returning id",
+      [share.id],
+    );
+    if (!claimed[0]) throw new HttpError(403, "DownloadLimit", "Share download limit was reached");
     return readObject(share.tenant_id, share.bucket, share.object_key);
   }
 
