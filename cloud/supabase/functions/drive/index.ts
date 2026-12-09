@@ -177,11 +177,11 @@ async function jsonObject(req: Request): Promise<Record<string, unknown>> {
 }
 
 function assertBucket(bucket: string) {
-  if (!BUCKET.test(bucket) || bucket.includes("..")) throw new ApiError(400, "InvalidBucketName", "Bucket name is not allowed");
+  if (typeof bucket !== "string" || !BUCKET.test(bucket) || bucket.includes("..")) throw new ApiError(400, "InvalidBucketName", "Bucket name is not allowed");
 }
 
 function assertKey(key: string) {
-  if (!key || key.length > 1024 || key.includes("\0") || key.includes("\\") || key.startsWith("/")) {
+  if (typeof key !== "string" || !key || key.length > 1024 || key.includes("\0") || key.includes("\\") || key.startsWith("/")) {
     throw new ApiError(400, "InvalidObjectName", "Object key is not allowed");
   }
   if (key.split("/").some((part) => part === "" || part === "." || part === "..")) {

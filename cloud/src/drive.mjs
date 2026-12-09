@@ -19,7 +19,7 @@ function num(value) {
 }
 
 function assertBucket(bucket) {
-  if (!BUCKET.test(bucket) || bucket.includes("..")) {
+  if (typeof bucket !== "string" || !BUCKET.test(bucket) || bucket.includes("..")) {
     throw new HttpError(400, "InvalidBucketName", "Bucket name is not allowed");
   }
 }
