@@ -565,7 +565,8 @@ export async function listShares(userId: string, objectId: string) {
  * SQL condition: no folder above `o` (its own folder, that folder's parent, and so on) is in the
  * trash. A trashed folder hides everything below it, not just its direct children.
  */
-const NO_TRASHED_ANCESTOR = `not exists (
+/** SQL predicate on alias `o`: no folder above the object (at any depth) is in the trash. */
+export const NO_TRASHED_ANCESTOR = `not exists (
        with recursive up(id, parent_id, trashed_at) as (
          select id, parent_id, trashed_at from drive_folder where id = o.folder_id
          union

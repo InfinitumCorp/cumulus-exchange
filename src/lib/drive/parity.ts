@@ -13,6 +13,7 @@ import {
   deleteObject,
   readObject,
   uploadObject,
+  NO_TRASHED_ANCESTOR,
   type StoredObject,
 } from "@/lib/drive/service";
 
@@ -544,6 +545,8 @@ export async function editorVersion(input: {
     `select g.owner_user_id from drive_grant g
      join drive_object o on o.id = g.object_id or o.folder_id = g.folder_id
      where o.id = $1 and g.role = 'editor' and g.revoked_at is null
+       and o.owner_user_id = g.owner_user_id and o.status = 'stored' and o.trashed_at is null
+       and ${NO_TRASHED_ANCESTOR}
        and (g.grantee_user_id = $2 or ($3 <> '' and g.grantee_label = $3) or ($4 <> '' and g.grantee_label = $4))`,
     [input.objectId, input.userId, who.email, who.cid],
   );

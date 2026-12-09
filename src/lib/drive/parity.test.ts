@@ -540,6 +540,31 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   assert.equal((await opA({ op: "restore", id: purgeFolderId })).status, 200);
   assert.equal(await fetchInner(), 200);
 
+  // An editor cannot add a version to a file while an ancestor folder is in the trash.
+  assert.equal((await opA({ op: "grant", folderId: childFolderId, grantee: emailB, role: "editor" })).status, 201);
+  const editInner = async () =>
+    (
+      await ops.driveOps(
+        authed(
+          "http://localhost:8080/api/drive/ops",
+          cookieB,
+          "POST",
+          JSON.stringify({
+            op: "editor-version",
+            objectId: childFileId,
+            bytesBase64: Buffer.from("inner-2").toString("base64"),
+            mediaType: "text/plain",
+            displayName: "inner.txt",
+            idempotencyKey: randomUUID(),
+          }),
+        ),
+      )
+    ).status;
+  assert.equal((await opA({ op: "trash", id: purgeFolderId })).status, 200);
+  assert.equal(await editInner(), 404, "editor must not version a file under a trashed ancestor");
+  assert.equal((await opA({ op: "restore", id: purgeFolderId })).status, 200);
+  assert.equal(await editInner(), 201);
+
   const purged = await ops.driveOps(
     authed("http://localhost:8080/api/drive/ops", cookieA, "POST", JSON.stringify({ op: "purge", id: purgeFolderId })),
   );
