@@ -383,6 +383,25 @@ describe("redirectToLoginIfRequired", () => {
     assert.equal(target, "");
   });
 
+  it("refuses a loginUrl that is not an absolute https page", () => {
+    for (const loginUrl of ["javascript:alert(1)", "data:text/html,x", "/__gate/signin", "http://gate.grok.me/x"]) {
+      let target = "";
+      const did = withWindow(
+        {
+          location: {
+            assign: (u) => {
+              target = u;
+            },
+            href: "https://my-app.grok.me/current",
+          },
+        },
+        () => redirectToLoginIfRequired({ ok: false, data: null, loginRequired: true, loginUrl }),
+      );
+      assert.equal(did, false, loginUrl);
+      assert.equal(target, "", loginUrl);
+    }
+  });
+
   it("returns false on the server (no window)", () => {
     const did = redirectToLoginIfRequired({
       ok: false,
