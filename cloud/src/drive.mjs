@@ -413,15 +413,40 @@ function readBody(req, limit) {
   });
 }
 
+/** A JSON object body (empty means {}); anything else is the caller's mistake, so a 400, not a 500. */
+async function readJson(req) {
+  const text = (await readBody(req, 1_048_576)).toString("utf8");
+  if (!text.trim()) return {};
+  let value;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw new HttpError(400, "InvalidJson", "Request body is not valid JSON");
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new HttpError(400, "InvalidJson", "Request body must be a JSON object");
+  }
+  return value;
+}
+
+/** decodeURIComponent, with a malformed escape (e.g. "%E0%A4%A") as a 400. */
+function decodePart(part) {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    throw new HttpError(400, "InvalidObjectName", "Path is not valid percent-encoding");
+  }
+}
+
 function objectPath(pathname) {
   const prefix = "/v1/objects/";
   if (!pathname.startsWith(prefix)) return null;
   const rest = pathname.slice(prefix.length);
   const slash = rest.indexOf("/");
-  if (slash === -1) return { bucket: decodeURIComponent(rest), key: null };
+  if (slash === -1) return { bucket: decodePart(rest), key: null };
   return {
-    bucket: decodeURIComponent(rest.slice(0, slash)),
-    key: decodeURIComponent(rest.slice(slash + 1)),
+    bucket: decodePart(rest.slice(0, slash)),
+    key: decodePart(rest.slice(slash + 1)),
   };
 }
 
@@ -516,7 +541,7 @@ async function route(drive, options, req, res, url) {
   if (req.method === "POST" && url.pathname === "/v1/tenants") {
     const principal = await authenticate(req, { ...options, allowBootstrap: true });
     if (principal.kind !== "bootstrap") throw new HttpError(403, "AccessDenied", "Bootstrap token required");
-    const payload = JSON.parse((await readBody(req, 1_048_576)).toString("utf8") || "{}");
+    const payload = await readJson(req);
     if (!NAME.test(payload.name || "") || !CID.test(payload.cid || "")) {
       throw new HttpError(400, "InvalidTenant", "Tenant name and cid are required");
     }
@@ -568,7 +593,7 @@ async function route(drive, options, req, res, url) {
   if (req.method === "POST" && url.pathname === "/v1/shares") {
     requirePurpose(principal, purposeValue, "share.create");
     const tenant = await tenantFromCid(drive.db, principal.cid);
-    const payload = JSON.parse((await readBody(req, 1_048_576)).toString("utf8") || "{}");
+    const payload = await readJson(req);
     const share = await drive.createShare(tenant, payload.bucket, payload.key, payload.ttlSeconds, {
       password: payload.password,
       maxDownloads: payload.maxDownloads,
@@ -580,8 +605,8 @@ async function route(drive, options, req, res, url) {
   if (req.method === "DELETE" && url.pathname.startsWith("/v1/shares/")) {
     requirePurpose(principal, purposeValue, "share.revoke");
     const tenant = await tenantFromCid(drive.db, principal.cid);
-    await drive.revokeShare(tenant, decodeURIComponent(url.pathname.slice("/v1/shares/".length)));
-    sendJson(res, 204, Buffer.alloc(0));
+    await drive.revokeShare(tenant, decodePart(url.pathname.slice("/v1/shares/".length)));
+    send(res, 204, Buffer.alloc(0));
     return 204;
   }
 
@@ -592,7 +617,7 @@ async function route(drive, options, req, res, url) {
     const tenant = await tenantFromCid(drive.db, principal.cid);
     const payload = reading
       ? Object.fromEntries(url.searchParams)
-      : JSON.parse((await readBody(req, 1_048_576)).toString("utf8") || "{}");
+      : await readJson(req);
     const result = await runParity(drive, tenant, payload);
     sendJson(res, result.status, result.body);
     return result.status;
