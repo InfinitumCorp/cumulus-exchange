@@ -23,6 +23,7 @@ import {
   SESSION_CID,
   splitHolds,
   splitRevenueCents,
+  termExpiry,
   type Dataset,
 } from "./model.ts";
 import { seedBooks } from "./seed.ts";
@@ -353,5 +354,20 @@ describe("drive client", () => {
       previewShareHref("https://cloud.cumuluscloud.app/v1/shared?shareId=shr_1&exp=1&sig=abc"),
       "/api/drive/v1/shared?shareId=shr_1&exp=1&sig=abc",
     );
+  });
+});
+
+describe("license term expiry", () => {
+  const from = "2026-01-01T00:00:00.000Z";
+  const days = (iso: string) => Math.round((Date.parse(iso) - Date.parse(from)) / 86_400_000);
+  it("reads years, days and months in short and long form", () => {
+    assert.equal(days(termExpiry("CDAT-research-1y", from)), 365);
+    assert.equal(days(termExpiry("2 years", from)), 730);
+    assert.equal(days(termExpiry("90d", from)), 90);
+    assert.equal(days(termExpiry("90 days", from)), 90);
+    assert.equal(days(termExpiry("6 months", from)), 180);
+  });
+  it("falls back to one year when no term is given", () => {
+    assert.equal(days(termExpiry("CDAT-commercial", from)), 365);
   });
 });

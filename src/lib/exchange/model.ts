@@ -388,14 +388,18 @@ export function firmamentPreviewAppend(
 }
 
 export function termExpiry(terms: string, fromIso: string): string {
-  const match = terms.match(/(\d+)\s*(y|d)\b/i);
+  // "1y", "2 years", "90d", "90 days", "6mo", "6 months". Anything else is one year.
+  const match = terms.match(/(\d+)\s*(y(?:ears?|rs?)?|d(?:ays?)?|mo(?:nths?)?)\b/i);
   const start = Date.parse(fromIso);
   const day = 24 * 60 * 60 * 1000;
+  const unit = match ? match[2].toLowerCase() : "";
   const span = !match
     ? 365 * day
-    : match[2].toLowerCase() === "d"
+    : unit.startsWith("d")
       ? Number(match[1]) * day
-      : Number(match[1]) * 365 * day;
+      : unit.startsWith("m")
+        ? Number(match[1]) * 30 * day
+        : Number(match[1]) * 365 * day;
   return new Date(start + span).toISOString();
 }
 
