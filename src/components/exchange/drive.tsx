@@ -184,8 +184,15 @@ function CloudDriveView() {
     if (!response.ok) return null;
     const bytes = new Uint8Array(await response.arrayBuffer());
     const type = response.headers.get("content-type") || "application/octet-stream";
-    if (key && (type === SEAL_MEDIA_TYPE || (bytes[0] === 0x43 && bytes[1] === 0x4d))) {
-      return { bytes: await openContent(key, bytes), type: "application/octet-stream" };
+    // Sealed: the declared type, or the full CMLS v1 header (a plain file that merely
+    // starts with "CM" is not sealed). A file that will not open is a failed download.
+    const sealed = type === SEAL_MEDIA_TYPE || (bytes.length > 4 && bytes[0] === 0x43 && bytes[1] === 0x4d && bytes[2] === 0x4c && bytes[3] === 0x53 && bytes[4] === 1);
+    if (key && sealed) {
+      try {
+        return { bytes: await openContent(key, bytes), type: "application/octet-stream" };
+      } catch {
+        return null;
+      }
     }
     return { bytes, type };
   }
@@ -436,16 +443,17 @@ function SessionDriveView() {
 
   async function refresh(next: CryptoKey | null = driveKey, nextView = listView) {
     const query = nextView === "files" ? "" : `?view=${nextView}`;
-    const response = await fetch(`/api/drive/objects${query}`, { credentials: "include" });
-    const body = (await response.json()) as {
+    const response = await fetch(`/api/drive/objects${query}`, { credentials: "include" }).catch(() => null);
+    const body = ((await response?.json().catch(() => null)) ?? {}) as {
       objects?: DriveFile[];
       quota?: { bytesStored: number; quotaBytes: number };
       message?: string;
       error?: string;
     };
-    if (!response.ok) {
+    if (!response || !response.ok) {
       setNotice(body.message ?? body.error ?? "Drive is unavailable");
-      setSignedIn(false);
+      // Only a refused session means signed out; a 5xx or a dropped connection does not.
+      if (response?.status === 401) setSignedIn(false);
       return;
     }
     setSignedIn(true);
