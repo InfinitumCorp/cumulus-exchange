@@ -590,5 +590,33 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   const innerFile = await http.getObject(authed(`http://localhost:8080/api/drive/objects/${childFileId}`, cookieA), childFileId);
   assert.equal(innerFile.status, 404);
 
+  // A grant to an email typed with capitals, made before that person has an account, reaches them
+  // once they sign in with the same address in lower case (email addresses are case-insensitive).
+  const pendingFile = await http.postObject(
+    authed("http://localhost:8080/api/drive/objects", cookieA, "POST", "pending-body", {
+      "content-type": "text/plain",
+      "idempotency-key": randomUUID(),
+      "x-display-name": "pending.txt",
+    }),
+  );
+  assert.equal(pendingFile.status, 201, await pendingFile.clone().text());
+  const pendingFileId = ((await pendingFile.json()) as { id: string }).id;
+  const pendingGrant = await ops.driveOps(
+    authed(
+      "http://localhost:8080/api/drive/ops",
+      cookieA,
+      "POST",
+      JSON.stringify({ op: "grant", objectId: pendingFileId, grantee: "Demo.Erin@CumulusCloud.app", role: "viewer" }),
+    ),
+  );
+  assert.equal(pendingGrant.status, 201, await pendingGrant.clone().text());
+  assert.equal(((await pendingGrant.json()) as { pending: boolean }).pending, true);
+  const cookieE = await testSessionCookie(auth, "demo.erin@cumuluscloud.app", "Erin");
+  const asErin = await http.getObject(authed(`http://localhost:8080/api/drive/objects/${pendingFileId}`, cookieE), pendingFileId);
+  assert.equal(asErin.status, 200, "pending email grant must match case-insensitively");
+  const erinShared = await ops.driveOps(authed("http://localhost:8080/api/drive/ops?op=shared", cookieE));
+  const erinGrants = ((await erinShared.json()) as { grants: { objectId: string | null }[] }).grants;
+  assert.equal(erinGrants.some((item) => item.objectId === pendingFileId), true);
+
   await closeDrive();
 });

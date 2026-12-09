@@ -218,7 +218,7 @@ export async function createGrant(input: {
   if (!input.objectId && !input.folderId) throw new DriveError(400, "bad_target");
   const pg = await db();
   const owner = await labelsFor(input.userId);
-  if (grantee === owner.email || grantee === owner.cid) throw new DriveError(400, "bad_grantee");
+  if (grantee.toLowerCase() === owner.email.toLowerCase() || grantee === owner.cid) throw new DriveError(400, "bad_grantee");
   if (input.objectId) {
     const owned = await pg.query(
       "select id from drive_object where id = $1 and owner_user_id = $2 and status = 'stored'",
@@ -274,7 +274,7 @@ export async function listSharedWithMe(userId: string) {
      from drive_grant g
      left join drive_object o on o.id = g.object_id
      where g.revoked_at is null
-       and (g.grantee_user_id = $1 or ($2 <> '' and g.grantee_label = $2) or ($3 <> '' and g.grantee_label = $3))
+       and (g.grantee_user_id = $1 or ($2 <> '' and lower(g.grantee_label) = lower($2)) or ($3 <> '' and g.grantee_label = $3))
        -- While the owner has the file or folder (or any folder above it) in the trash, the grant
        -- reaches nothing, so it is not listed either; restoring brings it back.
        and (g.object_id is null or (o.status = 'stored' and o.trashed_at is null and ${NO_TRASHED_ANCESTOR}))
@@ -556,7 +556,7 @@ export async function editorVersion(input: {
      where o.id = $1 and g.role = 'editor' and g.revoked_at is null
        and o.owner_user_id = g.owner_user_id and o.status = 'stored' and o.trashed_at is null
        and ${NO_TRASHED_ANCESTOR}
-       and (g.grantee_user_id = $2 or ($3 <> '' and g.grantee_label = $3) or ($4 <> '' and g.grantee_label = $4))`,
+       and (g.grantee_user_id = $2 or ($3 <> '' and lower(g.grantee_label) = lower($3)) or ($4 <> '' and g.grantee_label = $4))`,
     [input.objectId, input.userId, who.email, who.cid],
   );
   const owner = grant.rows[0]?.owner_user_id;

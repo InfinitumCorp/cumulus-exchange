@@ -672,7 +672,7 @@ async function grantedObject(db: Queryable, userId: string, objectId: string): P
      join drive_grant g on (g.object_id = o.id or (g.folder_id is not null and g.folder_id = o.folder_id))
      where o.id = $1 and o.status = 'stored' and o.trashed_at is null and g.revoked_at is null
        and ${NO_TRASHED_ANCESTOR}
-       and (g.grantee_user_id = $2 or ($3 <> '' and g.grantee_label = $3) or ($4 <> '' and g.grantee_label = $4))`,
+       and (g.grantee_user_id = $2 or ($3 <> '' and lower(g.grantee_label) = lower($3)) or ($4 <> '' and g.grantee_label = $4))`,
     [objectId, userId, email, cid],
   );
   return found.rows[0];
