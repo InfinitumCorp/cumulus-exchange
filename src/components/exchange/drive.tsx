@@ -499,10 +499,11 @@ function SessionDriveView() {
         "x-preview-class": previewClassFor(file.type || "application/octet-stream", file.name),
       },
       body: payload,
-    });
-    const body = (await response.json()) as { message?: string; error?: string };
-    if (!response.ok) setNotice(body.message ?? body.error ?? "Upload failed");
-    await refresh();
+    }).catch(() => null);
+    // A network error or a reply that is not JSON (e.g. a proxy's HTML 413) still tells the person.
+    const body = response ? ((await response.json().catch(() => ({}))) as { message?: string; error?: string }) : {};
+    if (!response?.ok) setNotice(body.message ?? body.error ?? "Upload failed");
+    await refresh().catch(() => undefined);
   }
 
   async function sessionOp(op: string, fields: Record<string, unknown>) {
