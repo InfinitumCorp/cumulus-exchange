@@ -231,3 +231,41 @@ test("wrangler.toml deploys the console build as cumulus-cloud with no account, 
   const html = await readFile(new URL("../assets/index.html", import.meta.url), "utf8");
   assert.match(html, /Cumulus/);
 });
+
+test("proxied file responses keep nosniff and attachment disposition", async () => {
+  const app = env({
+    async fetch() {
+      return new Response("<script>alert(1)</script>", {
+        status: 200,
+        headers: {
+          "content-type": "text/html",
+          "content-disposition": "attachment",
+          "x-content-type-options": "nosniff",
+        },
+      });
+    },
+  });
+  const response = await handleRequest(new Request("https://drive.cumuluscloud.app/v1/objects/a.html"), app);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-disposition"), "attachment");
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  // Set even when the function omits it: every proxied byte lands on the console's origin.
+  const bare = env({ async fetch() { return new Response("{}", { headers: { "content-type": "application/json" } }); } });
+  const plain = await handleRequest(new Request("https://drive.cumuluscloud.app/api/drive/v1/usage"), bare);
+  assert.equal(plain.headers.get("x-content-type-options"), "nosniff");
+});
+
+test("CORS preflight allows every request header the proxy forwards", async () => {
+  const preflight = await handleRequest(
+    new Request("https://drive.cumuluscloud.app/api/drive/v1/objects/a", {
+      method: "OPTIONS",
+      headers: { origin: "https://mail.cumuluscloud.app" },
+    }),
+    env(),
+  );
+  assert.equal(preflight.status, 204);
+  const allowed = String(preflight.headers.get("access-control-allow-headers")).split(",").map((s) => s.trim());
+  for (const name of ["authorization", "content-type", "accept", "x-cumulus-purpose", "x-cumulus-tenant", "x-cumulus-keep-version", "x-cumulus-preview-class", "x-cumulus-sealed-name", "x-share-password"]) {
+    assert.ok(allowed.includes(name), `preflight must allow ${name}`);
+  }
+});
