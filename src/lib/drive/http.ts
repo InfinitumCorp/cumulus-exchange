@@ -99,14 +99,25 @@ async function readBounded(request: Request): Promise<Uint8Array> {
   return out;
 }
 
+/**
+ * `attachment` with an ASCII `filename` and the real name in `filename*` (RFC 6266/5987). Header
+ * values must be bytes, so a name such as "отчёт.txt" in a plain `filename` made the download throw.
+ */
+export function contentDisposition(name: string): string {
+  const safe = sanitizeDisplayName(name).replace(/["\r\n\\]/g, "");
+  const ascii = safe.replace(/[^\x20-\x7e]/g, "_");
+  if (ascii === safe) return `attachment; filename="${safe}"`;
+  const encoded = encodeURIComponent(safe).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
+}
+
 function attachment(name: string, mediaType: string, bytes: Uint8Array): Response {
-  const safe = sanitizeDisplayName(name).replace(/["\r\n]/g, "");
   const body = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
   return new Response(body, {
     status: 200,
     headers: {
       "content-type": mediaType,
-      "content-disposition": `attachment; filename="${safe}"`,
+      "content-disposition": contentDisposition(name),
       "x-content-type-options": "nosniff",
       "cache-control": "private, no-store",
     },

@@ -290,6 +290,22 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   const chunkBody = await http.getObject(authed(`http://localhost:8080/api/drive/objects/${chunked.id}`, cookieA), chunked.id);
   assert.equal(await chunkBody.text(), "HELLO-chunks");
 
+  // A non-Latin file name downloads (header values must be bytes; the real name goes in filename*).
+  const ruOp = (body: Record<string, unknown>) =>
+    ops.driveOps(authed("http://localhost:8080/api/drive/ops", cookieA, "POST", JSON.stringify(body)));
+  const ruBegin = await ruOp({ op: "upload-begin", mediaType: "text/plain", displayName: "отчёт (1).txt", totalBytes: 2, partSize: 2, idempotencyKey: randomUUID() });
+  assert.equal(ruBegin.status, 201, await ruBegin.clone().text());
+  const ruUpload = (await ruBegin.json()) as { uploadId: string };
+  assert.equal((await ruOp({ op: "upload-part", uploadId: ruUpload.uploadId, partNumber: 1, bytesBase64: Buffer.from("ok").toString("base64") })).status, 200);
+  const ruDone = await ruOp({ op: "upload-complete", uploadId: ruUpload.uploadId });
+  assert.equal(ruDone.status, 201, await ruDone.clone().text());
+  const ruId = ((await ruDone.json()) as { id: string }).id;
+  const ruGet = await http.getObject(authed(`http://localhost:8080/api/drive/objects/${ruId}`, cookieA), ruId);
+  assert.equal(ruGet.status, 200, await ruGet.clone().text());
+  const disposition = ruGet.headers.get("content-disposition") ?? "";
+  assert.match(disposition, /^attachment; filename="[ -~]+"; filename\*=UTF-8''/);
+  assert.equal(decodeURIComponent(disposition.split("UTF-8''")[1]), "отчёт (1).txt");
+
   const key = await deriveDriveKey(password, emailA, 1_000);
   const sealed = await sealContent(key, new TextEncoder().encode("sealed-body"));
   const sealedName = "cmls1." + "A".repeat(20);
