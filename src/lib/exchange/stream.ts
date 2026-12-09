@@ -98,7 +98,11 @@ export function decodeSse(frame: string): AssetTick | null {
 
 export function createPreviewFeed(datasets: Dataset[], intervalMs = 2000) {
   let seq = 0;
-  let fixes = assetFixes(datasets);
+  // Drift is an offset from each asset's listed position, not a step from the last
+  // one: applied to the moved position it accumulated (+0.04 degrees every 8 ticks)
+  // and walked every asset off its listing.
+  const base = assetFixes(datasets);
+  let fixes = base;
   let timer: ReturnType<typeof setInterval> | null = null;
   const listeners = new Set<(tick: AssetTick) => void>();
   return {
@@ -111,7 +115,7 @@ export function createPreviewFeed(datasets: Dataset[], intervalMs = 2000) {
       if (timer) return;
       timer = setInterval(() => {
         seq += 1;
-        fixes = fixes.map((fix) => drift(fix, seq));
+        fixes = base.map((fix) => drift(fix, seq));
         const moved = fixes.find((fix) => fix.kind === "asset");
         if (!moved) return;
         const tick: AssetTick = {

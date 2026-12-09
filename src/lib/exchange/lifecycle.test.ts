@@ -27,7 +27,7 @@ import {
   type Dataset,
 } from "./model.ts";
 import { seedBooks } from "./seed.ts";
-import { decodeSse, drift, encodeSse, positionOf } from "./stream.ts";
+import { createPreviewFeed, decodeSse, drift, encodeSse, positionOf } from "./stream.ts";
 import { driveHeaders, driveObjectUrl, previewShareHref } from "./drive-client.ts";
 
 function sample(owner = "cid_alex"): Dataset {
@@ -339,6 +339,25 @@ describe("seed chain and catalog stream", () => {
     };
     assert.deepEqual(decodeSse(encodeSse(tick)), tick);
     assert.equal(decodeSse("event: asset\n\n"), null);
+  });
+
+  it("keeps preview assets near their listing however long the feed runs", (t) => {
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    const feed = createPreviewFeed(seedBooks().datasets, 1000);
+    const start = new Map(feed.snapshot().map((fix) => [fix.id, fix]));
+    let ticks = 0;
+    feed.subscribe(() => {
+      ticks += 1;
+    });
+    feed.start();
+    t.mock.timers.tick(1000 * 800);
+    feed.stop();
+    assert.equal(ticks, 800);
+    for (const fix of feed.snapshot()) {
+      const origin = start.get(fix.id)!;
+      assert.ok(Math.abs(fix.lat - origin.lat) <= 0.0400001, `${fix.id} lat drifted ${fix.lat - origin.lat}`);
+      assert.ok(Math.abs(fix.lon - origin.lon) <= 0.0400001, `${fix.id} lon drifted ${fix.lon - origin.lon}`);
+    }
   });
 });
 
