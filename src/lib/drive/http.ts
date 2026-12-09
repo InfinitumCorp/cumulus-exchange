@@ -111,6 +111,21 @@ export function contentDisposition(name: string): string {
   return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
 }
 
+/**
+ * X-Display-Name. Header values must be bytes, so the console percent-encodes the name and says so
+ * with `X-Display-Name-Encoding: uri` (a raw "отчёт.txt" made the browser refuse to send the upload).
+ * Without that header the value is taken as is.
+ */
+function headerDisplayName(request: Request): string | null {
+  const raw = request.headers.get("x-display-name");
+  if (raw === null || request.headers.get("x-display-name-encoding")?.trim().toLowerCase() !== "uri") return raw;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    throw new DriveError(400, "bad_display_name");
+  }
+}
+
 function attachment(name: string, mediaType: string, bytes: Uint8Array): Response {
   const body = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
   return new Response(body, {
@@ -135,7 +150,7 @@ export async function postObject(request: Request): Promise<Response> {
       userId: owner,
       bytes,
       mediaType: request.headers.get("content-type")?.split(";")[0]?.trim() ?? "",
-      displayName: acceptDisplayName(request.headers.get("x-display-name")),
+      displayName: acceptDisplayName(headerDisplayName(request)),
       idempotencyKey: request.headers.get("idempotency-key")?.trim() ?? "",
       folderId: folder || null,
       versionOf: versionOf || null,

@@ -493,7 +493,9 @@ function SessionDriveView() {
       headers: {
         "content-type": media,
         "idempotency-key": crypto.randomUUID(),
-        "x-display-name": displayName,
+        // Percent-encoded: browsers refuse header values outside Latin-1 (e.g. Cyrillic file names).
+        "x-display-name": encodeURIComponent(displayName),
+        "x-display-name-encoding": "uri",
         "x-preview-class": previewClassFor(file.type || "application/octet-stream", file.name),
       },
       body: payload,

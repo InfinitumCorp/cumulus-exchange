@@ -305,6 +305,26 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   const disposition = ruGet.headers.get("content-disposition") ?? "";
   assert.match(disposition, /^attachment; filename="[ -~]+"; filename\*=UTF-8''/);
   assert.equal(decodeURIComponent(disposition.split("UTF-8''")[1]), "отчёт (1).txt");
+  // The console sends the name percent-encoded (X-Display-Name-Encoding: uri); the label is stored decoded.
+  const encodedPost = await http.postObject(
+    authed("http://localhost:8080/api/drive/objects", cookieA, "POST", "hi", {
+      "content-type": "text/plain",
+      "idempotency-key": randomUUID(),
+      "x-display-name": encodeURIComponent("заметка.txt"),
+      "x-display-name-encoding": "uri",
+    }),
+  );
+  assert.equal(encodedPost.status, 201, await encodedPost.clone().text());
+  assert.equal(((await encodedPost.json()) as { displayName: string }).displayName, "заметка.txt");
+  const badEncoding = await http.postObject(
+    authed("http://localhost:8080/api/drive/objects", cookieA, "POST", "hi", {
+      "content-type": "text/plain",
+      "idempotency-key": randomUUID(),
+      "x-display-name": "%E0%A4%A",
+      "x-display-name-encoding": "uri",
+    }),
+  );
+  assert.equal(badEncoding.status, 400);
 
   const key = await deriveDriveKey(password, emailA, 1_000);
   const sealed = await sealContent(key, new TextEncoder().encode("sealed-body"));
