@@ -387,20 +387,33 @@ export function firmamentPreviewAppend(
   return appendEntry(ledger, type, at, summary);
 }
 
+/** Longest license term the preview ledger issues. */
+const MAX_TERM_MONTHS = 100 * 12;
+
 export function termExpiry(terms: string, fromIso: string): string {
-  // "1y", "2 years", "90d", "90 days", "6mo", "6 months". Anything else is one year.
-  const match = terms.match(/(\d+)\s*(y(?:ears?|rs?)?|d(?:ays?)?|mo(?:nths?)?)\b/i);
+  // "1y", "2 years", "1.5 years", "90d", "90 days", "6mo", "6 months". Anything else
+  // (or a zero term) is one year; terms past 100 years are capped at 100 years.
+  // Months and years are calendar months and years, so "12 months" equals "1 year".
   const start = Date.parse(fromIso);
-  const day = 24 * 60 * 60 * 1000;
+  if (!Number.isFinite(start)) throw new RangeError(`License start is not a valid time: ${fromIso}`);
+  const match = terms.match(/(?<![\d.])(\d+(?:\.\d+)?)\s*(y(?:ears?|rs?)?|d(?:ays?)?|mo(?:nths?)?)\b/i);
+  const amount = match ? Number(match[1]) : 0;
   const unit = match ? match[2].toLowerCase() : "";
-  const span = !match
-    ? 365 * day
-    : unit.startsWith("d")
-      ? Number(match[1]) * day
-      : unit.startsWith("m")
-        ? Number(match[1]) * 30 * day
-        : Number(match[1]) * 365 * day;
-  return new Date(start + span).toISOString();
+  const end = new Date(start);
+  if (amount > 0 && unit.startsWith("d")) {
+    const days = Math.min(Math.round(amount), Math.round(MAX_TERM_MONTHS * 30.44));
+    end.setUTCDate(end.getUTCDate() + Math.max(days, 1));
+    return end.toISOString();
+  }
+  const months = amount > 0 ? Math.min(unit.startsWith("m") ? amount : amount * 12, MAX_TERM_MONTHS) : 12;
+  const whole = Math.floor(months);
+  const startDay = end.getUTCDate();
+  end.setUTCMonth(end.getUTCMonth() + whole);
+  // Jan 31 + 1 month is the last day of February, not March 3.
+  if (end.getUTCDate() !== startDay) end.setUTCDate(0);
+  const extraDays = Math.round((months - whole) * 30);
+  if (extraDays > 0) end.setUTCDate(end.getUTCDate() + extraDays);
+  return end.toISOString();
 }
 
 export function isActiveToken(token: CdatToken, now = Date.now()): boolean {

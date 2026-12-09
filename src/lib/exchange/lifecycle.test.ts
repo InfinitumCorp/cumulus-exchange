@@ -117,6 +117,13 @@ describe("consent", () => {
     assert.equal(again.audit.length, books.audit.length);
   });
 
+  it("a prototype-named cid cannot offer or take a license for free", () => {
+    const books = recordExistingListing(emptyBooks(), sample());
+    for (const actorCid of ["__proto__", "constructor", "toString"]) {
+      assert.throws(() => offerLicense(books, { actorCid, datasetId: "ds_unit", at: "2026-11-03T00:00:00.000Z" }));
+    }
+  });
+
   it("revoking the last scope burns an accepted CDAT and records the trail", () => {
     let books = recordExistingListing(emptyBooks(), sample());
     books = offerLicense(books, {
@@ -384,7 +391,16 @@ describe("license term expiry", () => {
     assert.equal(days(termExpiry("2 years", from)), 730);
     assert.equal(days(termExpiry("90d", from)), 90);
     assert.equal(days(termExpiry("90 days", from)), 90);
-    assert.equal(days(termExpiry("6 months", from)), 180);
+    assert.equal(days(termExpiry("6 months", from)), 181);
+    assert.equal(termExpiry("12 months", from), termExpiry("1 year", from));
+  });
+  it("reads decimal terms and keeps zero or huge terms sane", () => {
+    assert.equal(termExpiry("1.5 years", from), "2027-07-01T00:00:00.000Z");
+    assert.equal(termExpiry("0.5 years", from), "2026-07-01T00:00:00.000Z");
+    assert.equal(days(termExpiry("0 days", from)), 365);
+    assert.equal(termExpiry("99999999 years", from), "2126-01-01T00:00:00.000Z");
+    assert.equal(termExpiry("1 month", "2026-01-31T00:00:00.000Z"), "2026-02-28T00:00:00.000Z");
+    assert.throws(() => termExpiry("1 year", "not a time"), RangeError);
   });
   it("falls back to one year when no term is given", () => {
     assert.equal(days(termExpiry("CDAT-commercial", from)), 365);

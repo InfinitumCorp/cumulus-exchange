@@ -64,6 +64,17 @@ export class LifecycleError extends Error {
   }
 }
 
+/**
+ * A tenant's preview balance in cents. Only the wallet's own keys count: a cid like
+ * `__proto__` or `toString` would otherwise read an inherited object, compare as
+ * NaN and pass the "balance is short" check (a free license).
+ */
+function walletCents(wallets: Record<string, number>, cid: string): number {
+  const cents = Object.hasOwn(wallets, cid) ? wallets[cid] : 0;
+  if (!Number.isSafeInteger(cents)) throw new LifecycleError("Preview wallet balance is not a whole number of cents");
+  return cents;
+}
+
 export function emptyBooks(): Books {
   return {
     datasets: [],
@@ -271,6 +282,7 @@ export function offerLicense(
   books: Books,
   input: { actorCid: string; datasetId: string; at: string; amountCents?: number },
 ): Books {
+  assertPreviewTenant(input.actorCid);
   const dataset = requireDataset(books, input.datasetId);
   if (dataset.status !== "listed") throw new LifecycleError("Only a listed dataset can be offered");
   if (input.actorCid === dataset.ownerCid) {
@@ -340,7 +352,7 @@ export function acceptLicense(
       throw new LifecycleError(`Scope ${scope} is not granted`);
     }
   }
-  const balance = books.wallets[license.licenseeCid] ?? 0;
+  const balance = walletCents(books.wallets, license.licenseeCid);
   if (balance < license.amountCents) throw new LifecycleError("Licensee preview balance is short");
   const parts = splitRevenueCents(license.amountCents, dataset.revSharePct);
   if (parts.ownerCents !== license.ownerCents || parts.platformCents !== license.platformCents) {
@@ -456,7 +468,7 @@ export function revokeLicense(
     if (payout && !payout.paid && license.saleId) {
       wallets = {
         ...wallets,
-        [license.licenseeCid]: (wallets[license.licenseeCid] ?? 0) + license.amountCents,
+        [license.licenseeCid]: walletCents(wallets, license.licenseeCid) + license.amountCents,
       };
       platformCents -= license.platformCents;
       if (platformCents < 0) throw new LifecycleError("Platform preview balance cannot go negative");
@@ -597,7 +609,7 @@ export function settlePayout(
     ...books,
     wallets: {
       ...books.wallets,
-      [payout.cid]: (books.wallets[payout.cid] ?? 0) + payout.amountCents,
+      [payout.cid]: walletCents(books.wallets, payout.cid) + payout.amountCents,
     },
     payouts: books.payouts.map((item) =>
       item.saleId === input.saleId ? { ...item, paid: true, paidAt: input.at } : item,
