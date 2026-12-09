@@ -33,7 +33,8 @@ function unwrapDek(master, packed) {
   const nonce = raw.subarray(0, 12);
   const tag = raw.subarray(12, 28);
   const body = raw.subarray(28);
-  const decipher = createDecipheriv("aes-256-gcm", master, nonce);
+  if (nonce.length !== 12 || tag.length !== 16) throw new HttpError(500, "InvalidEnvelope", "Wrapped key is truncated");
+  const decipher = createDecipheriv("aes-256-gcm", master, nonce, { authTagLength: 16 });
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(body), decipher.final()]);
 }
@@ -72,7 +73,8 @@ export function createEnvelope(masterKey) {
       }
       const dek = unwrapDek(masterKey, envelope.wrappedDek);
       try {
-        const decipher = createDecipheriv("aes-256-gcm", dek, Buffer.from(envelope.nonce, "base64"));
+        // A full 16-byte tag only: a short stored tag would weaken the GCM integrity check.
+        const decipher = createDecipheriv("aes-256-gcm", dek, Buffer.from(envelope.nonce, "base64"), { authTagLength: 16 });
         decipher.setAAD(Buffer.from(aad));
         decipher.setAuthTag(Buffer.from(envelope.tag, "base64"));
         return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
