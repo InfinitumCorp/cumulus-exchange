@@ -35,6 +35,8 @@ function fail(err: unknown): Response {
  * (null, an array, a number) or an oversized body is a 400/413, never a 500.
  */
 export async function readJsonObject(request: Request, maxBytes: number): Promise<Record<string, unknown>> {
+  const declared = request.headers.get("content-length");
+  if (declared && /^\d+$/.test(declared) && Number(declared) > maxBytes) throw new DriveError(413, "too_large");
   const raw = await request.text();
   if (raw.length > maxBytes) throw new DriveError(413, "too_large");
   let value: unknown;
