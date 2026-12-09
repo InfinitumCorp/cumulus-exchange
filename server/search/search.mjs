@@ -354,7 +354,7 @@ export function createCrawler({ fetch: fetchImpl, timeoutMs = 7_000, robots = tr
           target = new URL(next, target).toString();
           continue;
         }
-        if (r.ok && /text\/plain/i.test(r.headers.get("content-type") || "text/plain")) rules = parseRobots((await r.text()).slice(0, 200_000));
+        if (r.ok && /text\/plain/i.test(r.headers.get("content-type") || "text/plain")) rules = parseRobots(await readCapped(r, 200_000, 2_500));
         else await r.body?.cancel?.().catch(() => {});
         break;
       }
@@ -364,19 +364,34 @@ export function createCrawler({ fetch: fetchImpl, timeoutMs = 7_000, robots = tr
     return rules;
   }
 
-  async function readCapped(res) {
-    if (!res.body?.getReader) return (await res.text()).slice(0, MAX_PAGE_BYTES);
+  /**
+   * The body, at most `max` bytes and at most `ms` of reading: timed() only bounds the wait for
+   * headers, so a site that drips its body (or never ends it) would otherwise hold the crawl open.
+   */
+  async function readCapped(res, max = MAX_PAGE_BYTES, ms = timeoutMs) {
+    if (!res.body?.getReader) return (await res.text()).slice(0, max);
     const reader = res.body.getReader();
     const chunks = [];
     let size = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.length;
-      chunks.push(value);
-      if (size >= MAX_PAGE_BYTES) { await reader.cancel().catch(() => {}); break; }
+    let stalled;
+    const deadline = new Promise((resolve) => {
+      stalled = setTimeout(() => resolve({ done: true, value: undefined, late: true }), ms);
+    });
+    try {
+      for (;;) {
+        const step = await Promise.race([reader.read(), deadline]);
+        if (step.late) { await reader.cancel().catch(() => {}); break; }
+        if (step.done) break;
+        size += step.value.length;
+        chunks.push(step.value);
+        if (size >= max) { await reader.cancel().catch(() => {}); break; }
+      }
+    } catch {
+      // A reset mid-body keeps what arrived.
+    } finally {
+      clearTimeout(stalled);
     }
-    const all = new Uint8Array(Math.min(size, MAX_PAGE_BYTES));
+    const all = new Uint8Array(Math.min(size, max));
     let at = 0;
     for (const c of chunks) { const n = Math.min(c.length, all.length - at); all.set(c.subarray(0, n), at); at += n; if (at >= all.length) break; }
     const charset = (/charset=([\w-]+)/i.exec(res.headers.get("content-type") || "") || [])[1] || "utf-8";

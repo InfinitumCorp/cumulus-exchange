@@ -72,4 +72,24 @@ describe("search crawler stays on the public internet", () => {
     assert.equal(await crawl("https://site.example/private/x"), null);
     assert.equal((await crawl("https://site.example/open"))?.title, "ok");
   });
+
+  it("gives up on a body that never finishes (robots.txt and page)", async () => {
+    const endless = (type: string, first: string) =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(first));
+          },
+        }),
+        { headers: { "content-type": type } },
+      );
+    const robotsHang = (async (url: string) =>
+      url.endsWith("/robots.txt") ? endless("text/plain", "User-agent: *\n") : new Response("<title>ok</title>", { headers: { "content-type": "text/html" } })) as unknown as typeof fetch;
+    const started = Date.now();
+    assert.equal((await createCrawler({ fetch: robotsHang, timeoutMs: 300 })("https://slow.example/a"))?.title, "ok");
+    const pageHang = (async (url: string) =>
+      url.endsWith("/robots.txt") ? new Response("", { status: 404 }) : endless("text/html", "<title>partial</title><p>")) as unknown as typeof fetch;
+    assert.equal((await createCrawler({ fetch: pageHang, timeoutMs: 300 })("https://slow2.example/a"))?.title, "partial");
+    assert.ok(Date.now() - started < 6_000, "crawl must not wait on a stalled body");
+  });
 });
