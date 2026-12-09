@@ -365,6 +365,20 @@ export function createDrive(options) {
   };
 }
 
+/**
+ * Headers for stored file bytes. The stored content type is whatever the uploader sent, so only
+ * types that cannot run script are served inline; anything else (text/html, image/svg+xml, XML, JS)
+ * is a download, and nosniff stops the browser from guessing its way back to HTML.
+ */
+const INLINE_TYPES = /^(image\/(png|jpeg|gif|webp|avif)|application\/pdf|text\/plain|text\/csv|application\/json|video\/(mp4|webm)|audio\/(mpeg|ogg|wav|webm|mp4))$/;
+
+export function fileHeaders(contentType) {
+  const type = String(contentType || "").split(";")[0].trim().toLowerCase();
+  const headers = { "content-type": contentType || "application/octet-stream", "x-content-type-options": "nosniff" };
+  if (!INLINE_TYPES.test(type)) headers["content-disposition"] = "attachment";
+  return headers;
+}
+
 function send(res, status, body, headers = {}) {
   const payload = Buffer.isBuffer(body) ? body : Buffer.from(body);
   res.writeHead(status, { "content-length": String(payload.length), ...headers });
@@ -496,7 +510,7 @@ async function route(drive, options, req, res, url) {
       url.searchParams.get("sig"),
       url.searchParams.get("password") || (Array.isArray(passwordHeader) ? passwordHeader[0] : passwordHeader),
     );
-    send(res, 200, body.plaintext, { "content-type": body.contentType });
+    send(res, 200, body.plaintext, fileHeaders(body.contentType));
     return 200;
   }
   if (req.method === "POST" && url.pathname === "/v1/tenants") {
@@ -604,7 +618,7 @@ async function route(drive, options, req, res, url) {
       body = await readGranted(drive, principal.cid, located.bucket, located.key);
       if (!body) throw error;
     }
-    send(res, 200, body.plaintext, { "content-type": body.contentType, etag: `"${sha256(body.plaintext)}"` });
+    send(res, 200, body.plaintext, { ...fileHeaders(body.contentType), etag: `"${sha256(body.plaintext)}"` });
     return 200;
   }
   if (req.method === "PUT" && located.key !== null) {

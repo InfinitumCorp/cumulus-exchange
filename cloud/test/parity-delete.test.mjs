@@ -44,3 +44,34 @@ test("cloud plane delete and restore-version keep blobs, quota and grants consis
   assert.equal((await put("new owner data")).status, 200);
   assert.equal((await readB()).status, 404);
 });
+
+test("cloud plane serves stored HTML/SVG as a download, never inline", async (t) => {
+  const fx = await fixture(t, { projectBytes: 10_000, maxFileBytes: 1000, defaultTenantBytes: 10_000, defaultTenantObjects: 20 });
+  assert.equal((await createTenant(fx.port, fx.bootstrapToken, { name: "alpha", cid: "cid_alpha" })).status, 201);
+  const token = await tokenFor(fx.keys.privateKey, "cid_alpha", ["drive.read", "drive.write", "drive.share"]);
+  const upload = (key, type, body) =>
+    call(fx.port, { method: "PUT", path: `/v1/objects/drive/${key}`, headers: { authorization: `Bearer ${token}`, "x-cumulus-purpose": "drive.write", "content-type": type }, body: Buffer.from(body) });
+  const read = (key) => call(fx.port, { path: `/v1/objects/drive/${key}`, headers: { authorization: `Bearer ${token}`, "x-cumulus-purpose": "drive.read" } });
+  assert.equal((await upload("x.html", "text/html", "<script>alert(1)</script>")).status, 200);
+  assert.equal((await upload("x.svg", "image/svg+xml", "<svg onload=alert(1)/>")).status, 200);
+  assert.equal((await upload("x.txt", "text/plain", "hello")).status, 200);
+  for (const key of ["x.html", "x.svg"]) {
+    const res = await read(key);
+    assert.equal(res.headers["content-disposition"], "attachment", key);
+    assert.equal(res.headers["x-content-type-options"], "nosniff", key);
+  }
+  const text = await read("x.txt");
+  assert.equal(text.headers["content-disposition"], undefined);
+  assert.equal(text.headers["x-content-type-options"], "nosniff");
+  // Share links get the same treatment.
+  const share = await call(fx.port, {
+    method: "POST",
+    path: "/v1/shares",
+    headers: { authorization: `Bearer ${token}`, "x-cumulus-purpose": "drive.share", "content-type": "application/json" },
+    body: JSON.stringify({ bucket: "drive", key: "x.html", ttlSeconds: 60 }),
+  });
+  assert.equal(share.status, 201, share.body.toString("utf8"));
+  const shared = await call(fx.port, { path: JSON.parse(share.body.toString("utf8")).url });
+  assert.equal(shared.status, 200);
+  assert.equal(shared.headers["content-disposition"], "attachment");
+});

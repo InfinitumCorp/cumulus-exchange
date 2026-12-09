@@ -593,7 +593,22 @@ async function plaintextResponse(tenantId: string, row: { blob_id: string; envel
   const envelope = JSON.parse(row.envelope_json);
   const plaintext = await open(ciphertext, envelope, `${tenantId}\n${row.blob_id}`);
   if ((await sha256(plaintext)) !== row.plaintext_sha256) throw new ApiError(500, "ChecksumMismatch", "Decrypted bytes failed the checksum");
-  return new Response(plaintext, { status: 200, headers: { "content-type": row.content_type } });
+  return new Response(plaintext, { status: 200, headers: fileHeaders(row.content_type) });
+}
+
+/**
+ * Headers for stored file bytes. The stored content type is whatever the uploader sent, and this
+ * API is proxied onto the console's own host, so only types that cannot run script are served
+ * inline; anything else (text/html, image/svg+xml, XML, JS) is a download, and nosniff stops the
+ * browser from guessing its way back to HTML. Same rule as cloud/src/drive.mjs fileHeaders.
+ */
+const INLINE_TYPES = /^(image\/(png|jpeg|gif|webp|avif)|application\/pdf|text\/plain|text\/csv|application\/json|video\/(mp4|webm)|audio\/(mpeg|ogg|wav|webm|mp4))$/;
+
+function fileHeaders(contentType: string): Record<string, string> {
+  const type = String(contentType || "").split(";")[0].trim().toLowerCase();
+  const headers: Record<string, string> = { "content-type": contentType || "application/octet-stream", "x-content-type-options": "nosniff" };
+  if (!INLINE_TYPES.test(type)) headers["content-disposition"] = "attachment";
+  return headers;
 }
 
 async function rest(token: string, apikey: string, path: string, init: RequestInit = {}) {
