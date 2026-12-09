@@ -21,7 +21,7 @@ Sources checked for the public Proton Drive set: [proton.me/drive](https://proto
 | Image, PDF, text, and video preview | Yes, in the browser. | Preview uses the decrypted bytes in the existing card: image, PDF, video, and text. Video types `video/mp4` and `video/webm` are allowlisted by magic bytes. | Added |
 | Thumbnails | Grid thumbnails. | The preview image is the thumbnail. A separate thumbnail index and a photo grid would be a new layout. | Deferred, so the file table stays as it is. |
 | Share link | Yes | Bearer token (session store) and signed URL (cloud plane), with revoke. | Existing |
-| Share password | Yes | Optional password. The hash is scrypt. The password is not stored. A missing or wrong password returns the same 401. | Added |
+| Share password | Yes | Optional password. The hash is scrypt. The password is not stored. A missing or wrong password returns the same 401. After 10 wrong guesses a link answers 429 for 15 minutes (console and Node cloud plane; the hosted Edge Function keeps no state and does not limit yet). | Added |
 | Share expiry | Yes | Session links: 60 seconds to 7 days. Cloud links: 1 to 900 seconds, which is the existing cloud cap. | Existing, cloud cap unchanged |
 | Download limit | Proton tracks and can limit downloads. | `maxDownloads` on both planes. The next read fails after the cap. The count is claimed atomically, so parallel requests cannot overrun it. | Added |
 | Revoke a share | Yes | Already immediate for later reads. | Existing |

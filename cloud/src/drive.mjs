@@ -66,6 +66,11 @@ export function createDrive(options) {
   const db = options.db;
   const storage = options.storage;
   const now = options.now ?? (() => new Date());
+  // Wrong share-password guesses per link (this process). Links live at most 900 s, but a short
+  // password could still be guessed at request speed; 10 wrong tries lock the link for 15 minutes.
+  const passwordFailures = new Map();
+  const PASSWORD_MAX_FAILURES = 10;
+  const PASSWORD_WINDOW_MS = 15 * 60 * 1000;
 
   async function putObject(tenant, bucket, objectKey, plaintext, contentType, extras = {}) {
     assertBucket(bucket);
@@ -318,8 +323,27 @@ export function createDrive(options) {
     if (Date.parse(share.expires_at) !== expNumber * 1000) {
       throw new HttpError(403, "AccessDenied", "Share link is not valid");
     }
-    if (share.password_hash && !sharePasswordMatches(password, share.password_hash)) {
-      throw new HttpError(401, "PasswordRequired", "Share password is required");
+    if (share.password_hash) {
+      const at = now().getTime();
+      const tries = passwordFailures.get(shareId);
+      if (tries && tries.until > at && tries.count >= PASSWORD_MAX_FAILURES) {
+        throw new HttpError(429, "TooManyAttempts", "Too many wrong passwords; try again later");
+      }
+      if (!sharePasswordMatches(password, share.password_hash)) {
+        // Only wrong guesses count; asking without a password is how a viewer learns one is needed.
+        if (password) {
+          if (!tries || tries.until <= at) {
+            if (passwordFailures.size > 10_000) {
+              for (const [id, entry] of passwordFailures) if (entry.until <= at) passwordFailures.delete(id);
+            }
+            passwordFailures.set(shareId, { count: 1, until: at + PASSWORD_WINDOW_MS });
+          } else {
+            tries.count += 1;
+          }
+        }
+        throw new HttpError(401, "PasswordRequired", "Share password is required");
+      }
+      passwordFailures.delete(shareId);
     }
     if (share.max_downloads != null && num(share.download_count) >= num(share.max_downloads)) {
       throw new HttpError(403, "DownloadLimit", "Share download limit was reached");
