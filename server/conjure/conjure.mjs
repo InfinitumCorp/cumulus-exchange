@@ -69,24 +69,43 @@ const sleep = (ms, signal) => new Promise((resolve, reject) => {
 });
 
 /**
- * @param {{ url: string, key: string, fetch?: typeof fetch, timeoutMs?: number, pollMs?: number }} options
+ * @param {{ url: string, key: string, fetch?: typeof fetch, timeoutMs?: number, pollMs?: number, callTimeoutMs?: number }} options
+ *   timeoutMs bounds a whole wait/predict; callTimeoutMs bounds each HTTP call to Conjure.
  */
-export function createConjure({ url, key, fetch: fetchImpl = globalThis.fetch, timeoutMs = 300_000, pollMs = 1500 } = {}) {
+export function createConjure({ url, key, fetch: fetchImpl = globalThis.fetch, timeoutMs = 300_000, pollMs = 1500, callTimeoutMs = 30_000 } = {}) {
   if (!url) throw new Error("createConjure: url is required (CONJURE_URL)");
   if (!key) throw new Error("createConjure: key is required (CONJURE_PRODUCT_KEY)");
   const base = String(url).replace(/\/+$/, "");
 
   async function call(method, path, body, signal) {
-    const res = await fetchImpl(`${base}${path}`, {
-      method,
-      headers: { authorization: `Bearer ${key}`, accept: "application/json", ...(body ? { "content-type": "application/json" } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
-      signal,
-    });
-    const text = await res.text();
+    // A host that accepts the connection and then stalls must not hold the caller forever, and a
+    // network failure is Conjure being unreachable (502/504), not a crash in this server.
+    const timer = new AbortController();
+    const clock = setTimeout(() => timer.abort(new DOMException("timed out", "TimeoutError")), callTimeoutMs);
+    const both = signal && typeof AbortSignal.any === "function" ? AbortSignal.any([signal, timer.signal]) : (signal ?? timer.signal);
+    let res;
+    let text;
+    try {
+      res = await fetchImpl(`${base}${path}`, {
+        method,
+        headers: { authorization: `Bearer ${key}`, accept: "application/json", ...(body ? { "content-type": "application/json" } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+        signal: both,
+      });
+      text = await res.text();
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      if (timer.signal.aborted) throw new ConjureApiError("Conjure took too long to answer", 504, null);
+      throw new ConjureApiError("Couldn't reach Conjure", 502, null);
+    } finally {
+      clearTimeout(clock);
+    }
     let data;
     try { data = text ? JSON.parse(text) : null; } catch { data = { error: text }; }
-    if (!res.ok) throw new ConjureApiError(data?.error || `Conjure API ${res.status}`, res.status, data);
+    if (!res.ok) {
+      const message = typeof data?.error === "string" && data.error.trim() ? data.error.slice(0, 500) : `Conjure API ${res.status}`;
+      throw new ConjureApiError(message, res.status, data);
+    }
     return data;
   }
 
