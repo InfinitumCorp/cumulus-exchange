@@ -40,3 +40,30 @@ test("a non-string upstream error becomes a plain message", async () => {
   const err = await conjure.get("p1").catch((e) => e);
   assert.equal(err.message, "Conjure API 500");
 });
+
+test("an oversized or chunked-oversized body is a 413; bad JSON is a 400", async () => {
+  const conjure = createConjure({ url: "https://conjure.test", key: "k", fetch: async () => new Response("{}") });
+  const handle = createConjureRoutes({ conjure, secret: "s".repeat(32) });
+  const big = JSON.stringify({ text: "@conjure x", context: "a".repeat(300 * 1024) });
+  const declared = await handle(
+    new Request("http://x/api/conjure", { method: "POST", headers: { "content-type": "application/json" }, body: big }),
+    { user: "u_1" },
+  );
+  assert.equal(declared.status, 413);
+  const stream = new ReadableStream({
+    start(c) {
+      c.enqueue(new TextEncoder().encode(big));
+      c.close();
+    },
+  });
+  const chunked = await handle(
+    new Request("http://x/api/conjure", { method: "POST", headers: { "content-type": "application/json" }, body: stream, duplex: "half" }),
+    { user: "u_1" },
+  );
+  assert.equal(chunked.status, 413);
+  const bad = await handle(
+    new Request("http://x/api/conjure", { method: "POST", headers: { "content-type": "application/json" }, body: "{nope" }),
+    { user: "u_1" },
+  );
+  assert.equal(bad.status, 400);
+});
