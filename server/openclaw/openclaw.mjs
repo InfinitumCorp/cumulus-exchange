@@ -140,6 +140,37 @@ export function createOpenClaw({ url, token, agent = "openclaw", timeoutMs = 120
 
 const reply = (status, data) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
+/** Max request body for the route (text 32k + context 30k chars, as UTF-8, with room to spare). */
+const MAX_BODY_BYTES = 256 * 1024;
+
+/**
+ * The JSON body, counted in bytes while streaming so an oversized (or chunked) body is refused
+ * before it is buffered. Returns "too_large", or null for bad JSON.
+ */
+async function readJsonBody(request, max = MAX_BODY_BYTES) {
+  const declared = request.headers.get("content-length");
+  if (declared && /^\d+$/.test(declared) && Number(declared) > max) return "too_large";
+  if (!request.body) return null;
+  const reader = request.body.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > max) { await reader.cancel().catch(() => {}); return "too_large"; }
+      chunks.push(value);
+    }
+    const all = new Uint8Array(size);
+    let at = 0;
+    for (const c of chunks) { all.set(c, at); at += c.byteLength; }
+    return JSON.parse(new TextDecoder().decode(all));
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Standard @scalvs / @scalus routes for any product, on web-standard Request/Response
  * (Cloudflare Workers, Hono via c.req.raw, Deno, Bun; Node via toWebRequest below).
@@ -166,7 +197,8 @@ export function createOpenClawRoutes({ openclaw = null, prefix = "/api/openclaw"
     if (request.method === "GET") return reply(200, { connected: Boolean(claw), agent: claw?.agent ?? null });
     if (request.method !== "POST") return reply(405, { error: "use GET or POST" });
     if (!/^application\/json\b/i.test(request.headers.get("content-type") || "")) return reply(415, { error: "send JSON" });
-    const body = await request.json().catch(() => null);
+    const body = await readJsonBody(request);
+    if (body === "too_large") return reply(413, { error: "request is too large" });
     if (!body || typeof body.text !== "string" || body.text.length > 32000) return reply(400, { error: "text is required" });
     const m = parseOpenClawMention(body.text);
     if (!m) return reply(200, { mention: false });
