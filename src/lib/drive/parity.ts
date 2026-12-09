@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { CUMULUS_ID_CREATE_PROVIDER_ID, CUMULUS_ID_PROVIDER_ID } from "@/lib/auth/cumulus-id";
 import { getPglite } from "@/lib/db";
 import { newObjectKey } from "@/lib/drive/blob-store";
 import { readDriveConfig } from "@/lib/drive/config";
@@ -297,14 +298,40 @@ export async function listSharedWithMe(userId: string) {
   }));
 }
 
+/** Accounts whose `accountId` is a cid verified by Cumulus://ID (ID token checked at sign-in). */
+const VERIFIED_CID_PROVIDERS = [CUMULUS_ID_PROVIDER_ID, CUMULUS_ID_CREATE_PROVIDER_ID];
+
+/**
+ * Record the cid that pending grants addressed to a `cid_` handle resolve to.
+ * A handle is self-asserted only for people with no Cumulus://ID account here:
+ * someone signed in with Cumulus://ID may claim only their own verified cid, and a
+ * cid verified for another person can never be claimed (it would hand over every
+ * grant sent to it). A verified owner takes their cid back from an earlier claim.
+ */
 export async function setIdentity(userId: string, cid: string): Promise<{ cid: string }> {
   if (!CID.test(cid)) throw new DriveError(400, "bad_cid");
   const pg = await db();
-  await pg.query(
-    `insert into drive_identity (user_id, cid) values ($1, $2)
-     on conflict (user_id) do update set cid = excluded.cid`,
-    [userId, cid],
-  );
+  await pg.transaction(async (tx) => {
+    const verified = await tx.query<{ userId: string; accountId: string }>(
+      `select "userId" as "userId", "accountId" as "accountId" from "account"
+       where "providerId" = any($1::text[]) and ("accountId" = $2 or "userId" = $3)`,
+      [VERIFIED_CID_PROVIDERS, cid, userId],
+    );
+    const mine = verified.rows.filter((row) => row.userId === userId);
+    if (mine.length > 0 && !mine.some((row) => row.accountId === cid)) throw new DriveError(403, "cid_not_yours");
+    if (verified.rows.some((row) => row.userId !== userId && row.accountId === cid)) throw new DriveError(409, "cid_taken");
+    if (mine.length > 0) {
+      await tx.query("delete from drive_identity where cid = $1 and user_id <> $2", [cid, userId]);
+    } else {
+      const held = await tx.query("select 1 from drive_identity where cid = $1 and user_id <> $2", [cid, userId]);
+      if (held.rows.length > 0) throw new DriveError(409, "cid_taken");
+    }
+    await tx.query(
+      `insert into drive_identity (user_id, cid) values ($1, $2)
+       on conflict (user_id) do update set cid = excluded.cid`,
+      [userId, cid],
+    );
+  });
   return { cid };
 }
 

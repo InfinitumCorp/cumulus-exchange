@@ -255,6 +255,22 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
     ),
   );
   assert.equal(uuidIdentity.status, 200, await uuidIdentity.clone().text());
+  // A cid is not up for grabs: another person's claim is refused, and a cid verified
+  // by Cumulus://ID belongs to that person only.
+  const identityOp = (cookie: string, cid: string) =>
+    ops.driveOps(authed("http://localhost:8080/api/drive/ops", cookie, "POST", JSON.stringify({ op: "identity", cid })));
+  assert.equal((await identityOp(cookieB, "cid_11111111-2222-4333-8444-555555555555")).status, 409);
+  const { getPglite } = await import("@/lib/db");
+  const pglite = await getPglite();
+  const userB = await pglite.query<{ id: string }>(`select "id" from "user" where "email" = $1`, [emailB]);
+  await pglite.query(
+    `insert into "account" ("id", "accountId", "providerId", "userId", "createdAt", "updatedAt")
+     values ($1, 'cid_dina_verified', 'cumulus-id', $2, now(), now())`,
+    [randomUUID(), userB.rows[0]!.id],
+  );
+  assert.equal((await identityOp(cookieA, "cid_dina_verified")).status, 409);
+  assert.equal((await identityOp(cookieB, "cid_not_dina")).status, 403);
+  assert.equal((await identityOp(cookieB, "cid_dina_verified")).status, 200);
   const grant = await ops.driveOps(
     authed(
       "http://localhost:8080/api/drive/ops",
