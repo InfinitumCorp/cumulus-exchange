@@ -213,6 +213,13 @@ function CloudDriveView() {
 
   async function share(objectKey: string) {
     if (!token) return;
+    // Number("abc") is NaN, which JSON turns into null: the server would read that as
+    // "no limit" and issue an unlimited link. Refuse anything but a positive whole number.
+    const limit = maxDownloads.trim() ? Number(maxDownloads) : undefined;
+    if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) {
+      setNotice("Could not create a share link.");
+      return;
+    }
     const response = await fetch(`${DRIVE_API}/v1/shares`, {
       method: "POST",
       headers: { ...driveHeaders(token, "drive.share"), "content-type": "application/json" },
@@ -221,7 +228,7 @@ function CloudDriveView() {
         key: objectKey,
         ttlSeconds: 900,
         password: sharePassword || undefined,
-        maxDownloads: maxDownloads ? Number(maxDownloads) : undefined,
+        maxDownloads: limit,
       }),
     });
     if (!response.ok) {
@@ -527,13 +534,27 @@ function SessionDriveView() {
       setNotice("Download failed");
       return;
     }
-    const blob = await response.blob();
+    let blob = await response.blob();
+    if ((response.headers.get("content-type") ?? "").startsWith(SEAL_MEDIA_TYPE)) {
+      // Sealed in this browser: hand back the plaintext, never the ciphertext under the real name.
+      if (!driveKey) {
+        setNotice("Download failed");
+        return;
+      }
+      try {
+        blob = new Blob([toArrayBuffer(await openContent(driveKey, new Uint8Array(await blob.arrayBuffer())))]);
+      } catch {
+        setNotice("Download failed");
+        return;
+      }
+    }
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
     link.download = filename;
     link.click();
-    URL.revokeObjectURL(url);
+    // Revoking in the same tick can cancel the download in some browsers.
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
 
   async function remove(id: string) {
@@ -558,7 +579,12 @@ function SessionDriveView() {
   }
 
   async function revoke(objectId: string, shareId: string) {
-    await fetch(`/api/drive/shares/${shareId}`, { method: "DELETE", credentials: "include" });
+    // Show the link as revoked only once the server has revoked it.
+    const response = await fetch(`/api/drive/shares/${shareId}`, { method: "DELETE", credentials: "include" }).catch(() => null);
+    if (!response || !response.ok) {
+      setNotice(response ? await refusalReason(response, "Revoke failed") : "Revoke failed");
+      return;
+    }
     setShares((current) => ({
       ...current,
       [objectId]: (current[objectId] ?? []).map((item) =>
