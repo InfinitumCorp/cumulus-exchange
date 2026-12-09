@@ -1,5 +1,5 @@
 import { DriveError } from "@/lib/drive/errors";
-import { requireDriveUser } from "@/lib/drive/http";
+import { readJsonObject, requireDriveUser } from "@/lib/drive/http";
 import {
   beginUpload,
   completeUpload,
@@ -71,9 +71,7 @@ export async function driveOps(request: Request): Promise<Response> {
       throw new DriveError(404, "not_found");
     }
     if (request.method !== "POST") throw new DriveError(405, "method_not_allowed");
-    const raw = await request.text();
-    if (raw.length > 2_000_000) throw new DriveError(413, "too_large");
-    const body = JSON.parse(raw || "{}") as Record<string, unknown>;
+    const body = await readJsonObject(request, 2_000_000);
     const action = typeof body.op === "string" ? body.op : op;
     if (action === "folder") {
       return json(201, await createFolder(owner, String(body.name ?? ""), typeof body.parentId === "string" ? body.parentId : null));
@@ -164,7 +162,6 @@ export async function driveOps(request: Request): Promise<Response> {
     if (action === "security") return json(200, securityReport());
     throw new DriveError(404, "not_found");
   } catch (err) {
-    if (err instanceof SyntaxError) return json(400, { error: "bad_json", message: "bad_json" });
     return fail(err);
   }
 }

@@ -302,6 +302,14 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   assert.ok(sessionBody.sessions.length > 0);
   assert.equal("token" in sessionBody.sessions[0], false);
 
+  // Malformed or non-object JSON bodies are 400s, never 500s.
+  for (const raw of ["{bad", "null", "[1]", "7"]) {
+    const res = await ops.driveOps(authed("http://localhost:8080/api/drive/ops", cookieA, "POST", raw));
+    assert.equal(res.status, 400, `ops body ${raw}`);
+    const share = await http.postShare(authed("http://localhost:8080/api/drive/objects/x/shares", cookieA, "POST", raw), file.id);
+    assert.equal(share.status, 400, `share body ${raw}`);
+  }
+
   // Revoke a second session of A: B cannot touch it, a blank id is rejected, A can.
   await testSessionCookie(auth, emailA, "Cara");
   const beforeRevoke = (await (

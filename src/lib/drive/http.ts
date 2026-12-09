@@ -30,6 +30,23 @@ function fail(err: unknown): Response {
   return json(500, { error: "store_failed", message: "store_failed" });
 }
 
+/**
+ * Read a request body as a JSON object. Malformed JSON, a non-object value
+ * (null, an array, a number) or an oversized body is a 400/413, never a 500.
+ */
+export async function readJsonObject(request: Request, maxBytes: number): Promise<Record<string, unknown>> {
+  const raw = await request.text();
+  if (raw.length > maxBytes) throw new DriveError(413, "too_large");
+  let value: unknown;
+  try {
+    value = JSON.parse(raw || "{}");
+  } catch {
+    throw new DriveError(400, "bad_json");
+  }
+  if (value === null || typeof value !== "object" || Array.isArray(value)) throw new DriveError(400, "bad_json");
+  return value as Record<string, unknown>;
+}
+
 function assertRequest(request: Request): void {
   const site = request.headers.get("sec-fetch-site");
   if (!site || site === "same-origin" || site === "none") return;
@@ -170,12 +187,7 @@ export async function removeObject(request: Request, objectId: string): Promise<
 export async function postShare(request: Request, objectId: string): Promise<Response> {
   try {
     const owner = await userId(request);
-    const body = (await request.json()) as {
-      consent?: unknown;
-      expiresInSeconds?: unknown;
-      password?: unknown;
-      maxDownloads?: unknown;
-    };
+    const body = await readJsonObject(request, 64 * 1024);
     const created = await createShare({
       userId: owner,
       objectId,
