@@ -173,7 +173,13 @@ function CloudDriveView() {
       headers["x-cumulus-sealed-name"] = await sealName(key, `${folder}${file.name}`);
     }
     headers["content-type"] = media;
-    const response = await fetch(driveObjectUrl(DRIVE_BUCKET, objectKey), { method: "PUT", headers, body: new Blob([toArrayBuffer(body)]) });
+    // A dropped connection is a refused upload, not a notice stuck on "Uploading"
+    // (and, in a folder upload, not the end of the remaining files).
+    const response = await fetch(driveObjectUrl(DRIVE_BUCKET, objectKey), { method: "PUT", headers, body: new Blob([toArrayBuffer(body)]) }).catch(() => null);
+    if (!response) {
+      setNotice("That upload was refused.");
+      return;
+    }
     setNotice(response.ok ? `${file.name} is stored.` : "That upload was refused.");
     if (response.ok) await load(token, view, key);
   }
