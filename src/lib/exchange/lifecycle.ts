@@ -157,7 +157,8 @@ export function recordRejectedTransfer(
   };
 }
 
-export function readRows(books: Books, actorCid: string, datasetId: string): SampleRow[] {
+/** Rows the actor may read at `now` (ms; defaults to the wall clock): owners always, licensees while their CDAT is live. */
+export function readRows(books: Books, actorCid: string, datasetId: string, now = Date.now()): SampleRow[] {
   const dataset = requireDataset(books, datasetId);
   if (dataset.ownerCid === actorCid) return dataset.rows.map((row) => ({ ...row }));
   const licensed = books.tokens.some(
@@ -166,7 +167,7 @@ export function readRows(books: Books, actorCid: string, datasetId: string): Sam
       token.licensee === actorCid &&
       token.soulbound === true &&
       token.transferable === false &&
-      isActiveToken(token),
+      isActiveToken(token, now),
   );
   if (!licensed) throw new TenantIsolationError(actorCid, dataset.ownerCid);
   return dataset.rows.map((row) => ({ ...row }));

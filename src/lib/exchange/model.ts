@@ -536,7 +536,7 @@ export function enclaveReceipt(datasetId: string, expression: string, count: num
   return previewHash("enclave", `${datasetId}|${expression}|${count}`);
 }
 
-export function canRead(dataset: Dataset, tokens: CdatToken[], cid: string): boolean {
+export function canRead(dataset: Dataset, tokens: CdatToken[], cid: string, now = Date.now()): boolean {
   if (dataset.ownerCid === cid) return true;
   return tokens.some(
     (token) =>
@@ -544,6 +544,6 @@ export function canRead(dataset: Dataset, tokens: CdatToken[], cid: string): boo
       token.licensee === cid &&
       token.soulbound === true &&
       token.transferable === false &&
-      isActiveToken(token),
+      isActiveToken(token, now),
   );
 }

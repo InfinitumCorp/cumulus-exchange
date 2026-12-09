@@ -194,8 +194,12 @@ describe("tenant isolation", () => {
       licenseId: offer.id,
       at: "2026-11-04T02:00:00.000Z",
     });
-    assert.equal(readRows(books, "cid_harbor", "ds_unit").length, 2);
-    assert.throws(() => readRows(books, "cid_kepler", "ds_unit"), TenantIsolationError);
+    const soon = Date.parse("2026-11-04T03:00:00.000Z");
+    assert.equal(readRows(books, "cid_harbor", "ds_unit", soon).length, 2);
+    assert.throws(() => readRows(books, "cid_kepler", "ds_unit", soon), TenantIsolationError);
+    // Once the CDAT term has run out the licensee reads nothing.
+    const expired = Date.parse(books.tokens[0]?.expiresAt ?? "") + 1;
+    assert.throws(() => readRows(books, "cid_harbor", "ds_unit", expired), TenantIsolationError);
     const saleId = books.sales[0]?.id ?? "";
     assert.throws(
       () => settlePayout(books, { actorCid: "cid_harbor", saleId, at: "2026-11-04T03:00:00.000Z" }),
