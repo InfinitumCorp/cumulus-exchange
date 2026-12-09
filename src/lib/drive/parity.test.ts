@@ -163,6 +163,18 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   );
   assert.deepEqual(burst.map((r) => r.status).sort(), [200, 200, 403, 403, 403, 403]);
 
+  // Wrong share-password guesses are limited per link.
+  const guardedRes = await http.postShare(
+    authed(`http://localhost:8080/api/drive/objects/${file.id}/shares`, cookieA, "POST", JSON.stringify({ consent: true, expiresInSeconds: 3600, password: "right-one" })),
+    file.id,
+  );
+  assert.equal(guardedRes.status, 201, await guardedRes.clone().text());
+  const guarded = ((await guardedRes.json()) as { token: string }).token;
+  const tryPassword = async (pw: string) =>
+    (await http.getShared(new Request("http://localhost:8080/api/drive/shared", { headers: { authorization: `Bearer ${guarded}`, "x-share-password": pw } }))).status;
+  for (let i = 0; i < 10; i++) assert.equal(await tryPassword(`wrong-${i}`), 401);
+  assert.equal(await tryPassword("right-one"), 429);
+
   const identity = await ops.driveOps(
     authed("http://localhost:8080/api/drive/ops", cookieA, "POST", JSON.stringify({ op: "identity", cid: "cid_cara" })),
   );

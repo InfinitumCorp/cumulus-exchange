@@ -571,6 +571,28 @@ const NO_TRASHED_ANCESTOR = `not exists (
          select p.id, p.parent_id, p.trashed_at from drive_folder p join up on p.id = up.parent_id
        ) select 1 from up where trashed_at is not null)`;
 
+/**
+ * Wrong share-password guesses per share, in this process (Drive runs as one Node process). After
+ * SHARE_PASSWORD_MAX_FAILURES wrong guesses the link refuses further tries until the window ends, so
+ * a short password cannot be brute-forced through the link.
+ */
+const SHARE_PASSWORD_MAX_FAILURES = 10;
+const SHARE_PASSWORD_WINDOW_MS = 15 * 60 * 1000;
+const passwordFailures = new Map<string, { count: number; until: number }>();
+
+function notePasswordFailure(shareId: string): void {
+  const now = Date.now();
+  const current = passwordFailures.get(shareId);
+  if (!current || current.until <= now) {
+    if (passwordFailures.size > 10_000) {
+      for (const [id, entry] of passwordFailures) if (entry.until <= now) passwordFailures.delete(id);
+    }
+    passwordFailures.set(shareId, { count: 1, until: now + SHARE_PASSWORD_WINDOW_MS });
+  } else {
+    current.count += 1;
+  }
+}
+
 export async function readShared(token: string, password?: string): Promise<{ meta: StoredObject; bytes: Uint8Array }> {
   if (!token || token.length < 20) throw new DriveError(404, "not_found");
   const { store } = await ready();
@@ -590,9 +612,16 @@ export async function readShared(token: string, password?: string): Promise<{ me
   const row = found.rows[0];
   if (!row) throw new DriveError(404, "not_found");
   if (row.password_hash) {
+    const attempts = passwordFailures.get(row.share_id);
+    if (attempts && attempts.until > Date.now() && attempts.count >= SHARE_PASSWORD_MAX_FAILURES) {
+      throw new DriveError(429, "too_many_attempts");
+    }
     if (!password || !(await passwordMatches(password, row.password_hash))) {
+      // Only wrong guesses count; asking without a password is how a viewer learns one is needed.
+      if (password) notePasswordFailure(row.share_id);
       throw new DriveError(401, "password_required");
     }
+    passwordFailures.delete(row.share_id);
   }
   if (row.max_downloads != null && row.download_count >= row.max_downloads) {
     throw new DriveError(403, "download_limit");
