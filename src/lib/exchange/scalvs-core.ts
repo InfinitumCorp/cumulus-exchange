@@ -17,11 +17,16 @@ export async function askScalvsFor(
   options: { fetch?: typeof fetch } = {},
 ): Promise<ScalvsReply> {
   const routes = openClawRoutesFromEnv(env, { product: "exchange", prefix: "/scalvs", fetch: options.fetch });
-  const res = await routes(
-    new Request("https://exchange.local/scalvs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: input.text, context: input.context }) }),
-    { user: input.user },
-  );
-  if (!res) return { error: "SCALVS is unavailable." };
-  const body = (await res.json()) as ScalvsReply;
-  return res.ok ? body : { error: body.error || "SCALVS is unavailable right now." };
+  try {
+    const res = await routes(
+      new Request("https://exchange.local/scalvs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: input.text, context: input.context }) }),
+      { user: input.user },
+    );
+    if (!res) return { error: "SCALVS is unavailable." };
+    const body = (await res.json()) as ScalvsReply;
+    return res.ok ? body : { error: body.error || "SCALVS is unavailable right now." };
+  } catch {
+    // A thrown route or a reply that is not JSON is an outage, not a crash of the search box.
+    return { error: "SCALVS is unavailable right now." };
+  }
 }

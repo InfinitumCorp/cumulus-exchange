@@ -17,13 +17,18 @@ export async function searchFor(
   options: { fetch?: typeof fetch } = {},
 ): Promise<SearchReply> {
   const routes = searchRoutesFromEnv(env, { prefix: "/search", fetch: options.fetch });
-  const res = await routes(
-    new Request("https://exchange.local/search", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: input.text, context: input.context }) }),
-    { user: input.user },
-  );
-  if (!res) return { error: "Search is unavailable." };
-  const body = (await res.json()) as SearchReply;
-  return res.ok ? body : { error: body.error || "Search is unavailable right now." };
+  try {
+    const res = await routes(
+      new Request("https://exchange.local/search", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: input.text, context: input.context }) }),
+      { user: input.user },
+    );
+    if (!res) return { error: "Search is unavailable." };
+    const body = (await res.json()) as SearchReply;
+    return res.ok ? body : { error: body.error || "Search is unavailable right now." };
+  } catch {
+    // A thrown route or a reply that is not JSON is an outage, not a crash of the search box.
+    return { error: "Search is unavailable right now." };
+  }
 }
 
 /** The answer and its sources as plain text for the search box. */
