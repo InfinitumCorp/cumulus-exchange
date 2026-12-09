@@ -500,8 +500,16 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   assert.equal(await readAsB(), 200);
   assert.equal((await opA({ op: "trash", id: purgeFolderId })).status, 200);
   assert.equal(await readAsB(), 404, "grantee must not read a file in a trashed folder");
+  const sharedFolderIds = async () =>
+    (
+      (await (await ops.driveOps(authed("http://localhost:8080/api/drive/ops?op=shared", cookieB))).json()) as {
+        grants: { folderId: string | null }[];
+      }
+    ).grants.map((item) => item.folderId);
+  assert.equal((await sharedFolderIds()).includes(purgeFolderId), false, "trashed folder must leave Shared with me");
   assert.equal((await opA({ op: "restore", id: purgeFolderId })).status, 200);
   assert.equal(await readAsB(), 200);
+  assert.equal((await sharedFolderIds()).includes(purgeFolderId), true);
 
   // A stranger cannot purge someone else's folder.
   const strangerPurge = await ops.driveOps(

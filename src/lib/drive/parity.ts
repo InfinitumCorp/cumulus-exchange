@@ -275,6 +275,15 @@ export async function listSharedWithMe(userId: string) {
      left join drive_object o on o.id = g.object_id
      where g.revoked_at is null
        and (g.grantee_user_id = $1 or ($2 <> '' and g.grantee_label = $2) or ($3 <> '' and g.grantee_label = $3))
+       -- While the owner has the file or folder (or any folder above it) in the trash, the grant
+       -- reaches nothing, so it is not listed either; restoring brings it back.
+       and (g.object_id is null or (o.status = 'stored' and o.trashed_at is null and ${NO_TRASHED_ANCESTOR}))
+       and (g.folder_id is null or not exists (
+         with recursive up(id, parent_id, trashed_at) as (
+           select id, parent_id, trashed_at from drive_folder where id = g.folder_id
+           union
+           select p.id, p.parent_id, p.trashed_at from drive_folder p join up on p.id = up.parent_id
+         ) select 1 from up where trashed_at is not null))
      order by g.created_at desc`,
     [userId, who.email, who.cid],
   );
