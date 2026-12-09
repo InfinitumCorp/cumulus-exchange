@@ -292,6 +292,27 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   );
   assert.equal(handed.status, 200);
 
+  // Share links stop serving while the file, or its folder, is in the trash.
+  const linkRes = await http.postShare(
+    authed(`http://localhost:8080/api/drive/objects/${file.id}/shares`, cookieA, "POST", JSON.stringify({ consent: true, expiresInSeconds: 3600 })),
+    file.id,
+  );
+  assert.equal(linkRes.status, 201, await linkRes.clone().text());
+  const link = ((await linkRes.json()) as { token: string }).token;
+  const fetchLink = async () =>
+    (await http.getShared(new Request("http://localhost:8080/api/drive/shared", { headers: { authorization: `Bearer ${link}` } }))).status;
+  const op = (body: Record<string, unknown>) =>
+    ops.driveOps(authed("http://localhost:8080/api/drive/ops", cookieA, "POST", JSON.stringify(body)));
+  assert.equal(await fetchLink(), 200);
+  assert.equal((await op({ op: "trash", id: file.id })).status, 200);
+  assert.equal(await fetchLink(), 404, "trashed file must not serve its link");
+  assert.equal((await op({ op: "restore", id: file.id })).status, 200);
+  assert.equal(await fetchLink(), 200);
+  assert.equal((await op({ op: "trash", id: folderBody.id })).status, 200);
+  assert.equal(await fetchLink(), 404, "file in a trashed folder must not serve its link");
+  assert.equal((await op({ op: "restore", id: folderBody.id })).status, 200);
+  assert.equal(await fetchLink(), 200);
+
   const security = await ops.driveOps(authed("http://localhost:8080/api/drive/ops?op=security", cookieA));
   const securityBody = (await security.json()) as { twoFactor: string; sync: { status: string }; authority: string };
   assert.equal(securityBody.twoFactor, "deferred");

@@ -571,7 +571,10 @@ export async function readShared(token: string, password?: string): Promise<{ me
             o.status, o.idempotency_key, o.created_at, s.id as share_id, s.password_hash, s.max_downloads, s.download_count
      from drive_share s
      join drive_object o on o.id = s.object_id
-     where s.token_hash = $1 and s.revoked_at is null and s.expires_at > now() and o.status = 'stored'`,
+     left join drive_folder f on f.id = o.folder_id
+     where s.token_hash = $1 and s.revoked_at is null and s.expires_at > now() and o.status = 'stored'
+       -- A file in the trash (directly or via its folder) stops serving its links; restoring brings them back.
+       and o.trashed_at is null and (f.id is null or f.trashed_at is null)`,
     [tokenHash(token)],
   );
   const row = found.rows[0];
