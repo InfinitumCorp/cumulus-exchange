@@ -420,6 +420,7 @@ interface DriveFile {
   mediaType: string;
   displayName: string;
   status: string;
+  starred?: boolean;
 }
 
 interface ShareRow {
@@ -703,7 +704,7 @@ function SessionDriveView() {
                   <button className="btn" type="button" onClick={() => sessionOp(listView === "trash" ? "restore" : "trash", { id: file.id })}>
                     {listView === "trash" ? "Restore" : "Trash"}
                   </button>
-                  <button className="btn" type="button" onClick={() => sessionOp("star", { id: file.id, starred: true })}>
+                  <button className="btn" type="button" onClick={() => sessionOp("star", { id: file.id, starred: !file.starred })}>
                     Star
                   </button>
                   <button className="btn" type="button" onClick={() => remove(file.id)}>
