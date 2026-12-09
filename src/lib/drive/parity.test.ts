@@ -441,6 +441,23 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   );
   assert.equal(strangerPurge.status, 404);
 
+  // A subfolder holding a file goes with its parent.
+  const childFolder = await ops.driveOps(
+    authed("http://localhost:8080/api/drive/ops", cookieA, "POST", JSON.stringify({ op: "folder", name: "Inner", parentId: purgeFolderId })),
+  );
+  assert.equal(childFolder.status, 201, await childFolder.clone().text());
+  const childFolderId = ((await childFolder.json()) as { id: string }).id;
+  const childFile = await http.postObject(
+    authed("http://localhost:8080/api/drive/objects", cookieA, "POST", "inner-body", {
+      "content-type": "text/plain",
+      "idempotency-key": randomUUID(),
+      "x-display-name": "inner.txt",
+      "x-folder-id": childFolderId,
+    }),
+  );
+  assert.equal(childFile.status, 201, await childFile.clone().text());
+  const childFileId = ((await childFile.json()) as { id: string }).id;
+
   const purged = await ops.driveOps(
     authed("http://localhost:8080/api/drive/ops", cookieA, "POST", JSON.stringify({ op: "purge", id: purgeFolderId })),
   );
@@ -453,6 +470,10 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   const sharedAfterPurge = await ops.driveOps(authed("http://localhost:8080/api/drive/ops?op=shared", cookieB));
   const grantsAfterPurge = ((await sharedAfterPurge.json()) as { grants: { folderId: string | null }[] }).grants;
   assert.equal(grantsAfterPurge.some((item) => item.folderId === purgeFolderId), false);
+  const innerList = await ops.driveOps(authed(`http://localhost:8080/api/drive/ops?op=folders&parent=${purgeFolderId}`, cookieA));
+  assert.equal(((await innerList.json()) as { folders: { id: string }[] }).folders.some((item) => item.id === childFolderId), false);
+  const innerFile = await http.getObject(authed(`http://localhost:8080/api/drive/objects/${childFileId}`, cookieA), childFileId);
+  assert.equal(innerFile.status, 404);
 
   await closeDrive();
 });

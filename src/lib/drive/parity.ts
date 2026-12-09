@@ -571,18 +571,30 @@ export async function purgeOwned(userId: string, objectId: string): Promise<void
     [objectId, userId],
   );
   if (folder.rows.length > 0) {
-    const files = await pg.query<{ id: string }>(
-      "select id from drive_object where folder_id = $1 and owner_user_id = $2 and status in ('pending', 'stored')",
+    // The folder and every folder under it: subfolders reference their parent, so purging only
+    // the top folder failed on the foreign key and left the files below it behind.
+    const tree = await pg.query<{ id: string }>(
+      `with recursive tree(id) as (
+         select id from drive_folder where id = $1 and owner_user_id = $2
+         union
+         select f.id from drive_folder f join tree t on f.parent_id = t.id where f.owner_user_id = $2
+       ) select id from tree`,
       [objectId, userId],
+    );
+    const folderIds = tree.rows.map((row) => row.id);
+    const files = await pg.query<{ id: string }>(
+      "select id from drive_object where folder_id = any($1::text[]) and owner_user_id = $2 and status in ('pending', 'stored')",
+      [folderIds, userId],
     );
     for (const file of files.rows) await deleteObject(userId, file.id);
     // deleteObject() soft-deletes file rows but keeps folder_id set, and
-    // drive_grant holds a grant row that shares the folder_id, so the folder
-    // itself cannot be deleted until those references are unlinked.
+    // drive_grant holds a grant row that shares the folder_id, so the folders
+    // themselves cannot be deleted until those references are unlinked.
     await pg.transaction(async (tx) => {
-      await tx.query("update drive_object set folder_id = null where folder_id = $1", [objectId]);
-      await tx.query("delete from drive_grant where folder_id = $1", [objectId]);
-      await tx.query("delete from drive_folder where id = $1", [objectId]);
+      await tx.query("update drive_object set folder_id = null where folder_id = any($1::text[])", [folderIds]);
+      await tx.query("delete from drive_grant where folder_id = any($1::text[])", [folderIds]);
+      await tx.query("update drive_folder set parent_id = null where id = any($1::text[])", [folderIds]);
+      await tx.query("delete from drive_folder where id = any($1::text[])", [folderIds]);
     });
     return;
   }
