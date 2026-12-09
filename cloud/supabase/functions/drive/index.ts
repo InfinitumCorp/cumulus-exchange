@@ -274,6 +274,10 @@ async function putObject(principal: Principal, bucket: string, key: string, byte
       });
     } else {
       if (previous) {
+        // The old row is deleted before the new one is inserted (the quota trigger counts inserts
+        // and deletes). Refuse an overwrite that cannot fit before anything is deleted, so a failed
+        // overwrite does not destroy the existing file. The trigger still has the final word.
+        if (Number(owner.used_bytes) - Number(previous.size_bytes) + bytes.byteLength > Number(owner.max_bytes)) throw new ApiError(403, "QuotaExceeded", "Tenant quota exceeded");
         await rest(principal.db.token, principal.db.key, `/shares?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}`, { method: "DELETE" });
         await rest(principal.db.token, principal.db.key, where, { method: "DELETE" });
       }
