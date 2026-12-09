@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -257,13 +257,38 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
     );
     assert.equal(written.status, 200, await written.clone().text());
   }
+  // Resending a part replaces it and does not leave the earlier bytes on disk.
+  const blobCount = async () => (await readdir(blobRoot, { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).length;
+  const filesBefore = await blobCount();
+  const resent = await ops.driveOps(
+    authed(
+      "http://localhost:8080/api/drive/ops",
+      cookieA,
+      "POST",
+      JSON.stringify({ op: "upload-part", uploadId: upload.uploadId, partNumber: 1, bytesBase64: Buffer.from("HELLO-").toString("base64") }),
+    ),
+  );
+  assert.equal(resent.status, 200, await resent.clone().text());
+  assert.equal(await blobCount(), filesBefore, "replaced part must be removed from disk");
+  // Unfinished uploads per person are capped (B starts fresh): 16 open, the 17th is refused.
+  const beginAsB = () =>
+    ops.driveOps(
+      authed(
+        "http://localhost:8080/api/drive/ops",
+        cookieB,
+        "POST",
+        JSON.stringify({ op: "upload-begin", mediaType: "text/plain", displayName: "x.txt", totalBytes: 10, partSize: 5, idempotencyKey: randomUUID() }),
+      ),
+    );
+  for (let i = 0; i < 16; i++) assert.equal((await beginAsB()).status, 201);
+  assert.equal((await beginAsB()).status, 429);
   const completed = await ops.driveOps(
     authed("http://localhost:8080/api/drive/ops", cookieA, "POST", JSON.stringify({ op: "upload-complete", uploadId: upload.uploadId })),
   );
   assert.equal(completed.status, 201, await completed.clone().text());
   const chunked = (await completed.json()) as { id: string };
   const chunkBody = await http.getObject(authed(`http://localhost:8080/api/drive/objects/${chunked.id}`, cookieA), chunked.id);
-  assert.equal(await chunkBody.text(), chunk);
+  assert.equal(await chunkBody.text(), "HELLO-chunks");
 
   const key = await deriveDriveKey(password, emailA, 1_000);
   const sealed = await sealContent(key, new TextEncoder().encode("sealed-body"));

@@ -364,6 +364,11 @@ async function blobStore() {
   return { config, store: localBlobStore(root) };
 }
 
+/** Chunked uploads: cap rows per upload and unfinished uploads per person, so parts (not yet
+ * counted against quota) cannot fill the disk or the database. */
+const MAX_UPLOAD_PARTS = 10_000;
+const MAX_OPEN_UPLOADS = 16;
+
 export async function beginUpload(input: {
   userId: string;
   mediaType: string;
@@ -384,6 +389,7 @@ export async function beginUpload(input: {
   if (input.totalBytes > config.maxObjectBytes) throw new DriveError(413, "too_large");
   if (input.previewClass && !isPreviewClass(input.previewClass)) throw new DriveError(400, "bad_preview_class");
   const partsExpected = Math.ceil(input.totalBytes / input.partSize);
+  if (partsExpected > MAX_UPLOAD_PARTS) throw new DriveError(400, "bad_upload");
   const pg = await db();
   const existing = await pg.query<{ id: string; parts_expected: number; status: string }>(
     "select id, parts_expected, status from drive_upload where owner_user_id = $1 and idempotency_key = $2",
@@ -394,6 +400,11 @@ export async function beginUpload(input: {
     if (prior.status === "aborted") throw new DriveError(409, "upload_aborted");
     return { uploadId: prior.id, partsExpected: prior.parts_expected };
   }
+  const open = await pg.query<{ n: number | string }>(
+    "select count(*) as n from drive_upload where owner_user_id = $1 and status = 'open' and created_at > now() - interval '1 day'",
+    [input.userId],
+  );
+  if (Number(open.rows[0]?.n ?? 0) >= MAX_OPEN_UPLOADS) throw new DriveError(429, "too_many_uploads");
   const uploadId = randomUUID();
   await pg.query(
     `insert into drive_upload
@@ -437,6 +448,11 @@ export async function writeUploadPart(input: {
   const { store } = await blobStore();
   const partId = randomUUID();
   const objectKey = newObjectKey(input.userId, partId);
+  // A resent part replaces the earlier bytes; remember them so they are not left on disk.
+  const previous = await pg.query<{ object_key: string }>(
+    "select object_key from drive_upload_part where upload_id = $1 and part_number = $2",
+    [input.uploadId, input.partNumber],
+  );
   await store.put(objectKey, input.bytes);
   try {
     await pg.query(
@@ -448,6 +464,8 @@ export async function writeUploadPart(input: {
     await store.remove(objectKey).catch(() => undefined);
     throw err;
   }
+  const replaced = previous.rows[0]?.object_key;
+  if (replaced && replaced !== objectKey) await store.remove(replaced).catch(() => undefined);
   await audit(input.userId, "upload_part", null);
 }
 
