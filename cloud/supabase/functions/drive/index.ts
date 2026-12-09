@@ -92,7 +92,7 @@ Deno.serve(async (req) => {
     if (req.method === "GET" && path === "/v1/shared") return await shared(req, url);
     const principal = await verify(req);
     if (req.method === "GET" && path === "/v1/usage") return json(200, await usage(principal));
-    if (req.method === "POST" && path === "/v1/shares") return json(201, await createShare(principal, await req.json()));
+    if (req.method === "POST" && path === "/v1/shares") return json(201, await createShare(principal, (await jsonObject(req)) as Parameters<typeof createShare>[1]));
     if (path === "/v1/parity") return await parity(principal, req, url);
     const located = objectPath(path);
     if (!located) return json(404, { error: { code: "NotFound", message: "Unknown route" } });
@@ -118,8 +118,29 @@ function objectPath(path: string) {
   if (!path.startsWith(prefix)) return null;
   const rest = path.slice(prefix.length);
   const slash = rest.indexOf("/");
-  if (slash < 0) return { bucket: decodeURIComponent(rest), key: null };
-  return { bucket: decodeURIComponent(rest.slice(0, slash)), key: decodeURIComponent(rest.slice(slash + 1)) };
+  if (slash < 0) return { bucket: decodePart(rest), key: null };
+  return { bucket: decodePart(rest.slice(0, slash)), key: decodePart(rest.slice(slash + 1)) };
+}
+
+/** A malformed escape such as "%E0%A4%A" is the caller's mistake: 400, not a URIError 500. */
+function decodePart(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    throw new ApiError(400, "InvalidObjectName", "Path is not valid percent-encoding");
+  }
+}
+
+/** A JSON object body; bad JSON, null, arrays and scalars are 400s (they used to surface as 500s). */
+async function jsonObject(req: Request): Promise<Record<string, unknown>> {
+  let value: unknown;
+  try {
+    value = await req.json();
+  } catch {
+    throw new ApiError(400, "InvalidBody", "Body must be JSON");
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new ApiError(400, "InvalidBody", "Body must be a JSON object");
+  return value as Record<string, unknown>;
 }
 
 function assertBucket(bucket: string) {
@@ -424,11 +445,7 @@ async function parity(principal: Principal, req: Request, url: URL) {
   if (req.method !== "GET" && req.method !== "POST") throw new ApiError(405, "MethodNotAllowed", "Method is not allowed");
   let body: Record<string, unknown> | null = null;
   if (req.method === "POST") {
-    try {
-      body = await req.json();
-    } catch {
-      throw new ApiError(400, "InvalidBody", "Body must be JSON");
-    }
+    body = await jsonObject(req);
   }
   let call;
   try {
