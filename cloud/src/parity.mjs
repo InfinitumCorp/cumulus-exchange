@@ -112,6 +112,9 @@ export async function runParity(drive, tenant, payload) {
           key,
         ],
       );
+      // The restored generation is the live object now. Keeping its version row would point two rows
+      // at one blob (a later overwrite deleted it under the version) and count its bytes twice.
+      await q("delete from versions where id = $1 and tenant_id = $2", [version.id, tenant.id]);
     });
     await activity(drive, tenant.id, "restore-version", key);
     return { status: 200, body: { ok: true } };

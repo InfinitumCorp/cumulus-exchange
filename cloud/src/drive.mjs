@@ -213,6 +213,7 @@ export function createDrive(options) {
 
   async function deleteObject(tenant, bucket, objectKey) {
     let blobId = null;
+    let versionBlobs = [];
     await db.transaction(async (q) => {
       const rows = await q(
         "select * from objects where tenant_id = $1 and bucket = $2 and object_key = $3",
@@ -233,13 +234,32 @@ export function createDrive(options) {
         bucket,
         objectKey,
       ]);
+      // Grants go with the file: a new upload under the same key must not reach an old grantee.
+      await q("delete from grants where tenant_id = $1 and bucket = $2 and object_key = $3", [
+        tenant.id,
+        bucket,
+        objectKey,
+      ]);
+      // Kept versions count toward used_bytes; release them and their blobs too.
+      const versions = await q(
+        "select blob_id, size_bytes from versions where tenant_id = $1 and bucket = $2 and object_key = $3",
+        [tenant.id, bucket, objectKey],
+      );
+      versionBlobs = versions.map((row) => row.blob_id).filter((id) => id && id !== blobId);
+      const versionBytes = versions.reduce((sum, row) => sum + num(row.size_bytes), 0);
+      await q("delete from versions where tenant_id = $1 and bucket = $2 and object_key = $3", [
+        tenant.id,
+        bucket,
+        objectKey,
+      ]);
       await q("update tenants set used_bytes = $2, used_objects = $3 where id = $1", [
         tenant.id,
-        num(current.used_bytes) - num(existing.size_bytes),
+        Math.max(0, num(current.used_bytes) - num(existing.size_bytes) - versionBytes),
         num(current.used_objects) - 1,
       ]);
     });
     if (blobId) await storage.delete(tenant.id, blobId).catch(() => undefined);
+    for (const id of new Set(versionBlobs)) await storage.delete(tenant.id, id).catch(() => undefined);
   }
 
   async function createShare(tenant, bucket, objectKey, ttlSeconds, extra = {}) {
