@@ -93,6 +93,31 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   );
   assert.equal(revised.status, 201, await revised.clone().text());
   const revision = (await revised.json()) as { id: string };
+
+  // A new version cannot be filed into someone else's folder (or a folder that does not exist).
+  const ownB = await http.postObject(
+    authed("http://localhost:8080/api/drive/objects", cookieB, "POST", "b-one", {
+      "content-type": "text/plain",
+      "idempotency-key": randomUUID(),
+      "x-display-name": "b.txt",
+    }),
+  );
+  assert.equal(ownB.status, 201, await ownB.clone().text());
+  const ownBId = ((await ownB.json()) as { id: string }).id;
+  for (const target of [folderBody.id, randomUUID()]) {
+    const intoForeign = await http.postObject(
+      authed("http://localhost:8080/api/drive/objects", cookieB, "POST", "b-two", {
+        "content-type": "text/plain",
+        "idempotency-key": randomUUID(),
+        "x-display-name": "b.txt",
+        "x-version-of": ownBId,
+        "x-folder-id": target,
+      }),
+    );
+    assert.equal(intoForeign.status, 404, await intoForeign.clone().text());
+  }
+  const aFolder = await http.getObjects(authed(`http://localhost:8080/api/drive/objects?folder=${folderBody.id}`, cookieA));
+  assert.equal(((await aFolder.json()) as { objects: { displayName: string }[] }).objects.some((item) => item.displayName === "b.txt"), false);
   const history = await ops.driveOps(authed(`http://localhost:8080/api/drive/ops?op=versions&id=${revision.id}`, cookieA));
   const versions = ((await history.json()) as { versions: { id: string; isCurrent: boolean }[] }).versions;
   assert.equal(versions.length, 2);

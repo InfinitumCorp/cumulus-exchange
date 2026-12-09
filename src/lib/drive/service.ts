@@ -212,6 +212,15 @@ function present(row: ObjectRow): StoredObject {
 
 const OBJECT_COLUMNS = `id, owner_user_id, byte_size, media_type, sha256, display_name, object_key, status, idempotency_key, created_at, folder_id, trashed_at, starred, version_group, version_number, is_current, preview_class`;
 
+/** 404 unless `folderId` is a folder this user owns and has not put in the trash. */
+async function assertOwnLiveFolder(tx: Queryable, folderId: string, userId: string) {
+  const folder = await tx.query(
+    "select id from drive_folder where id = $1 and owner_user_id = $2 and trashed_at is null",
+    [folderId, userId],
+  );
+  if (folder.rows.length === 0) throw new DriveError(404, "not_found");
+}
+
 async function placeObject(
   tx: Queryable,
   input: { userId: string; folderId?: string | null; versionOf?: string | null; previewClass?: string | null },
@@ -246,6 +255,8 @@ async function placeObject(
       [input.userId, group],
     );
     const folderId = input.folderId === undefined ? prior.folder_id : input.folderId;
+    // A folder named by the caller must be theirs and live, same as a first upload (below).
+    if (input.folderId) await assertOwnLiveFolder(tx, input.folderId, input.userId);
     await tx.query(
       `update drive_object
        set version_group = $2, version_number = $3, is_current = true, folder_id = $4, preview_class = $5
@@ -255,13 +266,7 @@ async function placeObject(
     return;
   }
   const folderId = input.folderId ?? null;
-  if (folderId) {
-    const folder = await tx.query(
-      "select id from drive_folder where id = $1 and owner_user_id = $2 and trashed_at is null",
-      [folderId, input.userId],
-    );
-    if (folder.rows.length === 0) throw new DriveError(404, "not_found");
-  }
+  if (folderId) await assertOwnLiveFolder(tx, folderId, input.userId);
   if (folderId || preview) {
     await tx.query("update drive_object set folder_id = $2, preview_class = $3 where id = $1", [
       id,
