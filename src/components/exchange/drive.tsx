@@ -125,15 +125,26 @@ function CloudDriveView() {
   useEffect(() => {
     let gone = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let lapsed = false;
     const renew = async (first: boolean) => {
       const found = await fetchDriveToken();
       if (gone) return;
       if (!found) {
         setToken(null);
         setNotice("Sign in with Cumulus ID again to open your Drive.");
+        // A renewal can fail on a network blip or a 5xx: keep trying, so the view comes
+        // back by itself instead of staying dead until a reload.
+        if (!first) {
+          lapsed = true;
+          timer = setTimeout(() => void renew(false), 30_000);
+        }
         return;
       }
       setToken(found.token);
+      if (lapsed) {
+        lapsed = false;
+        setNotice("");
+      }
       if (first) await load(found.token, "files", null);
       timer = setTimeout(() => void renew(false), refreshDelay(found.expiresAt));
     };
