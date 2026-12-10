@@ -1,3 +1,4 @@
+import { SESSION_TOKEN_COOKIE } from "@/lib/auth/server";
 import { DriveError } from "@/lib/drive/errors";
 import { readJsonObject, requireDriveUser } from "@/lib/drive/http";
 import {
@@ -37,17 +38,29 @@ function fail(err: unknown): Response {
   return json(500, { error: "store_failed", message: "store_failed" });
 }
 
-function sessionToken(cookie: string | null): string | null {
+/**
+ * The bare session token from this app's own session cookie.
+ *
+ * Only the exact `SESSION_TOKEN_COOKIE` name counts: a look-alike such as
+ * `other-app.session_token` set by a sibling host on a parent domain must not
+ * decide which session is "current". Better Auth stores `<token>.<signature>`
+ * in the cookie, while the session table holds the bare token, so the signature
+ * is dropped before comparing.
+ */
+export function sessionToken(cookie: string | null): string | null {
   if (!cookie) return null;
   for (const part of cookie.split(";")) {
-    const [name, ...rest] = part.trim().split("=");
-    if (name?.includes("session_token") || name?.endsWith(".session_token")) {
-      try {
-        return decodeURIComponent(rest.join("="));
-      } catch {
-        continue; // a malformed escape in some other cookie is not ours to fail on
-      }
+    const eq = part.indexOf("=");
+    if (eq < 0 || part.slice(0, eq).trim() !== SESSION_TOKEN_COOKIE) continue;
+    let value: string;
+    try {
+      value = decodeURIComponent(part.slice(eq + 1).trim());
+    } catch {
+      continue; // a malformed escape is not a usable token
     }
+    const dot = value.lastIndexOf(".");
+    const token = dot > 0 ? value.slice(0, dot) : value;
+    if (token) return token;
   }
   return null;
 }

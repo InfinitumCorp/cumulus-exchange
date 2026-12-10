@@ -701,6 +701,20 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   // A malformed session-like cookie next to the real one does not turn the sessions list into a 500.
   const withJunk = await ops.driveOps(authed("http://localhost:8080/api/drive/ops?op=sessions", `x.session_token=%E0%A4%A; ${cookieA}`));
   assert.equal(withJunk.status, 200, await withJunk.clone().text());
+  // The signed cookie (<token>.<signature>) marks exactly one session as current,
+  // and a look-alike session cookie from another app cannot claim that flag.
+  const currentCount = async (cookie: string) =>
+    ((await (await ops.driveOps(authed("http://localhost:8080/api/drive/ops?op=sessions", cookie))).json()) as {
+      sessions: { current: boolean }[];
+    }).sessions.filter((s) => s.current).length;
+  assert.equal(await currentCount(cookieA), 1, "own signed session cookie is the current session");
+  assert.equal(await currentCount(`x.session_token=%E0%A4%A; ${cookieA}`), 1);
+  const lookAlike = `other-app.session_token=${cookieA.slice(cookieA.indexOf("=") + 1)}`;
+  const { sessionToken } = ops;
+  assert.equal(sessionToken(lookAlike), null, "look-alike cookie names are ignored");
+  assert.equal(sessionToken(`${lookAlike}; ${cookieA}`), decodeURIComponent(cookieA.slice(cookieA.indexOf("=") + 1)).split(".")[0]);
+  assert.equal(sessionToken(null), null);
+  assert.equal(sessionToken("__Host-grok-auth.session_token="), null);
 
   await closeDrive();
 });
