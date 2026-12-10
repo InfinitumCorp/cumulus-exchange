@@ -239,3 +239,47 @@ test("star follows the Supabase function: true/1/\"1\"/\"true\" star, \"false\"/
     assert.equal(JSON.parse(listed.body.toString("utf8")).objects.length, expected, JSON.stringify(starred));
   }
 });
+
+test("a grantee shared the same path by two owners still reads the live one when the other is trashed", async (t) => {
+  const fx = await fixture(t, { projectBytes: 10_000, maxFileBytes: 1000, defaultTenantBytes: 5_000, defaultTenantObjects: 20 });
+  const owners = [
+    { name: "alpha", cid: "cid_alpha" },
+    { name: "gamma", cid: "cid_gamma" },
+  ];
+  const granteeCid = "cid_beta";
+  for (const owner of [...owners, { name: "beta", cid: granteeCid }]) {
+    assert.equal((await createTenant(fx.port, fx.bootstrapToken, owner)).status, 201);
+  }
+  const all = ["drive.read", "drive.write", "drive.share"];
+  const headers = async (cid, purpose) => ({
+    authorization: `Bearer ${await tokenFor(fx.keys.privateKey, cid, all)}`,
+    "x-cumulus-purpose": purpose,
+  });
+  const parity = async (cid, body) =>
+    call(fx.port, {
+      method: "POST",
+      path: "/v1/parity",
+      headers: { ...(await headers(cid, "drive.write")), "content-type": "application/json" },
+      body: JSON.stringify({ bucket: "drive", key: "same.txt", ...body }),
+    });
+  // alpha shares first, gamma second: alpha's grant is the first row in the table.
+  for (const owner of owners) {
+    const put = await call(fx.port, {
+      method: "PUT",
+      path: "/v1/objects/drive/same.txt",
+      headers: { ...(await headers(owner.cid, "drive.write")), "content-type": "text/plain" },
+      body: Buffer.from(`from ${owner.name}`),
+    });
+    assert.equal(put.status, 200, put.body.toString("utf8"));
+    assert.equal((await parity(owner.cid, { op: "invite", cid: granteeCid, role: "viewer" })).status, 201);
+  }
+  assert.equal((await parity("cid_alpha", { op: "trash" })).status, 200);
+
+  const read = await call(fx.port, { path: "/v1/objects/drive/same.txt", headers: await headers(granteeCid, "drive.read") });
+  assert.equal(read.status, 200, read.body.toString("utf8"));
+  assert.equal(read.body.toString("utf8"), "from gamma");
+
+  assert.equal((await parity("cid_gamma", { op: "trash" })).status, 200);
+  const gone = await call(fx.port, { path: "/v1/objects/drive/same.txt", headers: await headers(granteeCid, "drive.read") });
+  assert.equal(gone.status, 404);
+});

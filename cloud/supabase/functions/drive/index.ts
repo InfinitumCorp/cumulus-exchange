@@ -374,20 +374,22 @@ async function download(principal: Principal, bucket: string, key: string) {
   const owner = await tenant(principal);
   const rows = await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=blob_id,envelope_json,content_type,sha256,plaintext_sha256`);
   if (rows?.[0]) return await plaintextResponse(owner.id, rows[0]);
-  const grants = await rest(
+  // One person can hold grants on the same bucket/key from several owners: serve the newest grant
+  // whose file is still live, not whichever came first (that owner may have trashed or removed it).
+  const grants = ((await rest(
     serviceKey,
     serviceKey,
-    `/grants?grantee_cid=eq.${encodeURIComponent(principal.cid)}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&revoked_at=is.null&select=tenant_id&limit=1`,
-  );
-  const grant = grants?.[0] as { tenant_id: string } | undefined;
-  if (!grant) throw new ApiError(404, "NoSuchKey", "Object not found");
-  const sharedRows = await rest(
-    serviceKey,
-    serviceKey,
-    `/objects?tenant_id=eq.${encodeURIComponent(grant.tenant_id)}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&trashed_at=is.null&select=blob_id,envelope_json,content_type,sha256,plaintext_sha256`,
-  );
-  if (!sharedRows?.[0]) throw new ApiError(404, "NoSuchKey", "Object not found");
-  return await plaintextResponse(grant.tenant_id, sharedRows[0]);
+    `/grants?grantee_cid=eq.${encodeURIComponent(principal.cid)}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&revoked_at=is.null&select=tenant_id&order=created_at.desc&limit=50`,
+  )) ?? []) as { tenant_id: string }[];
+  for (const tenantId of new Set(grants.map((grant) => grant.tenant_id))) {
+    const sharedRows = await rest(
+      serviceKey,
+      serviceKey,
+      `/objects?tenant_id=eq.${encodeURIComponent(tenantId)}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&trashed_at=is.null&select=blob_id,envelope_json,content_type,sha256,plaintext_sha256`,
+    );
+    if (sharedRows?.[0]) return await plaintextResponse(tenantId, sharedRows[0]);
+  }
+  throw new ApiError(404, "NoSuchKey", "Object not found");
 }
 
 /** One list view: active (default), trash, starred or photos (see parity.ts viewFilter). */
