@@ -220,3 +220,22 @@ test("a GET to /v1/parity only reads: drive.read cannot trash, star, invite or r
   const actions = JSON.parse(activity.body.toString("utf8")).events.map((e) => e.action);
   assert.deepEqual(actions, ["put"]);
 });
+
+test("star follows the Supabase function: true/1/\"1\"/\"true\" star, \"false\"/0/\"0\" unstar", async (t) => {
+  const fx = await fixture(t);
+  assert.equal((await createTenant(fx.port, fx.bootstrapToken, { name: "alpha", cid: "cid_alpha" })).status, 201);
+  const token = await tokenFor(fx.keys.privateKey, "cid_alpha", ["drive.read", "drive.write"]);
+  const write = { authorization: `Bearer ${token}`, "x-cumulus-purpose": "drive.write" };
+  await call(fx.port, { method: "PUT", path: "/v1/objects/drive/a.txt", headers: { ...write, "content-type": "text/plain" }, body: Buffer.from("x") });
+  for (const [starred, expected] of [[true, 1], ["false", 0], [1, 1], ["0", 0], ["true", 1], [false, 0], ["1", 1], ["yes", 0]]) {
+    const res = await call(fx.port, {
+      method: "POST",
+      path: "/v1/parity",
+      headers: { ...write, "content-type": "application/json" },
+      body: JSON.stringify({ op: "star", bucket: "drive", key: "a.txt", starred }),
+    });
+    assert.equal(res.status, 200);
+    const listed = await call(fx.port, { path: "/v1/objects/drive?view=starred", headers: { ...write, "x-cumulus-purpose": "drive.read" } });
+    assert.equal(JSON.parse(listed.body.toString("utf8")).objects.length, expected, JSON.stringify(starred));
+  }
+});

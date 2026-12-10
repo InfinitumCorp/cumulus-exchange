@@ -51,7 +51,8 @@ export async function runParity(drive, tenant, payload) {
     if (op === "star") {
       await drive.db.query(
         "update objects set starred = $4 where tenant_id = $1 and bucket = $2 and object_key = $3",
-        [tenant.id, bucket, key, payload.starred ? 1 : 0],
+        // Same rule as the Supabase function: only true/1/"1"/"true" star ("false" is not truthy here).
+        [tenant.id, bucket, key, [true, 1, "1", "true"].includes(payload.starred) ? 1 : 0],
       );
     } else {
       await drive.db.query(
