@@ -103,7 +103,9 @@ function CloudDriveView() {
   // Only the newest listing may land: switching views quickly must not let a slower,
   // older response overwrite the view the person is now looking at.
   const loadGeneration = useRef(0);
-  const load = useCallback(async (access: string, nextView: string, driveKey: CryptoKey | null) => {
+  // keepNotice: the reload after an action must not wipe that action's own message
+  // ("X is stored.", "X was deleted.").
+  const load = useCallback(async (access: string, nextView: string, driveKey: CryptoKey | null, keepNotice = false) => {
     const generation = ++loadGeneration.current;
     const headers = driveHeaders(access, "drive.read");
     const listUrl = `${driveObjectUrl(DRIVE_BUCKET)}?view=${encodeURIComponent(nextView === "photos" || nextView === "starred" || nextView === "trash" ? nextView : "active")}`;
@@ -130,7 +132,7 @@ function CloudDriveView() {
     if (generation !== loadGeneration.current) return;
     setObjects(labeled);
     setUsage(measured);
-    setNotice(labeled.length === 0 ? "This folder is empty." : "");
+    if (!keepNotice) setNotice(labeled.length === 0 ? "This folder is empty." : "");
   }, []);
 
   useEffect(() => {
@@ -178,7 +180,12 @@ function CloudDriveView() {
   async function upload(file: File | undefined, folder = prefix) {
     if (!file || !token) return;
     setNotice(`Uploading ${file.name}.`);
-    const raw = new Uint8Array(await file.arrayBuffer());
+    // A file that went away or cannot be read is a refused upload, not a stuck notice.
+    const raw = await file.arrayBuffer().then((buffer) => new Uint8Array(buffer), () => null);
+    if (!raw) {
+      setNotice("That upload was refused.");
+      return;
+    }
     const previewClass = previewClassFor(file.type || "application/octet-stream", file.name);
     let body: Uint8Array = raw;
     let media = file.type || "application/octet-stream";
@@ -203,14 +210,16 @@ function CloudDriveView() {
       return;
     }
     setNotice(response.ok ? `${file.name} is stored.` : "That upload was refused.");
-    if (response.ok) await load(token, view, key);
+    if (response.ok) await load(token, view, key, true);
   }
 
   async function downloadBytes(objectKey: string, name = "", previewClass: string | null = null) {
     if (!token) return null;
-    const response = await fetch(driveObjectUrl(DRIVE_BUCKET, objectKey), { headers: driveHeaders(token, "drive.read") });
-    if (!response.ok) return null;
-    const bytes = new Uint8Array(await response.arrayBuffer());
+    // Offline or a dropped body: a failed download, not an unhandled rejection.
+    const response = await fetch(driveObjectUrl(DRIVE_BUCKET, objectKey), { headers: driveHeaders(token, "drive.read") }).catch(() => null);
+    if (!response?.ok) return null;
+    const bytes = await response.arrayBuffer().then((buffer) => new Uint8Array(buffer), () => null);
+    if (!bytes) return null;
     const type = response.headers.get("content-type") || "application/octet-stream";
     // Sealed: the declared type, or the full CMLS v1 header (a plain file that merely
     // starts with "CM" is not sealed). A file that will not open is a failed download.
@@ -267,12 +276,20 @@ function CloudDriveView() {
         password: sharePassword || undefined,
         maxDownloads: limit,
       }),
-    });
+    }).catch(() => null);
+    if (!response) {
+      setNotice("Could not create a share link.");
+      return;
+    }
     if (!response.ok) {
       setNotice(await refusalReason(response, "Could not create a share link."));
       return;
     }
-    const body = (await response.json()) as { url: string };
+    const body = (await response.json().catch(() => null)) as { url?: unknown } | null;
+    if (typeof body?.url !== "string") {
+      setNotice("Could not create a share link.");
+      return;
+    }
     setShareUrl(body.url);
     setNotice("Share link expires in 15 minutes.");
   }
@@ -283,20 +300,28 @@ function CloudDriveView() {
       method: "POST",
       headers: { ...driveHeaders(token, purpose), "content-type": "application/json" },
       body: JSON.stringify({ op, bucket: DRIVE_BUCKET, ...fields }),
-    });
+    }).catch(() => null);
+    if (!response) {
+      setNotice("That Drive action was refused.");
+      return null;
+    }
     if (!response.ok) {
       setNotice(await refusalReason(response, "That Drive action was refused."));
       return null;
     }
-    return response.json();
+    // Done, even if the body is not JSON: an empty object, never null (null means refused).
+    return response.json().catch(() => ({}));
   }
 
   async function showActivity() {
     if (!token) return;
-    const response = await fetch(`${DRIVE_API}/v1/parity?op=activity`, { headers: driveHeaders(token, "drive.read") });
-    const security = await fetch(`${DRIVE_API}/v1/parity?op=security`, { headers: driveHeaders(token, "drive.read") });
-    const events = response.ok ? ((await response.json()) as { events: { action: string; object_key: string | null; at: string }[] }).events : [];
-    const report = security.ok ? ((await security.json()) as { reason?: string }) : {};
+    const read = async (op: string) => {
+      const response = await fetch(`${DRIVE_API}/v1/parity?op=${op}`, { headers: driveHeaders(token, "drive.read") }).catch(() => null);
+      return response?.ok ? ((await response.json().catch(() => null)) as Record<string, unknown> | null) : null;
+    };
+    const [activity, security] = await Promise.all([read("activity"), read("security")]);
+    const events = (Array.isArray(activity?.events) ? activity.events : []) as { action: string; object_key: string | null; at: string }[];
+    const report = { reason: typeof security?.reason === "string" ? security.reason : undefined };
     setExtra([report.reason, ...events.slice(0, 8).map((event) => `${event.at} ${event.action} ${event.object_key ?? ""}`)].filter(Boolean).join(" · "));
   }
 
@@ -418,20 +443,21 @@ function CloudDriveView() {
                   <button className="btn" type="button" onClick={() => void download(object)}>Download</button>
                   <button className="btn" type="button" onClick={() => void openPreview(object)}>Preview</button>
                   <button className="btn" type="button" onClick={() => void share(object.object_key)}>Share</button>
-                  <button className="btn" type="button" onClick={() => { void (async () => { await parity("star", { key: object.object_key, starred: object.starred ? 0 : 1 }); if (token) await load(token, view, key); })(); }}>Star</button>
-                  <button className="btn" type="button" onClick={() => { void (async () => { await parity(view === "trash" ? "restore" : "trash", { key: object.object_key }); if (token) await load(token, view, key); })(); }}>{view === "trash" ? "Restore" : "Trash"}</button>
+                  <button className="btn" type="button" onClick={() => { void (async () => { if (await parity("star", { key: object.object_key, starred: object.starred ? 0 : 1 }) && token) await load(token, view, key); })(); }}>Star</button>
+                  <button className="btn" type="button" onClick={() => { void (async () => { if (await parity(view === "trash" ? "restore" : "trash", { key: object.object_key }) && token) await load(token, view, key); })(); }}>{view === "trash" ? "Restore" : "Trash"}</button>
                   <button className="btn" type="button" onClick={() => void parity("invite", { key: object.object_key, cid: invite, role: "viewer" })}>Invite</button>
                   <button className="btn" type="button" onClick={() => { void share(object.object_key); setNotice("Mail delivery is deferred. The share link is the handoff."); }}>Mail</button>
                   <button className="btn" type="button" onClick={async () => {
                     const body = await parity("versions", { key: object.object_key }, "drive.write");
+                    if (body === null) return; // refused: parity already said why
                     const count = (body as { versions?: unknown[] } | null)?.versions?.length ?? 0;
                     setNotice(count ? `${count} earlier version${count === 1 ? "" : "s"}.` : "No earlier version.");
                   }}>History</button>
                   <button className="btn" type="button" onClick={async () => {
                     if (!token) return;
-                    const response = await fetch(driveObjectUrl(DRIVE_BUCKET, object.object_key), { method: "DELETE", headers: driveHeaders(token, "drive.write") });
-                    setNotice(response.ok ? `${object.label} was deleted.` : "Delete failed.");
-                    if (response.ok) await load(token, view, key);
+                    const response = await fetch(driveObjectUrl(DRIVE_BUCKET, object.object_key), { method: "DELETE", headers: driveHeaders(token, "drive.write") }).catch(() => null);
+                    setNotice(response?.ok ? `${object.label} was deleted.` : "Delete failed.");
+                    if (response?.ok) await load(token, view, key, true);
                   }}>Delete</button>
                 </div>
               </td>
@@ -472,7 +498,8 @@ function SessionDriveView() {
   const [quotaText, setQuotaText] = useState("");
   const [listView, setListView] = useState("files");
 
-  async function refresh(next: CryptoKey | null = driveKey, nextView = listView) {
+  // keepNotice: the reload after a refused action must not wipe the reason it was refused.
+  async function refresh(next: CryptoKey | null = driveKey, nextView = listView, keepNotice = false) {
     const query = nextView === "files" ? "" : `?view=${nextView}`;
     const response = await fetch(`/api/drive/objects${query}`, { credentials: "include" }).catch(() => null);
     const body = ((await response?.json().catch(() => null)) ?? {}) as {
@@ -502,7 +529,7 @@ function SessionDriveView() {
     }
     setFiles(objects);
     if (body.quota) setQuotaText(`${formatBytes(body.quota.bytesStored)} of ${formatBytes(body.quota.quotaBytes)}`);
-    setNotice("");
+    if (!keepNotice) setNotice("");
   }
 
   // Back from Cumulus ID the session cookie is already set, so look for files at once.
@@ -528,7 +555,13 @@ function SessionDriveView() {
     let media = file.type || "application/octet-stream";
     let displayName = file.name;
     if (driveKey) {
-      const sealed = await sealContent(driveKey, new Uint8Array(await file.arrayBuffer()));
+      // A file that went away or cannot be read fails the upload, not the page.
+      const raw = await file.arrayBuffer().then((buffer) => new Uint8Array(buffer), () => null);
+      if (!raw) {
+        setNotice("Upload failed");
+        return;
+      }
+      const sealed = await sealContent(driveKey, raw);
       payload = new Blob([toArrayBuffer(sealed)]);
       media = SEAL_MEDIA_TYPE;
       displayName = await sealName(driveKey, file.name);
@@ -549,7 +582,7 @@ function SessionDriveView() {
     // A network error or a reply that is not JSON (e.g. a proxy's HTML 413) still tells the person.
     const body = response ? ((await response.json().catch(() => ({}))) as { message?: string; error?: string }) : {};
     if (!response?.ok) setNotice(body.message ?? body.error ?? "Upload failed");
-    await refresh().catch(() => undefined);
+    await refresh(driveKey, listView, !response?.ok).catch(() => undefined);
   }
 
   async function sessionOp(op: string, fields: Record<string, unknown>) {
@@ -558,22 +591,23 @@ function SessionDriveView() {
       credentials: "include",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ op, ...fields }),
-    });
-    if (!response.ok) {
-      const body = (await response.json().catch(() => ({}))) as { message?: string };
+    }).catch(() => null);
+    if (!response?.ok) {
+      const body = ((await response?.json().catch(() => null)) ?? {}) as { message?: string };
       setNotice(body.message ?? "That Drive action was refused.");
       return;
     }
-    await refresh();
+    await refresh().catch(() => undefined);
   }
 
   async function download(id: string, filename: string) {
-    const response = await fetch(`/api/drive/objects/${id}`, { credentials: "include" });
-    if (!response.ok) {
+    // Offline or a dropped body: the existing failure notice, not an unhandled rejection.
+    const response = await fetch(`/api/drive/objects/${id}`, { credentials: "include" }).catch(() => null);
+    let blob = response?.ok ? await response.blob().catch(() => null) : null;
+    if (!response || !blob) {
       setNotice("Download failed");
       return;
     }
-    let blob = await response.blob();
     if ((response.headers.get("content-type") ?? "").startsWith(SEAL_MEDIA_TYPE)) {
       // Sealed in this browser: hand back the plaintext, never the ciphertext under the real name.
       if (!driveKey) {
@@ -597,8 +631,10 @@ function SessionDriveView() {
   }
 
   async function remove(id: string) {
-    await fetch(`/api/drive/objects/${id}`, { method: "DELETE", credentials: "include" });
-    await refresh();
+    // A refused delete says so (the file stays listed); it is not silently ignored.
+    const response = await fetch(`/api/drive/objects/${id}`, { method: "DELETE", credentials: "include" }).catch(() => null);
+    if (!response?.ok) setNotice(response ? await refusalReason(response, "That Drive action was refused.") : "That Drive action was refused.");
+    await refresh(driveKey, listView, !response?.ok).catch(() => undefined);
   }
 
   async function share(id: string) {
@@ -607,9 +643,10 @@ function SessionDriveView() {
       credentials: "include",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ consent: true, expiresInSeconds: hours * 3600 }),
-    });
-    const body = (await response.json()) as ShareRow & { message?: string; error?: string };
-    if (!response.ok) {
+    }).catch(() => null);
+    // A dropped connection or a non-JSON error page (proxy 502) is a failed share.
+    const body = ((await response?.json().catch(() => null)) ?? {}) as ShareRow & { message?: string; error?: string };
+    if (!response?.ok || typeof body.id !== "string") {
       setNotice(body.message ?? body.error ?? "Share failed");
       return;
     }
