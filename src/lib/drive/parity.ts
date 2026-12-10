@@ -46,16 +46,26 @@ export interface DriveFolder {
   trashedAt: string | null;
 }
 
+/** SQL predicate on alias `f`: no folder above folder `f` (at any depth) is in the trash. */
+const FOLDER_NO_TRASHED_ANCESTOR = `not exists (
+       with recursive up(id, parent_id, trashed_at) as (
+         select id, parent_id, trashed_at from drive_folder where id = f.parent_id
+         union
+         select p.id, p.parent_id, p.trashed_at from drive_folder p join up on p.id = up.parent_id
+       ) select 1 from up where trashed_at is not null)`;
+
 export async function listFolders(userId: string, filter: { trash?: boolean; parentId?: string | null; rooted?: boolean }): Promise<DriveFolder[]> {
   const pg = await db();
   const params: unknown[] = [userId, filter.trash === true];
-  let sql = `select id, parent_id, display_name, trashed_at from drive_folder
-    where owner_user_id = $1 and (($2::boolean = true and trashed_at is not null) or ($2::boolean = false and trashed_at is null))`;
+  // Outside the trash, a folder below a trashed folder (at any depth) is hidden, as for files.
+  let sql = `select f.id, f.parent_id, f.display_name, f.trashed_at from drive_folder f
+    where f.owner_user_id = $1 and (($2::boolean = true and f.trashed_at is not null)
+      or ($2::boolean = false and f.trashed_at is null and ${FOLDER_NO_TRASHED_ANCESTOR}))`;
   if (filter.rooted) {
     params.push(filter.parentId ?? null);
-    sql += ` and parent_id is not distinct from $${params.length}`;
+    sql += ` and f.parent_id is not distinct from $${params.length}`;
   }
-  sql += " order by created_at desc";
+  sql += " order by f.created_at desc";
   const rows = await pg.query<{ id: string; parent_id: string | null; display_name: string; trashed_at: string | Date | null }>(sql, params);
   return rows.rows.map((row) => ({
     id: row.id,
@@ -70,7 +80,8 @@ export async function createFolder(userId: string, name: string, parentId: strin
   const pg = await db();
   if (parentId) {
     const parent = await pg.query(
-      "select id from drive_folder where id = $1 and owner_user_id = $2 and trashed_at is null",
+      `select f.id from drive_folder f
+       where f.id = $1 and f.owner_user_id = $2 and f.trashed_at is null and ${FOLDER_NO_TRASHED_ANCESTOR}`,
       [parentId, userId],
     );
     if (parent.rows.length === 0) throw new DriveError(404, "not_found");

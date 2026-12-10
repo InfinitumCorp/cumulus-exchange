@@ -23,7 +23,7 @@ test("listing hides files below a trashed folder at any depth; uploads report th
   const { getSql } = await import("@/lib/db");
   const { testSessionCookie } = await import("@/lib/drive/test-session");
   const { closeDrive, listObjects, uploadObject } = await import("@/lib/drive/service");
-  const { createFolder, restoreObject, trashObject } = await import("@/lib/drive/parity");
+  const { createFolder, listFolders, restoreObject, trashObject } = await import("@/lib/drive/parity");
   await getSql();
   const cookie = await testSessionCookie(auth, "demo.eli@cumuluscloud.app", "Eli");
   const session = await auth.api.getSession({ headers: new Headers({ cookie }) });
@@ -61,7 +61,17 @@ test("listing hides files below a trashed folder at any depth; uploads report th
   assert.deepEqual(await names({ rooted: true, folderId: leaf.id }), []);
   assert.deepEqual(await names({ trash: true }), ["deep.txt"]);
 
+  // Folders below the trashed folder are hidden too, and no new folder can be made inside them.
+  const folderNames = async (filter: Parameters<typeof listFolders>[1]) =>
+    (await listFolders(userId, filter)).map((item) => item.displayName).sort();
+  assert.deepEqual(await folderNames({}), []);
+  assert.deepEqual(await folderNames({ rooted: true, parentId: mid.id }), []);
+  assert.deepEqual(await folderNames({ trash: true }), ["Top"]);
+  await assert.rejects(createFolder(userId, "Inside", leaf.id), (error: { status?: number }) => error.status === 404);
+
   await restoreObject(userId, top.id);
+  assert.deepEqual(await folderNames({}), ["Leaf", "Mid", "Top"]);
+  assert.deepEqual(await folderNames({ rooted: true, parentId: mid.id }), ["Leaf"]);
   assert.deepEqual(await names(), ["deep.txt", "loose.txt"]);
   assert.deepEqual(await names({ rooted: true, folderId: leaf.id }), ["deep.txt"]);
   assert.deepEqual(await names({ rooted: true, folderId: null }), ["loose.txt"]);
