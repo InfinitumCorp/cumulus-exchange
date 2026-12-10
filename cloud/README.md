@@ -86,4 +86,13 @@ Do not point these at the live project unless that swap has been explicitly appr
 
 A CID string is not a credential. Callers need a JWT bound to a tenant, plus `x-cumulus-purpose` (`drive.read`, `drive.write`, or `drive.share`). Cumulus://ID mode (the default) requires an ES256 `at+jwt` access token for one of `CID_AUDIENCES` whose session `/userinfo` still accepts, and uses its `sub` as the tenant. Keycloak mode requires an RS256 token with an `exp` whose `cid` claim is present. The Edge Function requires an Auth token whose `sub` has a row in `cumulus.identities`. The Node Supabase verifier, which is not the Worker path, still requires `app_metadata.cid`.
 
+## Backup and restore (filesystem driver)
+
+```sh
+node cloud/scripts/backup.mjs backup --sqlite <drive.sqlite> --blobs <blob dir> --dir <backup dir>
+node cloud/scripts/restore.mjs --sqlite <empty drive.sqlite> --blobs <blob dir> --dir <backup dir>
+```
+
+`--database-url` replaces `--sqlite` for Postgres. A backup holds every table (tenants, objects, shares, versions, grants, activity) and the ciphertext of live objects and kept versions, with a SHA-256 manifest. It does not hold `CUMULUS_KMS_MASTER_KEY` or `CUMULUS_SHARE_SECRET`: restore with the same values or the blobs cannot be opened and old share links stop verifying. Restore refuses a database that already has tenants and checks every file against the manifest before writing anything.
+
 The live Supabase hostname and project ref are refused unless `CUMULUS_ALLOW_SUPABASE=I-understand-this-touches-prod`. That variable is not set anywhere in this repository.
