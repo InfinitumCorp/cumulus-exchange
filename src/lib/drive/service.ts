@@ -212,10 +212,14 @@ function present(row: ObjectRow): StoredObject {
 
 const OBJECT_COLUMNS = `id, owner_user_id, byte_size, media_type, sha256, display_name, object_key, status, idempotency_key, created_at, folder_id, trashed_at, starred, version_group, version_number, is_current, preview_class`;
 
-/** 404 unless `folderId` is a folder this user owns and has not put in the trash. */
+/**
+ * 404 unless `folderId` is a folder this user owns that is not in the trash, directly or through
+ * a trashed folder above it (a file put there would be hidden at once).
+ */
 async function assertOwnLiveFolder(tx: Queryable, folderId: string, userId: string) {
   const folder = await tx.query(
-    "select id from drive_folder where id = $1 and owner_user_id = $2 and trashed_at is null",
+    `select f.id from drive_folder f
+     where f.id = $1 and f.owner_user_id = $2 and f.trashed_at is null and ${FOLDER_NO_TRASHED_ANCESTOR}`,
     [folderId, userId],
   );
   if (folder.rows.length === 0) throw new DriveError(404, "not_found");
@@ -570,13 +574,20 @@ export async function listShares(userId: string, objectId: string) {
 }
 
 /**
- * SQL condition: no folder above `o` (its own folder, that folder's parent, and so on) is in the
- * trash. A trashed folder hides everything below it, not just its direct children.
+ * SQL predicate on alias `o`: no folder above the object (its own folder, that folder's parent,
+ * and so on) is in the trash. A trashed folder hides everything below it, not just its children.
  */
-/** SQL predicate on alias `o`: no folder above the object (at any depth) is in the trash. */
 export const NO_TRASHED_ANCESTOR = `not exists (
        with recursive up(id, parent_id, trashed_at) as (
          select id, parent_id, trashed_at from drive_folder where id = o.folder_id
+         union
+         select p.id, p.parent_id, p.trashed_at from drive_folder p join up on p.id = up.parent_id
+       ) select 1 from up where trashed_at is not null)`;
+
+/** SQL predicate on alias `f`: no folder above folder `f` (at any depth) is in the trash. */
+export const FOLDER_NO_TRASHED_ANCESTOR = `not exists (
+       with recursive up(id, parent_id, trashed_at) as (
+         select id, parent_id, trashed_at from drive_folder where id = f.parent_id
          union
          select p.id, p.parent_id, p.trashed_at from drive_folder p join up on p.id = up.parent_id
        ) select 1 from up where trashed_at is not null)`;

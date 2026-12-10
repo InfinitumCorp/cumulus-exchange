@@ -14,6 +14,7 @@ import {
   deleteObject,
   readObject,
   uploadObject,
+  FOLDER_NO_TRASHED_ANCESTOR,
   NO_TRASHED_ANCESTOR,
   type StoredObject,
 } from "@/lib/drive/service";
@@ -45,14 +46,6 @@ export interface DriveFolder {
   displayName: string;
   trashedAt: string | null;
 }
-
-/** SQL predicate on alias `f`: no folder above folder `f` (at any depth) is in the trash. */
-const FOLDER_NO_TRASHED_ANCESTOR = `not exists (
-       with recursive up(id, parent_id, trashed_at) as (
-         select id, parent_id, trashed_at from drive_folder where id = f.parent_id
-         union
-         select p.id, p.parent_id, p.trashed_at from drive_folder p join up on p.id = up.parent_id
-       ) select 1 from up where trashed_at is not null)`;
 
 export async function listFolders(userId: string, filter: { trash?: boolean; parentId?: string | null; rooted?: boolean }): Promise<DriveFolder[]> {
   const pg = await db();
@@ -233,14 +226,18 @@ export async function createGrant(input: {
   if (grantee.toLowerCase() === owner.email.toLowerCase() || grantee === owner.cid) throw new DriveError(400, "bad_grantee");
   if (input.objectId) {
     const owned = await pg.query(
-      "select id from drive_object where id = $1 and owner_user_id = $2 and status = 'stored'",
+      // A file in the trash (or below a trashed folder) cannot be shared: the grant would reach nothing.
+      `select o.id from drive_object o
+       where o.id = $1 and o.owner_user_id = $2 and o.status = 'stored' and o.trashed_at is null
+         and ${NO_TRASHED_ANCESTOR}`,
       [input.objectId, input.userId],
     );
     if (owned.rows.length === 0) throw new DriveError(404, "not_found");
   }
   if (input.folderId) {
     const owned = await pg.query(
-      "select id from drive_folder where id = $1 and owner_user_id = $2 and trashed_at is null",
+      `select f.id from drive_folder f
+       where f.id = $1 and f.owner_user_id = $2 and f.trashed_at is null and ${FOLDER_NO_TRASHED_ANCESTOR}`,
       [input.folderId, input.userId],
     );
     if (owned.rows.length === 0) throw new DriveError(404, "not_found");

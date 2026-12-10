@@ -23,7 +23,7 @@ test("listing hides files below a trashed folder at any depth; uploads report th
   const { getSql } = await import("@/lib/db");
   const { testSessionCookie } = await import("@/lib/drive/test-session");
   const { closeDrive, listObjects, uploadObject } = await import("@/lib/drive/service");
-  const { createFolder, listFolders, restoreObject, trashObject } = await import("@/lib/drive/parity");
+  const { createFolder, createGrant, listFolders, restoreObject, trashObject } = await import("@/lib/drive/parity");
   await getSql();
   const cookie = await testSessionCookie(auth, "demo.eli@cumuluscloud.app", "Eli");
   const session = await auth.api.getSession({ headers: new Headers({ cookie }) });
@@ -67,7 +67,13 @@ test("listing hides files below a trashed folder at any depth; uploads report th
   assert.deepEqual(await folderNames({}), []);
   assert.deepEqual(await folderNames({ rooted: true, parentId: mid.id }), []);
   assert.deepEqual(await folderNames({ trash: true }), ["Top"]);
-  await assert.rejects(createFolder(userId, "Inside", leaf.id), (error: { status?: number }) => error.status === 404);
+  const notFound = (error: { status?: number }) => error.status === 404;
+  await assert.rejects(createFolder(userId, "Inside", leaf.id), notFound);
+  // Nor can a file be uploaded there, and nothing below the trashed folder can be shared.
+  await assert.rejects(put("hidden.txt", "hidden", { folderId: leaf.id }), notFound);
+  await assert.rejects(createGrant({ userId, objectId: deep.id, grantee: "friend@example.com", role: "viewer" }), notFound);
+  await assert.rejects(createGrant({ userId, folderId: leaf.id, grantee: "friend@example.com", role: "viewer" }), notFound);
+  await assert.rejects(createGrant({ userId, folderId: top.id, grantee: "friend@example.com", role: "viewer" }), notFound);
 
   await restoreObject(userId, top.id);
   assert.deepEqual(await folderNames({}), ["Leaf", "Mid", "Top"]);
@@ -75,6 +81,13 @@ test("listing hides files below a trashed folder at any depth; uploads report th
   assert.deepEqual(await names(), ["deep.txt", "loose.txt"]);
   assert.deepEqual(await names({ rooted: true, folderId: leaf.id }), ["deep.txt"]);
   assert.deepEqual(await names({ rooted: true, folderId: null }), ["loose.txt"]);
+  const shared = await createGrant({ userId, folderId: leaf.id, grantee: "friend@example.com", role: "viewer" });
+  assert.equal(shared.pending, true);
+  await createGrant({ userId, objectId: deep.id, grantee: "friend@example.com", role: "viewer" });
+  // A file trashed on its own cannot be shared either.
+  await trashObject(userId, loose.id);
+  await assert.rejects(createGrant({ userId, objectId: loose.id, grantee: "friend@example.com", role: "viewer" }), notFound);
+  await restoreObject(userId, loose.id);
 
   // A third version reports its real group, number and inherited folder.
   const v2 = await put("deep.txt", "deep v2", { versionOf: deep.id });
