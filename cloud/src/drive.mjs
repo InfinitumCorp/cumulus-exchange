@@ -520,9 +520,17 @@ async function route(drive, options, req, res, url) {
     return 200;
   }
   if (req.method === "GET" && url.pathname === "/readyz") {
-    const readyRow = (await drive.db.query("select 1 as ok"))[0];
-    const dbOk = Number(readyRow?.ok) === 1;
-    const storageOk = await drive.storage.probe();
+    // A database or storage that throws is "not ready" (503), not a server error (500).
+    const check = async (name, probe) => {
+      try {
+        return await probe();
+      } catch (error) {
+        log("error", "drive not ready", applyGeoHook({ check: name, err: error.message }, requestHint(req), options.geo));
+        return false;
+      }
+    };
+    const dbOk = await check("database", async () => Number((await drive.db.query("select 1 as ok"))[0]?.ok) === 1);
+    const storageOk = await check("storage", () => drive.storage.probe());
     const ready = Boolean(dbOk && storageOk);
     options.metrics?.set("cumulus_ready", ready ? 1 : 0);
     sendJson(res, ready ? 200 : 503, { ok: ready, driver: drive.storage.kind, database: drive.db.kind });
