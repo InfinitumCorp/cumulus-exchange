@@ -39,7 +39,9 @@ export function parsePersisted(raw: string): SavedBooks | null {
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
   const books = parsed as Record<string, unknown>;
-  if (!PERSISTED_ARRAYS.every((key) => Array.isArray(books[key]))) return null;
+  // Every list must hold records: a null or a bare value inside one crashes the views on `.id`.
+  const isRecord = (item: unknown) => Boolean(item) && typeof item === "object" && !Array.isArray(item);
+  if (!PERSISTED_ARRAYS.every((key) => Array.isArray(books[key]) && (books[key] as unknown[]).every(isRecord))) return null;
   const wallets = books.wallets;
   if (!wallets || typeof wallets !== "object" || Array.isArray(wallets)) return null;
   if (!Object.values(wallets).every((cents) => typeof cents === "number" && Number.isFinite(cents))) return null;
