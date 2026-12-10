@@ -1,6 +1,6 @@
 import { SESSION_TOKEN_COOKIE } from "@/lib/auth/server";
 import { DriveError } from "@/lib/drive/errors";
-import { readJsonObject, requireDriveUser } from "@/lib/drive/http";
+import { jsonNumber, readJsonObject, requireDriveUser } from "@/lib/drive/http";
 import {
   beginUpload,
   completeUpload,
@@ -137,7 +137,7 @@ export async function driveOps(request: Request): Promise<Response> {
         userId: owner,
         objectId: String(body.objectId ?? ""),
         consent: body.consent === true,
-        expiresInSeconds: Number(body.expiresInSeconds),
+        expiresInSeconds: jsonNumber(body.expiresInSeconds),
       }));
     }
     if (action === "upload-begin") {
@@ -145,8 +145,8 @@ export async function driveOps(request: Request): Promise<Response> {
         userId: owner,
         mediaType: String(body.mediaType ?? ""),
         displayName: String(body.displayName ?? ""),
-        totalBytes: Number(body.totalBytes),
-        partSize: Number(body.partSize),
+        totalBytes: jsonNumber(body.totalBytes),
+        partSize: jsonNumber(body.partSize),
         idempotencyKey: String(body.idempotencyKey ?? ""),
         folderId: typeof body.folderId === "string" ? body.folderId : null,
         versionOf: typeof body.versionOf === "string" ? body.versionOf : null,
@@ -158,7 +158,7 @@ export async function driveOps(request: Request): Promise<Response> {
       await writeUploadPart({
         userId: owner,
         uploadId: String(body.uploadId ?? ""),
-        partNumber: Number(body.partNumber),
+        partNumber: jsonNumber(body.partNumber),
         bytes,
       });
       return json(200, { stored: true });

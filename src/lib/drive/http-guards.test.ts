@@ -100,5 +100,24 @@ test("upload bodies: empty is 400, declared or streamed oversize is 413; bad sha
     id,
   );
   assert.deepEqual(await errorOf(share), { status: 400, error: "bad_password" });
+  // Numbers must be JSON numbers: a numeric string, true or [3600] is not quietly coerced.
+  const shareWith = (fields: Record<string, unknown>) =>
+    http.postShare(
+      new Request(`${base}/objects/${id}/shares`, {
+        method: "POST",
+        headers: { cookie, "content-type": "application/json" },
+        body: JSON.stringify({ consent: true, expiresInSeconds: 3600, ...fields }),
+      }),
+      id,
+    );
+  for (const expiresInSeconds of ["3600", [3600], true]) {
+    assert.deepEqual(await errorOf(await shareWith({ expiresInSeconds })), { status: 400, error: "bad_expiry" });
+  }
+  for (const maxDownloads of ["5", true, [2]]) {
+    assert.deepEqual(await errorOf(await shareWith({ maxDownloads })), { status: 400, error: "bad_download_limit" });
+  }
+  const limited = await shareWith({ maxDownloads: 5 });
+  assert.equal(limited.status, 201, await limited.clone().text());
+  assert.equal(((await limited.json()) as { maxDownloads: number }).maxDownloads, 5);
   await closeDrive();
 });

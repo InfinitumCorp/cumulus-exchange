@@ -48,6 +48,14 @@ export async function readJsonObject(request: Request, maxBytes: number): Promis
   return value as Record<string, unknown>;
 }
 
+/**
+ * A JSON body field that must be a number. Anything else (a numeric string, true, [3600]) is NaN,
+ * so the service's integer checks refuse it instead of Number() quietly coercing it.
+ */
+export function jsonNumber(value: unknown): number {
+  return typeof value === "number" ? value : Number.NaN;
+}
+
 function assertRequest(request: Request): void {
   const site = request.headers.get("sec-fetch-site");
   if (!site || site === "same-origin" || site === "none") return;
@@ -227,9 +235,9 @@ export async function postShare(request: Request, objectId: string): Promise<Res
       userId: owner,
       objectId,
       consent: body.consent === true,
-      expiresInSeconds: Number(body.expiresInSeconds),
+      expiresInSeconds: jsonNumber(body.expiresInSeconds),
       password: typeof body.password === "string" ? body.password : undefined,
-      maxDownloads: body.maxDownloads == null ? null : Number(body.maxDownloads),
+      maxDownloads: body.maxDownloads == null ? null : jsonNumber(body.maxDownloads),
     });
     return json(201, created);
   } catch (err) {
