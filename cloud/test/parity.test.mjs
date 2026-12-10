@@ -185,3 +185,38 @@ test("cloud plane trash, versions, password shares, grants, and deferred securit
   assert.equal(report.sync, "deferred");
   assert.equal(report.mail, "deferred");
 });
+
+test("a GET to /v1/parity only reads: drive.read cannot trash, star, invite or restore a version", async (t) => {
+  const fx = await fixture(t);
+  assert.equal((await createTenant(fx.port, fx.bootstrapToken, { name: "alpha", cid: "cid_alpha" })).status, 201);
+  const writer = await tokenFor(fx.keys.privateKey, "cid_alpha", ["drive.read", "drive.write"]);
+  const reader = await tokenFor(fx.keys.privateKey, "cid_alpha", ["drive.read"]);
+  const put = await call(fx.port, {
+    method: "PUT",
+    path: "/v1/objects/drive/a.txt",
+    headers: { authorization: `Bearer ${writer}`, "x-cumulus-purpose": "drive.write", "content-type": "text/plain" },
+    body: Buffer.from("one"),
+  });
+  assert.equal(put.status, 200, put.body.toString("utf8"));
+  const read = { authorization: `Bearer ${reader}`, "x-cumulus-purpose": "drive.read" };
+  for (const query of [
+    "op=trash&bucket=drive&key=a.txt",
+    "op=star&bucket=drive&key=a.txt&starred=1",
+    "op=invite&bucket=drive&key=a.txt&role=editor&cid=cid_mallory",
+    "op=restore-version&bucket=drive&key=a.txt&versionId=ver_0",
+    "op=restore&bucket=drive&key=a.txt",
+  ]) {
+    const res = await call(fx.port, { path: `/v1/parity?${query}`, headers: read });
+    assert.equal(res.status, 405, `${query}: ${res.body.toString("utf8")}`);
+  }
+  const listed = await call(fx.port, { path: "/v1/objects/drive", headers: read });
+  const objects = JSON.parse(listed.body.toString("utf8")).objects;
+  assert.equal(objects.length, 1);
+  assert.ok(!objects[0].starred);
+  const versions = await call(fx.port, { path: "/v1/parity?op=versions&bucket=drive&key=a.txt", headers: read });
+  assert.equal(versions.status, 200);
+  const activity = await call(fx.port, { path: "/v1/parity?op=activity", headers: read });
+  assert.equal(activity.status, 200);
+  const actions = JSON.parse(activity.body.toString("utf8")).events.map((e) => e.action);
+  assert.deepEqual(actions, ["put"]);
+});

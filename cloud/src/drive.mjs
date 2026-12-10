@@ -3,7 +3,7 @@ import { HttpError } from "./errors.mjs";
 import { LIMITS } from "./limits.mjs";
 import { authenticate, requirePurpose } from "./auth.mjs";
 import { createEnvelope, sha256, signShare, verifyShare } from "./crypto.mjs";
-import { hashSharePassword, readGranted, runParity, sharePasswordMatches } from "./parity.mjs";
+import { PARITY_READ_OPS, hashSharePassword, readGranted, runParity, sharePasswordMatches } from "./parity.mjs";
 import { log } from "./log.mjs";
 import { corsHeaders } from "./config.mjs";
 import { applyGeoHook, requestHint } from "../../src/lib/geo/hook.mjs";
@@ -643,6 +643,10 @@ async function route(drive, options, req, res, url) {
     const payload = reading
       ? Object.fromEntries(url.searchParams)
       : await readJson(req);
+    // GET only needs parity.read, so it may only read: trash/star/invite/restore-version are POST-only.
+    if (reading && !PARITY_READ_OPS.has(payload.op)) {
+      throw new HttpError(405, "MethodNotAllowed", "This parity operation needs POST");
+    }
     const result = await runParity(drive, tenant, payload);
     sendJson(res, result.status, result.body);
     return result.status;

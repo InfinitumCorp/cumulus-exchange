@@ -34,6 +34,9 @@ async function activity(drive, tenantId, action, objectKey) {
   );
 }
 
+/** Parity operations that only read. Every other operation changes data and must be a POST with parity.write. */
+export const PARITY_READ_OPS = new Set(["versions", "shared", "activity", "security"]);
+
 /**
  * Extra Drive operations that sit beside the existing object API.
  * Unknown infrastructure stays explicit: mail delivery and device sync are not performed here.
