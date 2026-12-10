@@ -319,6 +319,8 @@ async function putObject(principal: Principal, bucket: string, key: string, byte
         content_type: meta.contentType,
         envelope_json: JSON.stringify(sealed.envelope),
         created_at: now,
+        // A new upload is live even when the file it replaces was in the trash.
+        trashed_at: null,
       };
       if (meta.previewClass) patch.preview_class = meta.previewClass;
       if (meta.sealedName) patch.sealed_name = meta.sealedName;
