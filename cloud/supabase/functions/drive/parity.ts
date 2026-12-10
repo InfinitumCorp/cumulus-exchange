@@ -8,6 +8,22 @@
 
 import { CID } from "./cid.ts";
 
+/**
+ * What each Drive purpose may do; the same map as the Node server
+ * (cloud/src/auth.mjs PURPOSE_ACTIONS). A drive.write token can read what it
+ * writes there, so it can here too.
+ */
+export const PURPOSE_ACTIONS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  "drive.read": Object.freeze(["object.get", "object.list", "usage.get", "parity.read"]),
+  "drive.write": Object.freeze(["object.get", "object.list", "object.put", "object.delete", "usage.get", "parity.read", "parity.write"]),
+  "drive.share": Object.freeze(["share.create", "share.revoke", "object.get", "object.list", "parity.read"]),
+});
+
+/** True when the purpose is a known Drive purpose whose map lists the action ("__proto__" and friends are not purposes). */
+export function purposeAllows(purpose: unknown, action: string): boolean {
+  return typeof purpose === "string" && Object.hasOwn(PURPOSE_ACTIONS, purpose) && PURPOSE_ACTIONS[purpose].includes(action);
+}
+
 export const PREVIEW_CLASSES = ["image", "pdf", "text", "video", "note", "other"];
 export const VIEWS = ["active", "trash", "starred", "photos"];
 const VERSION_ID = /^ver_[a-f0-9]{16}$/;

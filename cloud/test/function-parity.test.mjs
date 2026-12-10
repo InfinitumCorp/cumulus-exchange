@@ -149,3 +149,19 @@ test("a burst of parallel password guesses cannot pass the lock: begin() counts 
   fresh.succeeded("shr_ask");
   assert.equal(fresh.size, 0);
 });
+
+test("the Edge Function grants each purpose the same actions as the Node server", async () => {
+  const { PURPOSE_ACTIONS: node } = await import("../src/auth.mjs");
+  const { PURPOSE_ACTIONS: fn, purposeAllows } = await import("../supabase/functions/drive/parity.ts");
+  assert.deepEqual(fn, node);
+  for (const [purpose, actions] of Object.entries(node)) {
+    for (const action of actions) assert.equal(purposeAllows(purpose, action), true, `${purpose} ${action}`);
+  }
+  assert.equal(purposeAllows("drive.write", "object.get"), true);
+  assert.equal(purposeAllows("drive.write", "object.list"), true);
+  assert.equal(purposeAllows("drive.read", "object.put"), false);
+  assert.equal(purposeAllows("drive.read", "share.create"), false);
+  for (const odd of ["__proto__", "constructor", "toString", "", null, undefined, ["drive.read"]]) {
+    assert.equal(purposeAllows(odd, "object.get"), false, String(odd));
+  }
+});

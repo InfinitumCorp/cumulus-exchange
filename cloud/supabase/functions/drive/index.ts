@@ -2,7 +2,7 @@ import { createRemoteJWKSet, jwtVerify } from "npm:jose@6.2.9";
 import { CID, CidError, cidAudiences, cidIssuer, cidJwksUrl, createCidVerifier } from "./cid.ts";
 import { functionPath } from "./path.ts";
 import { newTenantRow } from "./tenant.ts";
-import { ParityError, SECURITY_REPORT, hashSharePassword, parseParity, parseShareOptions, sharePasswordLimiter, sharePasswordMatches, uploadMeta, viewFilter, type UploadMeta } from "./parity.ts";
+import { ParityError, SECURITY_REPORT, purposeAllows, hashSharePassword, parseParity, parseShareOptions, sharePasswordLimiter, sharePasswordMatches, uploadMeta, viewFilter, type UploadMeta } from "./parity.ts";
 
 /**
  * Cumulus Drive on Supabase Edge Functions.
@@ -22,12 +22,6 @@ const SUB = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BUCKET = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
 const FILE_CAP = 50_000_000;
 const STORAGE_BUCKET = "cumulus-drive";
-const PURPOSES = ["drive.read", "drive.write", "drive.share"];
-const ACTIONS: Record<string, string[]> = {
-  "drive.read": ["object.get", "usage.get", "parity.read"],
-  "drive.write": ["object.put", "object.delete", "usage.get", "parity.read", "parity.write"],
-  "drive.share": ["share.create", "object.get", "parity.read"],
-};
 
 class ApiError extends Error {
   status: number;
@@ -191,7 +185,7 @@ function assertKey(key: string) {
 
 function requirePurpose(principal: Principal, action: string) {
   if (!principal.purpose) throw new ApiError(403, "PurposeRequired", "x-cumulus-purpose is required");
-  if (!PURPOSES.includes(principal.purpose) || !(ACTIONS[principal.purpose] ?? []).includes(action)) {
+  if (!purposeAllows(principal.purpose, action)) {
     throw new ApiError(403, "AccessDenied", "Purpose does not allow this action");
   }
 }
@@ -397,7 +391,7 @@ async function download(principal: Principal, bucket: string, key: string) {
 
 /** One list view: active (default), trash, starred or photos (see parity.ts viewFilter). */
 async function listObjects(principal: Principal, bucket: string, view: string | null) {
-  requirePurpose(principal, "object.get");
+  requirePurpose(principal, "object.list");
   assertBucket(bucket);
   const owner = await tenant(principal);
   const rows = await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}${viewFilter(view)}&select=object_key,size_bytes,content_type,created_at,starred,trashed_at,preview_class,sealed_name&order=object_key.asc`);
