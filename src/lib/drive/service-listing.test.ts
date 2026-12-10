@@ -23,7 +23,7 @@ test("listing hides files below a trashed folder at any depth; uploads report th
   const { getSql } = await import("@/lib/db");
   const { testSessionCookie } = await import("@/lib/drive/test-session");
   const { closeDrive, listObjects, uploadObject } = await import("@/lib/drive/service");
-  const { createFolder, createGrant, listFolders, restoreObject, trashObject } = await import("@/lib/drive/parity");
+  const { createFolder, createGrant, listFolders, restoreObject, restoreVersion, trashObject } = await import("@/lib/drive/parity");
   await getSql();
   const cookie = await testSessionCookie(auth, "demo.eli@cumuluscloud.app", "Eli");
   const session = await auth.api.getSession({ headers: new Headers({ cookie }) });
@@ -125,6 +125,19 @@ test("listing hides files below a trashed folder at any depth; uploads report th
   await trashObject(userId, v3.id);
   await restoreObject(userId, v3.id);
   assert.deepEqual(await names({ rooted: true, folderId: leaf.id }), ["deep.txt"]);
+
+  // Restoring an older version while its folder is trashed also moves it to the top level.
+  await trashObject(userId, mid.id);
+  await restoreVersion(userId, v2.id);
+  const restored = (await listObjects(userId, { rooted: true, folderId: null })).find((item) => item.id === v2.id);
+  assert.ok(restored, "restored version is visible at the top level");
+  assert.equal(restored.isCurrent, true);
+  await restoreObject(userId, mid.id);
+  await restoreVersion(userId, v3.id);
+  assert.deepEqual(
+    (await listObjects(userId, { rooted: true, folderId: leaf.id })).map((item) => item.id),
+    [v3.id],
+  );
 
   await closeDrive();
 });

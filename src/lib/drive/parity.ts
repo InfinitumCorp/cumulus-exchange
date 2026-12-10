@@ -202,7 +202,13 @@ export async function restoreVersion(userId: string, objectId: string): Promise<
       "update drive_object set is_current = false where owner_user_id = $1 and (id = $2 or version_group = $2)",
       [userId, group],
     );
-    await tx.query("update drive_object set is_current = true, trashed_at = null where id = $1", [objectId]);
+    // As in restoreObject: a version whose folder (or a folder above it) is trashed moves to the top level.
+    await tx.query(
+      `update drive_object o set is_current = true, trashed_at = null,
+              folder_id = case when ${NO_TRASHED_ANCESTOR} then o.folder_id else null end
+       where o.id = $1`,
+      [objectId],
+    );
   });
   await audit(userId, "version_restore", objectId);
 }
