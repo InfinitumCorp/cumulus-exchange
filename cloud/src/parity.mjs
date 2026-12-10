@@ -48,11 +48,12 @@ export async function runParity(drive, tenant, payload) {
   if (op === "trash" || op === "restore" || op === "star") {
     const row = await drive.db.getObject(tenant.id, bucket, key);
     if (!row) throw new HttpError(404, "NoSuchKey", "Object not found");
+    const starred = [true, 1, "1", "true"].includes(payload.starred);
     if (op === "star") {
       await drive.db.query(
         "update objects set starred = $4 where tenant_id = $1 and bucket = $2 and object_key = $3",
         // Same rule as the Supabase function: only true/1/"1"/"true" star ("false" is not truthy here).
-        [tenant.id, bucket, key, [true, 1, "1", "true"].includes(payload.starred) ? 1 : 0],
+        [tenant.id, bucket, key, starred ? 1 : 0],
       );
     } else {
       await drive.db.query(
@@ -60,7 +61,8 @@ export async function runParity(drive, tenant, payload) {
         [tenant.id, bucket, key, op === "trash" ? new Date().toISOString() : null],
       );
     }
-    await activity(drive, tenant.id, op, key);
+    // Same action names as the Supabase function: unstarring is "unstar", not "star".
+    await activity(drive, tenant.id, op === "star" ? (starred ? "star" : "unstar") : op, key);
     return { status: 200, body: { ok: true } };
   }
   if (op === "versions") {
@@ -120,7 +122,7 @@ export async function runParity(drive, tenant, payload) {
       // at one blob (a later overwrite deleted it under the version) and count its bytes twice.
       await q("delete from versions where id = $1 and tenant_id = $2", [version.id, tenant.id]);
     });
-    await activity(drive, tenant.id, "restore-version", key);
+    await activity(drive, tenant.id, "version", key);
     return { status: 200, body: { ok: true } };
   }
   if (op === "invite") {
