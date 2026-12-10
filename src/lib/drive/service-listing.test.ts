@@ -1,0 +1,88 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+
+const blobRoot = await mkdtemp(path.join(tmpdir(), "cumulus-blob-listing-"));
+const pgliteDir = await mkdtemp(path.join(tmpdir(), "cumulus-pg-listing-"));
+
+process.env.CUMULUS_BLOB_ROOT = blobRoot;
+process.env.CUMULUS_PGLITE_DIR = pgliteDir;
+process.env.BETTER_AUTH_SECRET = "drive-listing-secret-value-32-chars";
+process.env.CUMULUS_DRIVE_QUOTA_BYTES = "20000";
+process.env.CUMULUS_DRIVE_MAX_OBJECT_BYTES = "8000";
+process.env.CUMULUS_DRIVE_STALE_MS = "900000";
+delete process.env.DATABASE_URL;
+delete process.env.VERCEL;
+delete process.env.GROK_PROJECT_ID;
+
+test("listing hides files below a trashed folder at any depth; uploads report the stored version", async () => {
+  const { auth } = await import("@/lib/auth/server");
+  const { getSql } = await import("@/lib/db");
+  const { testSessionCookie } = await import("@/lib/drive/test-session");
+  const { closeDrive, listObjects, uploadObject } = await import("@/lib/drive/service");
+  const { createFolder, restoreObject, trashObject } = await import("@/lib/drive/parity");
+  await getSql();
+  const cookie = await testSessionCookie(auth, "demo.eli@cumuluscloud.app", "Eli");
+  const session = await auth.api.getSession({ headers: new Headers({ cookie }) });
+  const userId = session?.user?.id;
+  assert.ok(userId);
+
+  const put = (name: string, body: string, extra: { folderId?: string | null; versionOf?: string | null } = {}) =>
+    uploadObject({
+      userId,
+      bytes: new TextEncoder().encode(body),
+      mediaType: "text/plain",
+      displayName: name,
+      idempotencyKey: randomUUID(),
+      ...extra,
+    });
+
+  const top = await createFolder(userId, "Top", null);
+  const mid = await createFolder(userId, "Mid", top.id);
+  const leaf = await createFolder(userId, "Leaf", mid.id);
+  const deep = await put("deep.txt", "deep", { folderId: leaf.id });
+  const loose = await put("loose.txt", "loose");
+  assert.equal(deep.folderId, leaf.id);
+
+  const names = async (filter: Parameters<typeof listObjects>[1] = {}) =>
+    (await listObjects(userId, filter)).map((item) => item.displayName).sort();
+
+  assert.deepEqual(await names(), ["deep.txt", "loose.txt"]);
+  assert.deepEqual(await names({ query: "deep" }), ["deep.txt"]);
+  assert.deepEqual(await names({ trash: true }), []);
+
+  // Trashing the top folder hides the file two levels below it, in the list, search and folder view.
+  await trashObject(userId, top.id);
+  assert.deepEqual(await names(), ["loose.txt"]);
+  assert.deepEqual(await names({ query: "deep" }), []);
+  assert.deepEqual(await names({ rooted: true, folderId: leaf.id }), []);
+  assert.deepEqual(await names({ trash: true }), ["deep.txt"]);
+
+  await restoreObject(userId, top.id);
+  assert.deepEqual(await names(), ["deep.txt", "loose.txt"]);
+  assert.deepEqual(await names({ rooted: true, folderId: leaf.id }), ["deep.txt"]);
+  assert.deepEqual(await names({ rooted: true, folderId: null }), ["loose.txt"]);
+
+  // A third version reports its real group, number and inherited folder.
+  const v2 = await put("deep.txt", "deep v2", { versionOf: deep.id });
+  const v3 = await put("deep.txt", "deep v3", { versionOf: v2.id });
+  assert.equal(v2.versionGroup, deep.id);
+  assert.equal(v2.versionNumber, 2);
+  assert.equal(v3.versionGroup, deep.id);
+  assert.equal(v3.versionNumber, 3);
+  assert.equal(v3.folderId, leaf.id);
+  assert.equal(v3.isCurrent, true);
+  assert.equal(v3.status, "stored");
+  const current = await listObjects(userId, { rooted: true, folderId: leaf.id });
+  assert.deepEqual(
+    current.map((item) => [item.id, item.versionNumber]),
+    [[v3.id, 3]],
+  );
+  assert.equal(loose.versionNumber, 1);
+  assert.equal(loose.versionGroup, loose.id);
+
+  await closeDrive();
+});

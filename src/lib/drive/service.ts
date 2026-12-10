@@ -367,6 +367,9 @@ export async function uploadObject(input: {
     );
     await audit(tx, input.userId, "upload_stored", reserved.id, null);
   });
+  // Report what was stored: a new version's group, number and inherited folder come from placeObject.
+  const saved = await pg.query<ObjectRow>(`select ${OBJECT_COLUMNS} from drive_object where id = $1`, [reserved.id]);
+  if (saved.rows[0]) return present(saved.rows[0]);
   return {
     id: reserved.id,
     byteSize: input.bytes.byteLength,
@@ -377,8 +380,8 @@ export async function uploadObject(input: {
     folderId: input.folderId ?? null,
     starred: false,
     trashedAt: null,
-    versionGroup: input.versionOf ?? reserved.id,
-    versionNumber: input.versionOf ? 2 : 1,
+    versionGroup: reserved.id,
+    versionNumber: 1,
     isCurrent: true,
     previewClass: input.previewClass ?? null,
     createdAt: new Date().toISOString(),
@@ -401,11 +404,11 @@ export async function listObjects(userId: string, filter: ListFilter = {}): Prom
   const params: unknown[] = [userId, trash];
   let sql = `select ${OBJECT_COLUMNS.split(", ").map((column) => `o.${column}`).join(", ")}
      from drive_object o
-     left join drive_folder f on f.id = o.folder_id
      where o.owner_user_id = $1 and o.status in ('pending', 'stored') and o.is_current = true
        and (
-         ($2::boolean = true and (o.trashed_at is not null or f.trashed_at is not null))
-         or ($2::boolean = false and o.trashed_at is null and f.trashed_at is null)
+         -- A trashed folder hides everything below it at any depth, as for share links.
+         ($2::boolean = true and (o.trashed_at is not null or not ${NO_TRASHED_ANCESTOR}))
+         or ($2::boolean = false and o.trashed_at is null and ${NO_TRASHED_ANCESTOR})
        )`;
   if (filter.starred) sql += " and o.starred = true";
   if (filter.photos) sql += " and (o.preview_class = 'image' or o.media_type like 'image/%')";
