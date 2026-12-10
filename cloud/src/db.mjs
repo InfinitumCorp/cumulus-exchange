@@ -299,6 +299,11 @@ function repository(query, transaction, close, kind) {
         tenants: (await query("select * from tenants order by id")).map(tenantRow),
         objects: (await query("select * from objects order by blob_id")).map(objectRow),
         shares: await query("select * from shares order by id"),
+        // Version blobs are live ciphertext too, and grants/activity are user data: a backup without
+        // them silently loses every kept version and every "shared with me" grant on restore.
+        versions: (await query("select * from versions order by id")).map(objectRow),
+        grants: await query("select * from grants order by id"),
+        activity: await query("select * from activity order by id"),
       };
     },
     async isEmpty() {
