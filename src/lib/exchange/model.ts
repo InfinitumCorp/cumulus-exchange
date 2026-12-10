@@ -469,8 +469,40 @@ export function suggestPrice(datasets: Dataset[], product: ProductId, fallback: 
 export function filterRows(rows: SampleRow[], expression: string): SampleRow[] {
   const text = expression.trim();
   if (!text) return rows;
-  const clauses = text.split(/\s+and\s+/i);
+  const clauses = splitClauses(text);
   return rows.filter((row) => clauses.every((clause) => matchClause(row, clause.trim())));
+}
+
+/** Split on " and " outside quotes, so `title contains "rock and roll"` stays one clause. */
+function splitClauses(text: string): string[] {
+  const clauses: string[] = [];
+  let start = 0;
+  let quote = "";
+  const joinerAt = /\s+and\s+/iy;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === quote) quote = "";
+      continue;
+    }
+    const prev = i > 0 ? text[i - 1] : " ";
+    // A quote opens a value only after a space or operator, so O'Brien is not a quote.
+    if ((ch === '"' || ch === "'") && /[\s=<>!]/.test(prev)) {
+      quote = ch;
+      continue;
+    }
+    // Test only at the start of a whitespace run (keeps long runs linear).
+    if (!/\s/.test(ch) || /\s/.test(prev)) continue;
+    joinerAt.lastIndex = i;
+    const joiner = joinerAt.exec(text);
+    if (joiner && i > start) {
+      clauses.push(text.slice(start, i));
+      i += joiner[0].length - 1;
+      start = i + 1;
+    }
+  }
+  clauses.push(text.slice(start));
+  return clauses;
 }
 
 function matchClause(row: SampleRow, clause: string): boolean {
@@ -502,8 +534,10 @@ export function rollup(rows: SampleRow[], field: string) {
     const key = String(row[field] ?? "—");
     const current = groups.get(key) ?? { count: 0, sum: 0, numeric: true };
     current.count += 1;
-    const asNumber = typeof row[field] === "number" ? row[field] : Number(row[field]);
-    if (typeof asNumber === "number" && Number.isFinite(asNumber)) current.sum += asNumber;
+    const raw = row[field];
+    // A blank string is not the number 0 (Number("") === 0), and a missing field is not numeric.
+    const asNumber = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() ? Number(raw) : NaN;
+    if (Number.isFinite(asNumber)) current.sum += asNumber;
     else current.numeric = false;
     groups.set(key, current);
   }
