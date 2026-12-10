@@ -283,4 +283,40 @@ test("a grantee shared the same path by two owners still reads the live one when
   const gone = await call(fx.port, { path: "/v1/objects/drive/same.txt", headers: await headers(granteeCid, "drive.read") });
   assert.equal(gone.status, 404);
 });
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   
+
+test("uploading over a trashed file makes it live again (as the Supabase function does)", async (t) => {
+  const fx = await fixture(t, {});
+  assert.equal((await createTenant(fx.port, fx.bootstrapToken, { name: "alpha", cid: "cid_alpha" })).status, 201);
+  const token = await tokenFor(fx.keys.privateKey, "cid_alpha", ["drive.read", "drive.write"]);
+  const put = (body) =>
+    call(fx.port, {
+      method: "PUT",
+      path: "/v1/objects/drive/re.txt",
+      headers: { authorization: `Bearer ${token}`, "x-cumulus-purpose": "drive.write", "content-type": "text/plain" },
+      body: Buffer.from(body),
+    });
+  const read = () =>
+    call(fx.port, { path: "/v1/objects/drive/re.txt", headers: { authorization: `Bearer ${token}`, "x-cumulus-purpose": "drive.read" } });
+  assert.equal((await put("old")).status, 200);
+  const trashed = await call(fx.port, {
+    method: "POST",
+    path: "/v1/parity",
+    headers: { authorization: `Bearer ${token}`, "x-cumulus-purpose": "drive.write", "content-type": "application/json" },
+    body: JSON.stringify({ op: "trash", bucket: "drive", key: "re.txt" }),
+  });
+  assert.equal(trashed.status, 200, trashed.body.toString("utf8"));
+  const listed = async (view) => {
+    const res = await call(fx.port, {
+      path: `/v1/objects/drive?view=${view}`,
+      headers: { authorization: `Bearer ${token}`, "x-cumulus-purpose": "drive.read" },
+    });
+    assert.equal(res.status, 200, res.body.toString("utf8"));
+    return JSON.parse(res.body.toString("utf8")).objects.some((item) => item.object_key === "re.txt");
+  };
+  assert.equal(await listed("trash"), true);
+  assert.equal(await listed("active"), false);
+  assert.equal((await put("new")).status, 200);
+  assert.equal(await listed("active"), true);
+  assert.equal(await listed("trash"), false);
+  assert.equal((await read()).body.toString("utf8"), "new");
+});
