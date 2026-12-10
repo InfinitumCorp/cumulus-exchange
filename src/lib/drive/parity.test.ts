@@ -476,10 +476,20 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   assert.equal(await fetchLink(), 200);
   assert.equal((await op({ op: "trash", id: file.id })).status, 200);
   assert.equal(await fetchLink(), 404, "trashed file must not serve its link");
+  // Nor can a new link be made for it while it is there (the cloud planes refuse this too).
+  const newLink = async () =>
+    (
+      await http.postShare(
+        authed(`http://localhost:8080/api/drive/objects/${file.id}/shares`, cookieA, "POST", JSON.stringify({ consent: true, expiresInSeconds: 3600 })),
+        file.id,
+      )
+    ).status;
+  assert.equal(await newLink(), 404, "no new link for a trashed file");
   assert.equal((await op({ op: "restore", id: file.id })).status, 200);
   assert.equal(await fetchLink(), 200);
   assert.equal((await op({ op: "trash", id: folderBody.id })).status, 200);
   assert.equal(await fetchLink(), 404, "file in a trashed folder must not serve its link");
+  assert.equal(await newLink(), 404, "no new link for a file in a trashed folder");
   assert.equal((await op({ op: "restore", id: folderBody.id })).status, 200);
   assert.equal(await fetchLink(), 200);
 

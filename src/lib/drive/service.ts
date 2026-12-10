@@ -508,7 +508,10 @@ export async function createShare(input: {
   }
   await pg.transaction(async (tx) => {
     const found = await tx.query(
-      "select id from drive_object where id = $1 and owner_user_id = $2 and status = 'stored'",
+      // A file in the trash (or below a trashed folder) gets no new link: it could not serve until restored.
+      `select o.id from drive_object o
+       where o.id = $1 and o.owner_user_id = $2 and o.status = 'stored' and o.trashed_at is null
+         and ${NO_TRASHED_ANCESTOR}`,
       [input.objectId, input.userId],
     );
     if (found.rows.length === 0) throw new DriveError(404, "not_found");
