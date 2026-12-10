@@ -3,7 +3,7 @@ import { HttpError } from "./errors.mjs";
 import { LIMITS } from "./limits.mjs";
 import { authenticate, requirePurpose } from "./auth.mjs";
 import { createEnvelope, sha256, signShare, verifyShare } from "./crypto.mjs";
-import { hashSharePassword, readGranted, runParity, sharePasswordMatches } from "./parity.mjs";
+import { PARITY_READ_OPS, hashSharePassword, readGranted, runParity, sharePasswordMatches } from "./parity.mjs";
 import { log } from "./log.mjs";
 import { corsHeaders } from "./config.mjs";
 import { applyGeoHook, requestHint } from "../../src/lib/geo/hook.mjs";
@@ -141,7 +141,7 @@ export function createDrive(options) {
           }
           await q(
             `update objects set size_bytes = $1, blob_id = $2, sha256 = $3, plaintext_sha256 = $4,
-             content_type = $5, envelope_json = $6, created_at = $7
+             content_type = $5, envelope_json = $6, created_at = $7, trashed_at = null
              where tenant_id = $8 and bucket = $9 and object_key = $10`,
             [
               plaintext.length,
@@ -520,9 +520,17 @@ async function route(drive, options, req, res, url) {
     return 200;
   }
   if (req.method === "GET" && url.pathname === "/readyz") {
-    const readyRow = (await drive.db.query("select 1 as ok"))[0];
-    const dbOk = Number(readyRow?.ok) === 1;
-    const storageOk = await drive.storage.probe();
+    // A database or storage that throws is "not ready" (503), not a server error (500).
+    const check = async (name, probe) => {
+      try {
+        return await probe();
+      } catch (error) {
+        log("error", "drive not ready", applyGeoHook({ check: name, err: error.message }, requestHint(req), options.geo));
+        return false;
+      }
+    };
+    const dbOk = await check("database", async () => Number((await drive.db.query("select 1 as ok"))[0]?.ok) === 1);
+    const storageOk = await check("storage", () => drive.storage.probe());
     const ready = Boolean(dbOk && storageOk);
     options.metrics?.set("cumulus_ready", ready ? 1 : 0);
     sendJson(res, ready ? 200 : 503, { ok: ready, driver: drive.storage.kind, database: drive.db.kind });
@@ -567,7 +575,8 @@ async function route(drive, options, req, res, url) {
     const principal = await authenticate(req, { ...options, allowBootstrap: true });
     if (principal.kind !== "bootstrap") throw new HttpError(403, "AccessDenied", "Bootstrap token required");
     const payload = await readJson(req);
-    if (!NAME.test(payload.name || "") || !CID.test(payload.cid || "")) {
+    // Strings only: RegExp.test coerces, so ["cid_x"] or 12345 would otherwise pass and be stored as-is.
+    if (typeof payload.name !== "string" || typeof payload.cid !== "string" || !NAME.test(payload.name) || !CID.test(payload.cid)) {
       throw new HttpError(400, "InvalidTenant", "Tenant name and cid are required");
     }
     const maxBytes = payload.quota?.maxBytes ?? drive.limits.defaultTenantBytes;
@@ -643,6 +652,10 @@ async function route(drive, options, req, res, url) {
     const payload = reading
       ? Object.fromEntries(url.searchParams)
       : await readJson(req);
+    // GET only needs parity.read, so it may only read: trash/star/invite/restore-version are POST-only.
+    if (reading && !PARITY_READ_OPS.has(payload.op)) {
+      throw new HttpError(405, "MethodNotAllowed", "This parity operation needs POST");
+    }
     const result = await runParity(drive, tenant, payload);
     sendJson(res, result.status, result.body);
     return result.status;

@@ -195,7 +195,10 @@ export async function authenticate(req, { verifier, bootstrapToken, allowBootstr
     throw new HttpError(401, "AccessDenied", "Missing bearer token");
   }
   const token = header.slice("Bearer ".length).trim();
-  if (allowBootstrap && token.split(".").length !== 3 && safeEqual(token, bootstrapToken)) {
+  // An unset or short bootstrap token never matches: String(undefined) would otherwise let the
+  // literal "undefined" create tenants on a server started without CUMULUS_BOOTSTRAP_TOKEN.
+  const bootstrapUsable = typeof bootstrapToken === "string" && bootstrapToken.length >= 16;
+  if (allowBootstrap && bootstrapUsable && token.split(".").length !== 3 && safeEqual(token, bootstrapToken)) {
     return { kind: "bootstrap" };
   }
   if (token.split(".").length === 3 || (verifier.acceptsOpaque && OPAQUE.test(token))) {
@@ -206,6 +209,16 @@ export async function authenticate(req, { verifier, bootstrapToken, allowBootstr
   throw new HttpError(401, "InvalidToken", "Credential was rejected");
 }
 
+/**
+ * What each Drive purpose may do. The Supabase Edge Function keeps the same
+ * map (supabase/functions/drive/parity.ts PURPOSE_ACTIONS); a test holds them equal.
+ */
+export const PURPOSE_ACTIONS = Object.freeze({
+  "drive.read": Object.freeze(["object.get", "object.list", "usage.get", "parity.read"]),
+  "drive.write": Object.freeze(["object.get", "object.list", "object.put", "object.delete", "usage.get", "parity.read", "parity.write"]),
+  "drive.share": Object.freeze(["share.create", "share.revoke", "object.get", "object.list", "parity.read"]),
+});
+
 export function requirePurpose(principal, purpose, action) {
   if (!principal || principal.kind !== "user") {
     throw new HttpError(403, "AccessDenied", "Access denied");
@@ -214,12 +227,7 @@ export function requirePurpose(principal, purpose, action) {
   if (!principal.purposes.includes(purpose)) {
     throw new HttpError(403, "AccessDenied", "Purpose is not granted on this CID");
   }
-  const allowed = {
-    "drive.read": ["object.get", "object.list", "usage.get", "parity.read"],
-    "drive.write": ["object.get", "object.list", "object.put", "object.delete", "usage.get", "parity.read", "parity.write"],
-    "drive.share": ["share.create", "share.revoke", "object.get", "object.list", "parity.read"],
-  };
-  const actions = allowed[purpose] ?? [];
+  const actions = Object.hasOwn(PURPOSE_ACTIONS, purpose) ? PURPOSE_ACTIONS[purpose] : [];
   if (!actions.includes(action)) {
     throw new HttpError(403, "AccessDenied", "Purpose does not allow this action");
   }

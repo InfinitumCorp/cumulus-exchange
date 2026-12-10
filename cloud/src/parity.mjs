@@ -34,6 +34,9 @@ async function activity(drive, tenantId, action, objectKey) {
   );
 }
 
+/** Parity operations that only read. Every other operation changes data and must be a POST with parity.write. */
+export const PARITY_READ_OPS = new Set(["versions", "shared", "activity", "security"]);
+
 /**
  * Extra Drive operations that sit beside the existing object API.
  * Unknown infrastructure stays explicit: mail delivery and device sync are not performed here.
@@ -48,7 +51,8 @@ export async function runParity(drive, tenant, payload) {
     if (op === "star") {
       await drive.db.query(
         "update objects set starred = $4 where tenant_id = $1 and bucket = $2 and object_key = $3",
-        [tenant.id, bucket, key, payload.starred ? 1 : 0],
+        // Same rule as the Supabase function: only true/1/"1"/"true" star ("false" is not truthy here).
+        [tenant.id, bucket, key, [true, 1, "1", "true"].includes(payload.starred) ? 1 : 0],
       );
     } else {
       await drive.db.query(
@@ -175,15 +179,22 @@ export async function runParity(drive, tenant, payload) {
 }
 
 export async function readGranted(drive, cid, bucket, key) {
+  // One person can hold grants on the same bucket/key from several owners. Serve the newest grant
+  // whose file is still live, rather than whichever row came first (that one may be trashed or gone).
   const rows = await drive.db.query(
     `select tenant_id, role from grants
-     where grantee_cid = $1 and bucket = $2 and object_key = $3 and revoked_at is null`,
+     where grantee_cid = $1 and bucket = $2 and object_key = $3 and revoked_at is null
+     order by created_at desc`,
     [cid, bucket, key],
   );
-  const grant = rows[0];
-  if (!grant) return null;
-  // A file the owner has put in the trash is not shared while it is there.
-  const row = await drive.db.getObject(grant.tenant_id, bucket, key);
-  if (!row || row.trashed_at) return null;
-  return drive.readObject(grant.tenant_id, bucket, key);
+  const seen = new Set();
+  for (const grant of rows) {
+    if (seen.has(grant.tenant_id)) continue;
+    seen.add(grant.tenant_id);
+    // A file the owner has put in the trash is not shared while it is there.
+    const row = await drive.db.getObject(grant.tenant_id, bucket, key);
+    if (!row || row.trashed_at) continue;
+    return drive.readObject(grant.tenant_id, bucket, key);
+  }
+  return null;
 }

@@ -84,7 +84,7 @@ test("drive error logs gain geo fields only when the hook is on", async () => {
         throw new Error("disk failed");
       },
     },
-    storage: { kind: "filesystem" },
+    storage: { kind: "filesystem", probe: async () => true },
   };
   const req = {
     method: "GET",
@@ -94,6 +94,8 @@ test("drive error logs gain geo fields only when the hook is on", async () => {
   };
   /** @param {object | null} geo */
   async function capture(geo) {
+    /** @type {number[]} */
+    const statuses = [];
     /** @type {string[]} */
     const lines = [];
     const original = console.error;
@@ -104,13 +106,17 @@ test("drive error logs gain geo fields only when the hook is on", async () => {
       const handle = createHandler(drive, { geo, corsOrigins: [] });
       const res = {
         headersSent: false,
-        writeHead() {},
+        writeHead(code) {
+          statuses.push(code);
+        },
         end() {},
       };
       await handle(req, res);
     } finally {
       console.error = original;
     }
+    // A failing database makes /readyz answer 503 (not ready), not 500.
+    assert.deepEqual(statuses, [503]);
     return lines.map((line) => JSON.parse(line));
   }
   const off = await capture(null);

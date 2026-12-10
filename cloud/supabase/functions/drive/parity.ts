@@ -8,6 +8,27 @@
 
 import { CID } from "./cid.ts";
 
+/**
+ * What each Drive purpose may do; the same map as the Node server
+ * (cloud/src/auth.mjs PURPOSE_ACTIONS). A drive.write token can read what it
+ * writes there, so it can here too.
+ */
+export const PURPOSE_ACTIONS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  "drive.read": Object.freeze(["object.get", "object.list", "usage.get", "parity.read"]),
+  "drive.write": Object.freeze(["object.get", "object.list", "object.put", "object.delete", "usage.get", "parity.read", "parity.write"]),
+  "drive.share": Object.freeze(["share.create", "share.revoke", "object.get", "object.list", "parity.read"]),
+});
+
+/** True when the purpose is a known Drive purpose whose map lists the action ("__proto__" and friends are not purposes). */
+export function purposeAllows(purpose: unknown, action: string): boolean {
+  return typeof purpose === "string" && Object.hasOwn(PURPOSE_ACTIONS, purpose) && PURPOSE_ACTIONS[purpose].includes(action);
+}
+
+/** Share ids this function and the Node server mint: "shr_" plus a short token. Anything else names no share. */
+export function isShareId(value: unknown): value is string {
+  return typeof value === "string" && /^shr_[A-Za-z0-9_-]{1,64}$/.test(value);
+}
+
 export const PREVIEW_CLASSES = ["image", "pdf", "text", "video", "note", "other"];
 export const VIEWS = ["active", "trash", "starred", "photos"];
 const VERSION_ID = /^ver_[a-f0-9]{16}$/;
@@ -89,6 +110,15 @@ export function sharePasswordLimiter(maxFailures = 10, windowMs = 15 * 60 * 1000
         for (const [id, entry] of failures) if (entry.until <= at) failures.delete(id);
       }
       failures.set(shareId, { count: 1, until: at + windowMs });
+    },
+    /**
+     * Check the lock and count this guess as wrong in one synchronous step, before the slow (async)
+     * hash comparison. Counting only after the comparison let a burst of parallel guesses all pass
+     * `check` before any of them was recorded. A right guess then clears the count (`succeeded`).
+     */
+    begin(shareId: string, supplied: string, at: number) {
+      this.check(shareId, at);
+      this.failed(shareId, supplied, at);
     },
     succeeded(shareId: string) {
       failures.delete(shareId);

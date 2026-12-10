@@ -2,7 +2,7 @@ import { createRemoteJWKSet, jwtVerify } from "npm:jose@6.2.9";
 import { CID, CidError, cidAudiences, cidIssuer, cidJwksUrl, createCidVerifier } from "./cid.ts";
 import { functionPath } from "./path.ts";
 import { newTenantRow } from "./tenant.ts";
-import { ParityError, SECURITY_REPORT, hashSharePassword, parseParity, parseShareOptions, sharePasswordLimiter, sharePasswordMatches, uploadMeta, viewFilter, type UploadMeta } from "./parity.ts";
+import { ParityError, SECURITY_REPORT, isShareId, purposeAllows, hashSharePassword, parseParity, parseShareOptions, sharePasswordLimiter, sharePasswordMatches, uploadMeta, viewFilter, type UploadMeta } from "./parity.ts";
 
 /**
  * Cumulus Drive on Supabase Edge Functions.
@@ -22,12 +22,6 @@ const SUB = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BUCKET = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
 const FILE_CAP = 50_000_000;
 const STORAGE_BUCKET = "cumulus-drive";
-const PURPOSES = ["drive.read", "drive.write", "drive.share"];
-const ACTIONS: Record<string, string[]> = {
-  "drive.read": ["object.get", "usage.get", "parity.read"],
-  "drive.write": ["object.put", "object.delete", "usage.get", "parity.read", "parity.write"],
-  "drive.share": ["share.create", "object.get", "parity.read"],
-};
 
 class ApiError extends Error {
   status: number;
@@ -93,6 +87,10 @@ Deno.serve(async (req) => {
     const principal = await verify(req);
     if (req.method === "GET" && path === "/v1/usage") return json(200, await usage(principal));
     if (req.method === "POST" && path === "/v1/shares") return json(201, await createShare(principal, (await jsonObject(req)) as Parameters<typeof createShare>[1]));
+    if (req.method === "DELETE" && path.startsWith("/v1/shares/")) {
+      await revokeShare(principal, decodePart(path.slice("/v1/shares/".length)));
+      return new Response(null, { status: 204 });
+    }
     if (path === "/v1/parity") return await parity(principal, req, url);
     const located = objectPath(path);
     if (!located) return json(404, { error: { code: "NotFound", message: "Unknown route" } });
@@ -191,7 +189,7 @@ function assertKey(key: string) {
 
 function requirePurpose(principal: Principal, action: string) {
   if (!principal.purpose) throw new ApiError(403, "PurposeRequired", "x-cumulus-purpose is required");
-  if (!PURPOSES.includes(principal.purpose) || !(ACTIONS[principal.purpose] ?? []).includes(action)) {
+  if (!purposeAllows(principal.purpose, action)) {
     throw new ApiError(403, "AccessDenied", "Purpose does not allow this action");
   }
 }
@@ -216,7 +214,8 @@ async function verify(req: Request): Promise<Principal> {
   if (!jwks || !issuer || !anonKey) throw new ApiError(500, "Config", "Drive auth is not configured");
   let payload;
   try {
-    payload = (await jwtVerify(token, jwks, { issuer, algorithms: ["ES256", "RS256"] })).payload;
+    // requiredClaims exp, as the Node verifier: a token with no expiry would be valid forever.
+    payload = (await jwtVerify(token, jwks, { issuer, algorithms: ["ES256", "RS256"], requiredClaims: ["exp"] })).payload;
   } catch {
     throw new ApiError(401, "InvalidToken", "Supabase token was rejected");
   }
@@ -318,6 +317,8 @@ async function putObject(principal: Principal, bucket: string, key: string, byte
         content_type: meta.contentType,
         envelope_json: JSON.stringify(sealed.envelope),
         created_at: now,
+        // A new upload is live even when the file it replaces was in the trash.
+        trashed_at: null,
       };
       if (meta.previewClass) patch.preview_class = meta.previewClass;
       if (meta.sealedName) patch.sealed_name = meta.sealedName;
@@ -374,25 +375,27 @@ async function download(principal: Principal, bucket: string, key: string) {
   const owner = await tenant(principal);
   const rows = await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=blob_id,envelope_json,content_type,sha256,plaintext_sha256`);
   if (rows?.[0]) return await plaintextResponse(owner.id, rows[0]);
-  const grants = await rest(
+  // One person can hold grants on the same bucket/key from several owners: serve the newest grant
+  // whose file is still live, not whichever came first (that owner may have trashed or removed it).
+  const grants = ((await rest(
     serviceKey,
     serviceKey,
-    `/grants?grantee_cid=eq.${encodeURIComponent(principal.cid)}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&revoked_at=is.null&select=tenant_id&limit=1`,
-  );
-  const grant = grants?.[0] as { tenant_id: string } | undefined;
-  if (!grant) throw new ApiError(404, "NoSuchKey", "Object not found");
-  const sharedRows = await rest(
-    serviceKey,
-    serviceKey,
-    `/objects?tenant_id=eq.${encodeURIComponent(grant.tenant_id)}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&trashed_at=is.null&select=blob_id,envelope_json,content_type,sha256,plaintext_sha256`,
-  );
-  if (!sharedRows?.[0]) throw new ApiError(404, "NoSuchKey", "Object not found");
-  return await plaintextResponse(grant.tenant_id, sharedRows[0]);
+    `/grants?grantee_cid=eq.${encodeURIComponent(principal.cid)}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&revoked_at=is.null&select=tenant_id&order=created_at.desc&limit=50`,
+  )) ?? []) as { tenant_id: string }[];
+  for (const tenantId of new Set(grants.map((grant) => grant.tenant_id))) {
+    const sharedRows = await rest(
+      serviceKey,
+      serviceKey,
+      `/objects?tenant_id=eq.${encodeURIComponent(tenantId)}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&trashed_at=is.null&select=blob_id,envelope_json,content_type,sha256,plaintext_sha256`,
+    );
+    if (sharedRows?.[0]) return await plaintextResponse(tenantId, sharedRows[0]);
+  }
+  throw new ApiError(404, "NoSuchKey", "Object not found");
 }
 
 /** One list view: active (default), trash, starred or photos (see parity.ts viewFilter). */
 async function listObjects(principal: Principal, bucket: string, view: string | null) {
-  requirePurpose(principal, "object.get");
+  requirePurpose(principal, "object.list");
   assertBucket(bucket);
   const owner = await tenant(principal);
   const rows = await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}${viewFilter(view)}&select=object_key,size_bytes,content_type,created_at,starred,trashed_at,preview_class,sealed_name&order=object_key.asc`);
@@ -469,6 +472,19 @@ async function createShare(principal: Principal, body: { bucket?: string; key?: 
     maxDownloads,
     url: `${publicBase}/v1/shared?shareId=${encodeURIComponent(id)}&exp=${exp}&sig=${sig}`,
   };
+}
+
+/** Revoke one of the caller's share links, as the Node server does: later opens of it fail. */
+async function revokeShare(principal: Principal, shareId: string) {
+  requirePurpose(principal, "share.revoke");
+  if (!isShareId(shareId)) throw new ApiError(404, "NoSuchShare", "Share not found");
+  const owner = await tenant(principal);
+  const rows = await rest(principal.db.token, principal.db.key, `/shares?id=eq.${encodeURIComponent(shareId)}&tenant_id=eq.${owner.id}`, {
+    method: "PATCH",
+    headers: { prefer: "return=representation" },
+    body: JSON.stringify({ revoked_at: new Date().toISOString() }),
+  });
+  if (!Array.isArray(rows) || rows.length === 0) throw new ApiError(404, "NoSuchShare", "Share not found");
 }
 
 /** Star, trash, restore, versions, activity and security for the console's cloud Drive. */
@@ -623,13 +639,13 @@ async function shared(req: Request, url: URL) {
   if (share.password_hash) {
     const at = Date.now();
     try {
-      passwordGuesses.check(shareId, at);
+      // Counted before the slow PBKDF2 check, so parallel guesses cannot all slip past the lock.
+      passwordGuesses.begin(shareId, supplied, at);
     } catch (error) {
       if (error instanceof ParityError) throw new ApiError(error.status, error.code, error.message);
       throw error;
     }
     if (!(await sharePasswordMatches(supplied, share.password_hash))) {
-      passwordGuesses.failed(shareId, supplied, at);
       throw new ApiError(401, "PasswordRequired", "Share password is required");
     }
     passwordGuesses.succeeded(shareId);

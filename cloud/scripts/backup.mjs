@@ -7,19 +7,95 @@ import { openDatabase } from "../src/db.mjs";
 import { createFilesystemDriver } from "../src/storage.mjs";
 
 /**
- * Copy metadata and ciphertext blobs. The master key is not included.
+ * Columns restored per table. A column missing from an older backup takes the table default, so a
+ * backup made before trash/star/versions/grants existed still restores.
+ */
+const COLUMNS = {
+  tenants: ["id", "name", "cid", "max_bytes", "max_objects", "used_bytes", "used_objects", "created_at"],
+  objects: [
+    "tenant_id",
+    "bucket",
+    "object_key",
+    "size_bytes",
+    "blob_id",
+    "sha256",
+    "plaintext_sha256",
+    "content_type",
+    "envelope_json",
+    "created_at",
+    "trashed_at",
+    "starred",
+    "sealed_name",
+    "preview_class",
+  ],
+  shares: [
+    "id",
+    "tenant_id",
+    "bucket",
+    "object_key",
+    "expires_at",
+    "revoked_at",
+    "created_at",
+    "password_hash",
+    "max_downloads",
+    "download_count",
+  ],
+  versions: [
+    "id",
+    "tenant_id",
+    "bucket",
+    "object_key",
+    "size_bytes",
+    "blob_id",
+    "sha256",
+    "plaintext_sha256",
+    "content_type",
+    "envelope_json",
+    "created_at",
+  ],
+  grants: ["id", "tenant_id", "bucket", "object_key", "grantee_cid", "role", "created_at", "revoked_at"],
+  activity: ["id", "tenant_id", "action", "object_key", "at"],
+};
+
+/** Restore order: tenants first (objects and shares reference them). */
+const TABLES = ["tenants", "objects", "shares", "versions", "grants", "activity"];
+
+/** Every ciphertext blob the rows point at: live objects and kept versions, once each. */
+function blobRows(dump) {
+  const seen = new Set();
+  const out = [];
+  for (const row of [...(dump.objects ?? []), ...(dump.versions ?? [])]) {
+    const id = `${row.tenant_id}/${row.blob_id}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push(row);
+  }
+  return out;
+}
+
+function blobPath(row) {
+  return path.join("blobs", String(row.tenant_id), String(row.blob_id));
+}
+
+/** A manifest path as a lookup key, the same whichever OS separator the backup was written with. */
+function manifestKey(relative) {
+  return relative.split(/[\\/]+/).filter((part) => part && part !== ".").join("/");
+}
+
+/**
+ * Copy metadata and ciphertext blobs (live objects and kept versions). The master key is not included.
  * @param {{ db: { dump: Function }, storage: { get: Function }, outDir: string }} input
  */
 export async function backupDrive({ db, storage, outDir }) {
   const dump = await db.dump();
   await mkdir(outDir, { recursive: true, mode: 0o700 });
   const files = [];
-  for (const object of dump.objects) {
-    const bytes = await storage.get(object.tenant_id, object.blob_id);
-    if (sha256(bytes) !== object.sha256) {
-      throw new Error(`Checksum mismatch for blob ${object.blob_id}`);
+  for (const row of blobRows(dump)) {
+    const bytes = await storage.get(row.tenant_id, row.blob_id);
+    if (sha256(bytes) !== row.sha256) {
+      throw new Error(`Checksum mismatch for blob ${row.blob_id}`);
     }
-    const relative = path.join("blobs", object.tenant_id, object.blob_id);
+    const relative = blobPath(row);
     await atomicWrite(path.join(outDir, relative), bytes);
     files.push({ path: relative, sha256: sha256(bytes), bytes: bytes.length });
   }
@@ -37,75 +113,47 @@ export async function backupDrive({ db, storage, outDir }) {
   return manifest;
 }
 
+async function insertRows(q, table, rows) {
+  const allowed = COLUMNS[table];
+  for (const row of rows ?? []) {
+    const columns = allowed.filter((name) => row[name] !== undefined);
+    const placeholders = columns.map((_, index) => `$${index + 1}`);
+    await q(
+      `insert into ${table} (${columns.join(", ")}) values (${placeholders.join(", ")})`,
+      columns.map((name) => row[name]),
+    );
+  }
+}
+
 export async function restoreDrive({ db, storage, backupDir }) {
   if (!(await db.isEmpty())) {
     throw new Error("Refusing to restore over a database that already has tenants");
   }
   const manifest = JSON.parse(await readFile(path.join(backupDir, "manifest.json"), "utf8"));
   if (manifest.format !== "cumulus-drive-backup-v1") throw new Error("Unknown backup format");
+  const verified = new Map();
   for (const file of manifest.files) {
     const bytes = await readFile(path.join(backupDir, file.path));
     if (sha256(bytes) !== file.sha256 || bytes.length !== file.bytes) {
       throw new Error(`Backup file ${file.path} failed checksum verification`);
     }
+    verified.set(manifestKey(file.path), bytes);
   }
-  const dump = JSON.parse(await readFile(path.join(backupDir, "tables.json"), "utf8"));
-  for (const object of dump.objects) {
-    const bytes = await readFile(path.join(backupDir, "blobs", object.tenant_id, object.blob_id));
-    await storage.put(object.tenant_id, object.blob_id, bytes);
+  const tables = verified.get("tables.json");
+  if (!tables) throw new Error("Backup has no verified tables.json");
+  const dump = JSON.parse(tables.toString("utf8"));
+  // Only blobs the manifest verified are restored. A row naming any other path, or a blob that is
+  // missing, fails the restore before anything is written.
+  const blobs = blobRows(dump).map((row) => {
+    const bytes = verified.get(manifestKey(blobPath(row)));
+    if (!bytes) throw new Error(`Backup is missing blob ${row.blob_id}`);
+    return { row, bytes };
+  });
+  for (const { row, bytes } of blobs) {
+    await storage.put(row.tenant_id, row.blob_id, bytes);
   }
   await db.transaction(async (q) => {
-    for (const tenant of dump.tenants) {
-      await q(
-        `insert into tenants (id, name, cid, max_bytes, max_objects, used_bytes, used_objects, created_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [
-          tenant.id,
-          tenant.name,
-          tenant.cid,
-          tenant.max_bytes,
-          tenant.max_objects,
-          tenant.used_bytes,
-          tenant.used_objects,
-          tenant.created_at,
-        ],
-      );
-    }
-    for (const object of dump.objects) {
-      await q(
-        `insert into objects (
-          tenant_id, bucket, object_key, size_bytes, blob_id, sha256, plaintext_sha256,
-          content_type, envelope_json, created_at
-        ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-        [
-          object.tenant_id,
-          object.bucket,
-          object.object_key,
-          object.size_bytes,
-          object.blob_id,
-          object.sha256,
-          object.plaintext_sha256,
-          object.content_type,
-          object.envelope_json,
-          object.created_at,
-        ],
-      );
-    }
-    for (const share of dump.shares) {
-      await q(
-        `insert into shares (id, tenant_id, bucket, object_key, expires_at, revoked_at, created_at)
-         values ($1, $2, $3, $4, $5, $6, $7)`,
-        [
-          share.id,
-          share.tenant_id,
-          share.bucket,
-          share.object_key,
-          share.expires_at,
-          share.revoked_at,
-          share.created_at,
-        ],
-      );
-    }
+    for (const table of TABLES) await insertRows(q, table, dump[table]);
   });
 }
 

@@ -73,6 +73,7 @@ test("filesystem Drive persists, isolates tenants, and enforces quota", async ()
   const {
     closeDrive,
     deleteObject,
+    listObjects,
     quotaFor,
     reconcileDrive,
     uploadObject,
@@ -234,7 +235,15 @@ test("filesystem Drive persists, isolates tenants, and enforces quota", async ()
   const after = await quotaFor(userA);
   assert.equal(after.bytesStored + after.bytesReserved, before.bytesStored + before.bytesReserved + 800);
 
-  const held = after.bytesReserved;
+  // A file whose next version will fail to store (below).
+  const kept = await uploadObject({
+    userId: userA,
+    bytes: new TextEncoder().encode("v1"),
+    mediaType: "text/plain",
+    displayName: "kept.txt",
+    idempotencyKey: randomUUID(),
+  });
+  const held = (await quotaFor(userA)).bytesReserved;
   // Block the next store.put() in a cross-platform way: a read-only directory
   // only blocks writes on POSIX, but a regular file sitting where the blob
   // store's temp directory (.tmp) goes makes mkdir(..., {recursive}) throw on
@@ -253,8 +262,23 @@ test("filesystem Drive persists, isolates tenants, and enforces quota", async ()
     () => "stored",
     (err: Error) => err.message,
   );
+  // A new version that fails to store must leave the earlier version current (listed), not hide the file.
+  const failedVersion = await uploadObject({
+    userId: userA,
+    bytes: new TextEncoder().encode("v2"),
+    mediaType: "text/plain",
+    displayName: "kept.txt",
+    idempotencyKey: randomUUID(),
+    versionOf: kept.id,
+  }).then(
+    () => "stored",
+    (err: Error) => err.message,
+  );
   await rm(tmpPath);
   assert.equal(failed, "store_failed");
+  assert.equal(failedVersion, "store_failed");
+  const keptListed = (await listObjects(userA)).find((item) => item.id === kept.id);
+  assert.equal(keptListed?.isCurrent, true, "the earlier version must stay current after a failed new version");
   const released = await quotaFor(userA);
   assert.equal(released.bytesReserved, held);
 

@@ -185,3 +185,138 @@ test("cloud plane trash, versions, password shares, grants, and deferred securit
   assert.equal(report.sync, "deferred");
   assert.equal(report.mail, "deferred");
 });
+
+test("a GET to /v1/parity only reads: drive.read cannot trash, star, invite or restore a version", async (t) => {
+  const fx = await fixture(t);
+  assert.equal((await createTenant(fx.port, fx.bootstrapToken, { name: "alpha", cid: "cid_alpha" })).status, 201);
+  const writer = await tokenFor(fx.keys.privateKey, "cid_alpha", ["drive.read", "drive.write"]);
+  const reader = await tokenFor(fx.keys.privateKey, "cid_alpha", ["drive.read"]);
+  const put = await call(fx.port, {
+    method: "PUT",
+    path: "/v1/objects/drive/a.txt",
+    headers: { authorization: `Bearer ${writer}`, "x-cumulus-purpose": "drive.write", "content-type": "text/plain" },
+    body: Buffer.from("one"),
+  });
+  assert.equal(put.status, 200, put.body.toString("utf8"));
+  const read = { authorization: `Bearer ${reader}`, "x-cumulus-purpose": "drive.read" };
+  for (const query of [
+    "op=trash&bucket=drive&key=a.txt",
+    "op=star&bucket=drive&key=a.txt&starred=1",
+    "op=invite&bucket=drive&key=a.txt&role=editor&cid=cid_mallory",
+    "op=restore-version&bucket=drive&key=a.txt&versionId=ver_0",
+    "op=restore&bucket=drive&key=a.txt",
+  ]) {
+    const res = await call(fx.port, { path: `/v1/parity?${query}`, headers: read });
+    assert.equal(res.status, 405, `${query}: ${res.body.toString("utf8")}`);
+  }
+  const listed = await call(fx.port, { path: "/v1/objects/drive", headers: read });
+  const objects = JSON.parse(listed.body.toString("utf8")).objects;
+  assert.equal(objects.length, 1);
+  assert.ok(!objects[0].starred);
+  const versions = await call(fx.port, { path: "/v1/parity?op=versions&bucket=drive&key=a.txt", headers: read });
+  assert.equal(versions.status, 200);
+  const activity = await call(fx.port, { path: "/v1/parity?op=activity", headers: read });
+  assert.equal(activity.status, 200);
+  const actions = JSON.parse(activity.body.toString("utf8")).events.map((e) => e.action);
+  assert.deepEqual(actions, ["put"]);
+});
+
+test("star follows the Supabase function: true/1/\"1\"/\"true\" star, \"false\"/0/\"0\" unstar", async (t) => {
+  const fx = await fixture(t);
+  assert.equal((await createTenant(fx.port, fx.bootstrapToken, { name: "alpha", cid: "cid_alpha" })).status, 201);
+  const token = await tokenFor(fx.keys.privateKey, "cid_alpha", ["drive.read", "drive.write"]);
+  const write = { authorization: `Bearer ${token}`, "x-cumulus-purpose": "drive.write" };
+  await call(fx.port, { method: "PUT", path: "/v1/objects/drive/a.txt", headers: { ...write, "content-type": "text/plain" }, body: Buffer.from("x") });
+  for (const [starred, expected] of [[true, 1], ["false", 0], [1, 1], ["0", 0], ["true", 1], [false, 0], ["1", 1], ["yes", 0]]) {
+    const res = await call(fx.port, {
+      method: "POST",
+      path: "/v1/parity",
+      headers: { ...write, "content-type": "application/json" },
+      body: JSON.stringify({ op: "star", bucket: "drive", key: "a.txt", starred }),
+    });
+    assert.equal(res.status, 200);
+    const listed = await call(fx.port, { path: "/v1/objects/drive?view=starred", headers: { ...write, "x-cumulus-purpose": "drive.read" } });
+    assert.equal(JSON.parse(listed.body.toString("utf8")).objects.length, expected, JSON.stringify(starred));
+  }
+});
+
+test("a grantee shared the same path by two owners still reads the live one when the other is trashed", async (t) => {
+  const fx = await fixture(t, { projectBytes: 10_000, maxFileBytes: 1000, defaultTenantBytes: 5_000, defaultTenantObjects: 20 });
+  const owners = [
+    { name: "alpha", cid: "cid_alpha" },
+    { name: "gamma", cid: "cid_gamma" },
+  ];
+  const granteeCid = "cid_beta";
+  for (const owner of [...owners, { name: "beta", cid: granteeCid }]) {
+    assert.equal((await createTenant(fx.port, fx.bootstrapToken, owner)).status, 201);
+  }
+  const all = ["drive.read", "drive.write", "drive.share"];
+  const headers = async (cid, purpose) => ({
+    authorization: `Bearer ${await tokenFor(fx.keys.privateKey, cid, all)}`,
+    "x-cumulus-purpose": purpose,
+  });
+  const parity = async (cid, body) =>
+    call(fx.port, {
+      method: "POST",
+      path: "/v1/parity",
+      headers: { ...(await headers(cid, "drive.write")), "content-type": "application/json" },
+      body: JSON.stringify({ bucket: "drive", key: "same.txt", ...body }),
+    });
+  // alpha shares first, gamma second: alpha's grant is the first row in the table.
+  for (const owner of owners) {
+    const put = await call(fx.port, {
+      method: "PUT",
+      path: "/v1/objects/drive/same.txt",
+      headers: { ...(await headers(owner.cid, "drive.write")), "content-type": "text/plain" },
+      body: Buffer.from(`from ${owner.name}`),
+    });
+    assert.equal(put.status, 200, put.body.toString("utf8"));
+    assert.equal((await parity(owner.cid, { op: "invite", cid: granteeCid, role: "viewer" })).status, 201);
+  }
+  assert.equal((await parity("cid_alpha", { op: "trash" })).status, 200);
+
+  const read = await call(fx.port, { path: "/v1/objects/drive/same.txt", headers: await headers(granteeCid, "drive.read") });
+  assert.equal(read.status, 200, read.body.toString("utf8"));
+  assert.equal(read.body.toString("utf8"), "from gamma");
+
+  assert.equal((await parity("cid_gamma", { op: "trash" })).status, 200);
+  const gone = await call(fx.port, { path: "/v1/objects/drive/same.txt", headers: await headers(granteeCid, "drive.read") });
+  assert.equal(gone.status, 404);
+});
+
+test("uploading over a trashed file makes it live again (as the Supabase function does)", async (t) => {
+  const fx = await fixture(t, {});
+  assert.equal((await createTenant(fx.port, fx.bootstrapToken, { name: "alpha", cid: "cid_alpha" })).status, 201);
+  const token = await tokenFor(fx.keys.privateKey, "cid_alpha", ["drive.read", "drive.write"]);
+  const put = (body) =>
+    call(fx.port, {
+      method: "PUT",
+      path: "/v1/objects/drive/re.txt",
+      headers: { authorization: `Bearer ${token}`, "x-cumulus-purpose": "drive.write", "content-type": "text/plain" },
+      body: Buffer.from(body),
+    });
+  const read = () =>
+    call(fx.port, { path: "/v1/objects/drive/re.txt", headers: { authorization: `Bearer ${token}`, "x-cumulus-purpose": "drive.read" } });
+  assert.equal((await put("old")).status, 200);
+  const trashed = await call(fx.port, {
+    method: "POST",
+    path: "/v1/parity",
+    headers: { authorization: `Bearer ${token}`, "x-cumulus-purpose": "drive.write", "content-type": "application/json" },
+    body: JSON.stringify({ op: "trash", bucket: "drive", key: "re.txt" }),
+  });
+  assert.equal(trashed.status, 200, trashed.body.toString("utf8"));
+  const listed = async (view) => {
+    const res = await call(fx.port, {
+      path: `/v1/objects/drive?view=${view}`,
+      headers: { authorization: `Bearer ${token}`, "x-cumulus-purpose": "drive.read" },
+    });
+    assert.equal(res.status, 200, res.body.toString("utf8"));
+    return JSON.parse(res.body.toString("utf8")).objects.some((item) => item.object_key === "re.txt");
+  };
+  assert.equal(await listed("trash"), true);
+  assert.equal(await listed("active"), false);
+  assert.equal((await put("new")).status, 200);
+  assert.equal(await listed("active"), true);
+  assert.equal(await listed("trash"), false);
+  assert.equal((await read()).body.toString("utf8"), "new");
+});

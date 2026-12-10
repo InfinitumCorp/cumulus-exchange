@@ -8,6 +8,11 @@ on:
     paths-ignore:
       - "cloud/**"
 
+# A newer push to the same branch or PR cancels the run it supersedes (keeps CI minutes free).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -29,6 +34,8 @@ jobs:
         run: npm run typecheck
       - name: Test
         run: npm test
+      - name: Drive tests
+        run: npm run test:drive
       - name: Build
         run: npm run build
       - name: Build the cumulus-cloud Worker (Cloudflare) and validate the upload
