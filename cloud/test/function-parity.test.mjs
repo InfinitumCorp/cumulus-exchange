@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ParityError, hashSharePassword, parseParity, sharePasswordMatches, uploadMeta, viewFilter } from "../supabase/functions/drive/parity.ts";
+import { ParityError, hashSharePassword, parseParity, parseShareOptions, sharePasswordMatches, uploadMeta, viewFilter } from "../supabase/functions/drive/parity.ts";
 
 // A plain getter, so values a real Headers object would refuse still reach the parser.
 const headers = (entries) => {
@@ -63,4 +63,27 @@ test("share passwords match only the same secret", async () => {
   assert.equal(await sharePasswordMatches("share-secret", stored), true);
   assert.equal(await sharePasswordMatches("wrong-secret", stored), false);
   assert.equal(await sharePasswordMatches("", stored), false);
+});
+
+test("share options follow the Node server: bad passwords and limits are refused, never dropped or coerced", () => {
+  assert.deepEqual(parseShareOptions({ ttlSeconds: 60 }), { ttlSeconds: 60, password: null, maxDownloads: null });
+  assert.deepEqual(parseShareOptions({ ttlSeconds: 900, password: "", maxDownloads: null }), { ttlSeconds: 900, password: null, maxDownloads: null });
+  assert.deepEqual(parseShareOptions({ ttlSeconds: 1, password: "abcd", maxDownloads: 10000 }), { ttlSeconds: 1, password: "abcd", maxDownloads: 10000 });
+  const code = (body) => {
+    try {
+      parseShareOptions(body);
+    } catch (error) {
+      assert.ok(error instanceof ParityError);
+      return `${error.status} ${error.code}`;
+    }
+    return "ok";
+  };
+  for (const ttlSeconds of [undefined, 0, 901, 1.5, "60", null]) assert.equal(code({ ttlSeconds }), "400 InvalidTtl", String(ttlSeconds));
+  // A non-string password used to be dropped, handing out an unprotected link.
+  for (const password of [1234, true, ["abcd"], { p: "abcd" }, "abc", "a".repeat(129)]) {
+    assert.equal(code({ ttlSeconds: 60, password }), "400 InvalidPassword", JSON.stringify(password));
+  }
+  for (const maxDownloads of [0, 10001, 1.5, "5", true, []]) {
+    assert.equal(code({ ttlSeconds: 60, maxDownloads }), "400 InvalidLimit", JSON.stringify(maxDownloads));
+  }
 });

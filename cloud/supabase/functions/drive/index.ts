@@ -2,7 +2,7 @@ import { createRemoteJWKSet, jwtVerify } from "npm:jose@6.2.9";
 import { CID, CidError, cidAudiences, cidIssuer, cidJwksUrl, createCidVerifier } from "./cid.ts";
 import { functionPath } from "./path.ts";
 import { newTenantRow } from "./tenant.ts";
-import { ParityError, SECURITY_REPORT, hashSharePassword, parseParity, sharePasswordMatches, uploadMeta, viewFilter, type UploadMeta } from "./parity.ts";
+import { ParityError, SECURITY_REPORT, hashSharePassword, parseParity, parseShareOptions, sharePasswordMatches, uploadMeta, viewFilter, type UploadMeta } from "./parity.ts";
 
 /**
  * Cumulus Drive on Supabase Edge Functions.
@@ -429,23 +429,20 @@ async function createShare(principal: Principal, body: { bucket?: string; key?: 
   const key = body.key ?? "";
   assertBucket(bucket);
   assertKey(key);
-  if (!Number.isInteger(body.ttlSeconds) || (body.ttlSeconds ?? 0) < 1 || (body.ttlSeconds ?? 0) > 900) {
-    throw new ApiError(400, "InvalidTtl", "Share links expire in 1 to 900 seconds");
+  let options: ReturnType<typeof parseShareOptions>;
+  try {
+    options = parseShareOptions(body);
+  } catch (error) {
+    if (error instanceof ParityError) throw new ApiError(error.status, error.code, error.message);
+    throw error;
   }
-  const password = typeof body.password === "string" && body.password.length > 0 ? body.password : null;
-  if (password && (password.length < 4 || password.length > 128)) {
-    throw new ApiError(400, "InvalidPassword", "Share password is not valid");
-  }
-  const maxDownloads = body.maxDownloads == null ? null : Number(body.maxDownloads);
-  if (maxDownloads != null && (!Number.isInteger(maxDownloads) || maxDownloads < 1 || maxDownloads > 10000)) {
-    throw new ApiError(400, "InvalidLimit", "Download limit is not valid");
-  }
+  const { ttlSeconds, password, maxDownloads } = options;
   const owner = await tenant(principal);
   const rows = await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=blob_id,trashed_at`);
   // A trashed file serves no links, so a new link for it would only ever 404: refuse it, as invites are.
   if (!rows?.[0] || rows[0].trashed_at) throw new ApiError(404, "NoSuchKey", "Object not found");
   const id = `shr_${hex(crypto.getRandomValues(new Uint8Array(8)))}`;
-  const exp = Math.floor(Date.now() / 1000) + (body.ttlSeconds as number);
+  const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
   const passwordHash = password ? await hashSharePassword(password) : null;
   await rest(principal.db.token, principal.db.key, "/shares", {
     method: "POST",
