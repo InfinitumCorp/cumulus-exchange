@@ -159,13 +159,27 @@ async function gatePost(
   const text = await res.text();
   if (text) {
     try {
-      json = JSON.parse(text) as GateJson;
+      const parsed: unknown = JSON.parse(text);
+      // `null`, arrays and scalars are valid JSON but no gate envelope; reading
+      // fields off them would throw (null) or silently pass as an empty success.
+      json =
+        parsed && typeof parsed === "object" && !Array.isArray(parsed)
+          ? (parsed as GateJson)
+          : {
+              ok: false,
+              errorMessage: `gate non-object JSON response (HTTP ${res.status})`,
+            };
     } catch {
       json = {
         ok: false,
         errorMessage: `gate non-JSON response (HTTP ${res.status}): ${text.slice(0, 200)}`,
       };
     }
+  }
+  // Callers (and classifyCallToolError) treat errorMessage as a string.
+  if (json.errorMessage !== undefined && typeof json.errorMessage !== "string") {
+    json = { ...json };
+    delete json.errorMessage;
   }
 
   return { status: res.status, json };

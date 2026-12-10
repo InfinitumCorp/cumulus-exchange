@@ -551,3 +551,65 @@ describe("callTool gate edge cases", () => {
     }
   });
 });
+
+describe("callTool malformed gate bodies", () => {
+  async function withRawGate(
+    status: number,
+    text: string,
+    run: () => Promise<void>,
+  ): Promise<void> {
+    process.env.GROK_CONNECTORS_URL = "https://connectors.invalid.example";
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(text, { status })) as typeof fetch;
+    try {
+      await run();
+    } finally {
+      globalThis.fetch = realFetch;
+      delete process.env.GROK_CONNECTORS_URL;
+    }
+  }
+
+  for (const body of ["null", "[1,2]", "42", '"ok"', "true"]) {
+    it(`treats a 200 ${body} body as a gate error, not a crash or empty success`, async () => {
+      await withRawGate(200, body, async () => {
+        const result = await callTool(
+          "google_drive_search",
+          { q: `malformed-${body}` },
+          { connectorType: ConnectorType.GoogleDrive, token: fakeJwt({ sub: `malformed-${body}`, iat: 1, exp: 2 }) },
+        );
+        assert.equal(result.ok, false);
+        assert.equal(result.errorMessage, "gate non-object JSON response (HTTP 200)");
+      });
+    });
+  }
+
+  it("keeps loginRequired for a gate 401 whose body is JSON null (deployed app)", async () => {
+    process.env.GROK_PROJECT_ID = "proj-1";
+    try {
+      await withRawGate(401, "null", async () => {
+      const result = await callTool(
+        "google_drive_search",
+        { q: "null-401" },
+        { connectorType: ConnectorType.GoogleDrive, token: fakeJwt({ sub: "null-401", iat: 1, exp: 2 }) },
+      );
+      assert.equal(result.ok, false);
+      assert.equal(result.loginRequired, true);
+      });
+    } finally {
+      delete process.env.GROK_PROJECT_ID;
+    }
+  });
+
+  it("drops a non-string errorMessage so the result stays classifiable", async () => {
+    await withRawGate(403, JSON.stringify({ ok: false, errorMessage: { code: 7 } }), async () => {
+      const result = await callTool(
+        "google_drive_search",
+        { q: "object-error" },
+        { connectorType: ConnectorType.GoogleDrive, token: fakeJwt({ sub: "object-error", iat: 1, exp: 2 }) },
+      );
+      assert.equal(result.ok, false);
+      assert.equal(result.errorMessage, "access_denied");
+      assert.doesNotThrow(() => classifyCallToolError(result));
+    });
+  });
+});
