@@ -216,7 +216,8 @@ async function verify(req: Request): Promise<Principal> {
   if (!jwks || !issuer || !anonKey) throw new ApiError(500, "Config", "Drive auth is not configured");
   let payload;
   try {
-    payload = (await jwtVerify(token, jwks, { issuer, algorithms: ["ES256", "RS256"] })).payload;
+    // requiredClaims exp, as the Node verifier: a token with no expiry would be valid forever.
+    payload = (await jwtVerify(token, jwks, { issuer, algorithms: ["ES256", "RS256"], requiredClaims: ["exp"] })).payload;
   } catch {
     throw new ApiError(401, "InvalidToken", "Supabase token was rejected");
   }
