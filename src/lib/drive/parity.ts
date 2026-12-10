@@ -108,15 +108,19 @@ export async function trashObject(userId: string, objectId: string): Promise<voi
 
 export async function restoreObject(userId: string, objectId: string): Promise<void> {
   const pg = await db();
+  // An item restored while a folder above it is still in the trash would stay hidden (listings hide
+  // everything below a trashed folder), so it is moved to the top level instead, as Drive apps do.
   const updated = await pg.query(
-    `update drive_object set trashed_at = null
-     where id = $1 and owner_user_id = $2 and trashed_at is not null returning id`,
+    `update drive_object o set trashed_at = null,
+            folder_id = case when ${NO_TRASHED_ANCESTOR} then o.folder_id else null end
+     where o.id = $1 and o.owner_user_id = $2 and o.trashed_at is not null returning o.id`,
     [objectId, userId],
   );
   if (updated.rows.length === 0) {
     const folder = await pg.query(
-      `update drive_folder set trashed_at = null
-       where id = $1 and owner_user_id = $2 and trashed_at is not null returning id`,
+      `update drive_folder f set trashed_at = null,
+              parent_id = case when ${FOLDER_NO_TRASHED_ANCESTOR} then f.parent_id else null end
+       where f.id = $1 and f.owner_user_id = $2 and f.trashed_at is not null returning f.id`,
       [objectId, userId],
     );
     if (folder.rows.length === 0) throw new DriveError(404, "not_found");

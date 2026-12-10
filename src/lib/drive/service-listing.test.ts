@@ -107,5 +107,24 @@ test("listing hides files below a trashed folder at any depth; uploads report th
   assert.equal(loose.versionNumber, 1);
   assert.equal(loose.versionGroup, loose.id);
 
+  // Restoring a file or folder while a folder above it is still trashed moves it to the top level,
+  // so it does not vanish (listings hide everything below a trashed folder).
+  const box = await createFolder(userId, "Box", null);
+  const inner = await createFolder(userId, "Inner", box.id);
+  const boxed = await put("boxed.txt", "boxed", { folderId: inner.id });
+  await trashObject(userId, boxed.id);
+  await trashObject(userId, inner.id);
+  await trashObject(userId, box.id);
+  await restoreObject(userId, boxed.id);
+  assert.ok((await names({ rooted: true, folderId: null })).includes("boxed.txt"));
+  assert.ok(!(await names({ trash: true })).includes("boxed.txt"));
+  await restoreObject(userId, inner.id);
+  assert.ok((await folderNames({ rooted: true, parentId: null })).includes("Inner"));
+  assert.ok(!(await folderNames({ trash: true })).includes("Inner"));
+  // An item whose folders are all live keeps its place.
+  await trashObject(userId, v3.id);
+  await restoreObject(userId, v3.id);
+  assert.deepEqual(await names({ rooted: true, folderId: leaf.id }), ["deep.txt"]);
+
   await closeDrive();
 });
