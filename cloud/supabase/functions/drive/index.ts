@@ -2,7 +2,7 @@ import { createRemoteJWKSet, jwtVerify } from "npm:jose@6.2.9";
 import { CID, CidError, cidAudiences, cidIssuer, cidJwksUrl, createCidVerifier } from "./cid.ts";
 import { functionPath } from "./path.ts";
 import { newTenantRow } from "./tenant.ts";
-import { ParityError, SECURITY_REPORT, hashSharePassword, parseParity, parseShareOptions, sharePasswordMatches, uploadMeta, viewFilter, type UploadMeta } from "./parity.ts";
+import { ParityError, SECURITY_REPORT, hashSharePassword, parseParity, parseShareOptions, sharePasswordLimiter, sharePasswordMatches, uploadMeta, viewFilter, type UploadMeta } from "./parity.ts";
 
 /**
  * Cumulus Drive on Supabase Edge Functions.
@@ -605,6 +605,9 @@ async function retainBytes(tenantId: string, delta: number) {
   });
 }
 
+// Wrong share-password guesses, per isolate (see sharePasswordLimiter).
+const passwordGuesses = sharePasswordLimiter();
+
 async function shared(req: Request, url: URL) {
   const shareId = url.searchParams.get("shareId") ?? "";
   const exp = Number(url.searchParams.get("exp"));
@@ -617,8 +620,19 @@ async function shared(req: Request, url: URL) {
   const share = shares?.[0];
   if (!share || share.revoked_at || Date.parse(share.expires_at) !== exp * 1000) throw new ApiError(403, "AccessDenied", "Share link is not valid");
   const supplied = url.searchParams.get("password") ?? req.headers.get("x-share-password") ?? "";
-  if (share.password_hash && !(await sharePasswordMatches(supplied, share.password_hash))) {
-    throw new ApiError(401, "PasswordRequired", "Share password is required");
+  if (share.password_hash) {
+    const at = Date.now();
+    try {
+      passwordGuesses.check(shareId, at);
+    } catch (error) {
+      if (error instanceof ParityError) throw new ApiError(error.status, error.code, error.message);
+      throw error;
+    }
+    if (!(await sharePasswordMatches(supplied, share.password_hash))) {
+      passwordGuesses.failed(shareId, supplied, at);
+      throw new ApiError(401, "PasswordRequired", "Share password is required");
+    }
+    passwordGuesses.succeeded(shareId);
   }
   if (share.max_downloads != null && Number(share.download_count) >= Number(share.max_downloads)) {
     throw new ApiError(403, "DownloadLimit", "Share download limit was reached");

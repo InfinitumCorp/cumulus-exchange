@@ -64,6 +64,42 @@ export class ParityError extends Error {
 }
 
 /**
+ * Wrong share-password guesses per link, in this isolate (same rule as the Node servers): after
+ * 10 wrong guesses inside 15 minutes the link answers 429 until the window ends. Only wrong
+ * guesses count; asking without a password is how a viewer learns one is needed.
+ */
+export function sharePasswordLimiter(maxFailures = 10, windowMs = 15 * 60 * 1000, maxEntries = 10_000) {
+  const failures = new Map<string, { count: number; until: number }>();
+  return {
+    /** Throws 429 TooManyAttempts while the link is locked. */
+    check(shareId: string, at: number) {
+      const tries = failures.get(shareId);
+      if (tries && tries.until > at && tries.count >= maxFailures) {
+        throw new ParityError(429, "TooManyAttempts", "Too many wrong passwords; try again later");
+      }
+    },
+    failed(shareId: string, supplied: string, at: number) {
+      if (!supplied) return;
+      const tries = failures.get(shareId);
+      if (tries && tries.until > at) {
+        tries.count += 1;
+        return;
+      }
+      if (failures.size >= maxEntries) {
+        for (const [id, entry] of failures) if (entry.until <= at) failures.delete(id);
+      }
+      failures.set(shareId, { count: 1, until: at + windowMs });
+    },
+    succeeded(shareId: string) {
+      failures.delete(shareId);
+    },
+    get size() {
+      return failures.size;
+    },
+  };
+}
+
+/**
  * Share-link options from a POST /v1/shares body, with the Node server's rules: ttl 1..900 s;
  * a password, when given, is a 4..128 character string (any other truthy value is refused rather
  * than dropped, which would hand out an unprotected link); maxDownloads, when given, is an
