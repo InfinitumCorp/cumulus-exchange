@@ -271,7 +271,8 @@ export function createDrive(options) {
     assertBucket(bucket);
     assertKey(objectKey);
     const row = await db.getObject(tenant.id, bucket, objectKey);
-    if (!row) throw new HttpError(404, "NoSuchKey", "Object not found");
+    // A trashed file serves no links, so a new link for it would only ever 404: refuse it, as invites are.
+    if (!row || row.trashed_at) throw new HttpError(404, "NoSuchKey", "Object not found");
     if (!Number.isInteger(ttlSeconds) || ttlSeconds < 1 || ttlSeconds > 900) {
       throw new HttpError(400, "InvalidTtl", "Share links expire in 1 to 900 seconds");
     }

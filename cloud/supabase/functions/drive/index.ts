@@ -441,8 +441,9 @@ async function createShare(principal: Principal, body: { bucket?: string; key?: 
     throw new ApiError(400, "InvalidLimit", "Download limit is not valid");
   }
   const owner = await tenant(principal);
-  const rows = await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=blob_id`);
-  if (!rows?.[0]) throw new ApiError(404, "NoSuchKey", "Object not found");
+  const rows = await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=blob_id,trashed_at`);
+  // A trashed file serves no links, so a new link for it would only ever 404: refuse it, as invites are.
+  if (!rows?.[0] || rows[0].trashed_at) throw new ApiError(404, "NoSuchKey", "Object not found");
   const id = `shr_${hex(crypto.getRandomValues(new Uint8Array(8)))}`;
   const exp = Math.floor(Date.now() / 1000) + (body.ttlSeconds as number);
   const passwordHash = password ? await hashSharePassword(password) : null;
@@ -508,13 +509,15 @@ async function parity(principal: Principal, req: Request, url: URL) {
   assertBucket(call.bucket);
   assertKey(call.key);
   const where = `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(call.bucket)}&object_key=eq.${encodeURIComponent(call.key)}`;
-  const rows = await rest(principal.db.token, principal.db.key, `${where}&select=object_key,size_bytes,blob_id,sha256,plaintext_sha256,content_type,envelope_json,created_at`);
+  const rows = await rest(principal.db.token, principal.db.key, `${where}&select=object_key,size_bytes,blob_id,sha256,plaintext_sha256,content_type,envelope_json,created_at,trashed_at`);
   if (!rows?.[0]) throw new ApiError(404, "NoSuchKey", "Object not found");
   if (call.op === "versions") {
     const versions = await rest(principal.db.token, principal.db.key, `/versions?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(call.bucket)}&object_key=eq.${encodeURIComponent(call.key)}&select=id,size_bytes,content_type,created_at&order=created_at.desc`);
     return json(200, { versions: versions ?? [] });
   }
   if (call.op === "invite") {
+    // A file in its owner's trash is not shared while it is there; invite after restoring it.
+    if (rows[0].trashed_at) throw new ApiError(404, "NoSuchKey", "Object not found");
     if (call.cid === principal.cid) throw new ApiError(400, "InvalidCid", "Cannot invite the owner");
     const id = `gr_${hex(crypto.getRandomValues(new Uint8Array(8)))}`;
     await rest(principal.db.token, principal.db.key, "/grants", {
