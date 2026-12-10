@@ -79,11 +79,16 @@ export function localBlobStore(root: string): BlobStore {
       const tmp = path.join(tmpDir, randomUUID());
       const handle = await open(tmp, OPEN_WRITE, 0o600);
       try {
-        await handle.write(bytes);
+        // writeFile loops until every byte is down; a single write() may stop short
+        // and would have stored a truncated object under a "complete" key.
+        await handle.writeFile(bytes);
         await handle.sync();
-      } finally {
-        await handle.close();
+      } catch (err) {
+        await handle.close().catch(() => undefined);
+        await rm(tmp, { force: true });
+        throw err;
       }
+      await handle.close();
       try {
         await rename(tmp, dest);
       } catch (err) {
