@@ -575,7 +575,8 @@ async function route(drive, options, req, res, url) {
     const principal = await authenticate(req, { ...options, allowBootstrap: true });
     if (principal.kind !== "bootstrap") throw new HttpError(403, "AccessDenied", "Bootstrap token required");
     const payload = await readJson(req);
-    if (!NAME.test(payload.name || "") || !CID.test(payload.cid || "")) {
+    // Strings only: RegExp.test coerces, so ["cid_x"] or 12345 would otherwise pass and be stored as-is.
+    if (typeof payload.name !== "string" || typeof payload.cid !== "string" || !NAME.test(payload.name) || !CID.test(payload.cid)) {
       throw new HttpError(400, "InvalidTenant", "Tenant name and cid are required");
     }
     const maxBytes = payload.quota?.maxBytes ?? drive.limits.defaultTenantBytes;

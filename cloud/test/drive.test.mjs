@@ -391,3 +391,17 @@ test("malformed JSON bodies and bad percent-encoding are 400s, not 500s", async 
   });
   assert.equal(badRevoke.status, 400);
 });
+
+test("tenant name and cid must be JSON strings (an array or number is not coerced into a match)", async (t) => {
+  const fx = await fixture(t);
+  for (const body of [
+    { name: "epsilon", cid: ["cid_epsilon"] },
+    { name: ["epsilon"], cid: "cid_epsilon" },
+    { name: 12345, cid: "cid_epsilon" },
+  ]) {
+    const created = await createTenant(fx.port, fx.bootstrapToken, body);
+    assert.equal(created.status, 400, JSON.stringify(body));
+    assert.equal(created.json.error.code, "InvalidTenant");
+  }
+  assert.equal((await createTenant(fx.port, fx.bootstrapToken, { name: "epsilon", cid: "cid_epsilon" })).status, 201);
+});
