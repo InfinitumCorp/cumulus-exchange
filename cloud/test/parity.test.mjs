@@ -218,7 +218,7 @@ test("a GET to /v1/parity only reads: drive.read cannot trash, star, invite or r
   const activity = await call(fx.port, { path: "/v1/parity?op=activity", headers: read });
   assert.equal(activity.status, 200);
   const actions = JSON.parse(activity.body.toString("utf8")).events.map((e) => e.action);
-  assert.deepEqual(actions, ["put"]);
+  assert.deepEqual(actions, ["upload"]);
 });
 
 test("star follows the Supabase function: true/1/\"1\"/\"true\" star, \"false\"/0/\"0\" unstar", async (t) => {
@@ -319,4 +319,44 @@ test("uploading over a trashed file makes it live again (as the Supabase functio
   assert.equal(await listed("active"), true);
   assert.equal(await listed("trash"), false);
   assert.equal((await read()).body.toString("utf8"), "new");
+});
+
+test("activity uses the Supabase function's action names (upload, share, star, unstar, version, delete)", async (t) => {
+  const fx = await fixture(t);
+  assert.equal((await createTenant(fx.port, fx.bootstrapToken, { name: "alpha", cid: "cid_alpha" })).status, 201);
+  const token = await tokenFor(fx.keys.privateKey, "cid_alpha", ["drive.read", "drive.write", "drive.share"]);
+  const as = (purpose) => ({ authorization: `Bearer ${token}`, "x-cumulus-purpose": purpose });
+  const put = (body, keep) =>
+    call(fx.port, {
+      method: "PUT",
+      path: "/v1/objects/drive/a.txt",
+      headers: { ...as("drive.write"), "content-type": "text/plain", ...(keep ? { "x-cumulus-keep-version": "1" } : {}) },
+      body: Buffer.from(body),
+    });
+  const parity = (body) =>
+    call(fx.port, {
+      method: "POST",
+      path: "/v1/parity",
+      headers: { ...as("drive.write"), "content-type": "application/json" },
+      body: JSON.stringify({ bucket: "drive", key: "a.txt", ...body }),
+    });
+  assert.equal((await put("one")).status, 200);
+  assert.equal((await put("two", true)).status, 200);
+  assert.equal((await parity({ op: "star", starred: true })).status, 200);
+  assert.equal((await parity({ op: "star", starred: false })).status, 200);
+  const versions = await call(fx.port, { path: "/v1/parity?op=versions&bucket=drive&key=a.txt", headers: as("drive.read") });
+  const versionId = JSON.parse(versions.body.toString("utf8")).versions[0].id;
+  assert.equal((await parity({ op: "restore-version", versionId })).status, 200);
+  const share = await call(fx.port, {
+    method: "POST",
+    path: "/v1/shares",
+    headers: { ...as("drive.share"), "content-type": "application/json" },
+    body: JSON.stringify({ bucket: "drive", key: "a.txt", ttlSeconds: 60 }),
+  });
+  assert.equal(share.status, 201, share.body.toString("utf8"));
+  const del = await call(fx.port, { method: "DELETE", path: "/v1/objects/drive/a.txt", headers: as("drive.write") });
+  assert.ok(del.status === 200 || del.status === 204, del.body.toString("utf8"));
+  const activity = await call(fx.port, { path: "/v1/parity?op=activity", headers: as("drive.read") });
+  const actions = JSON.parse(activity.body.toString("utf8")).events.map((e) => e.action);
+  assert.deepEqual([...actions].sort(), ["delete", "share", "star", "unstar", "upload", "upload", "version"]);
 });

@@ -69,6 +69,18 @@ export function createDrive(options) {
   // Wrong share-password guesses per link (this process). Links live at most 900 s, but a short
   // password could still be guessed at request speed; 10 wrong tries lock the link for 15 minutes.
   const passwordFailures = new Map();
+
+  // Action names match the Supabase function (upload, delete, share, star/unstar, trash, restore,
+  // version, invite): the console shows them as written, whichever plane served the Drive.
+  async function recordActivity(tenantId, action, objectKey) {
+    await db.query("insert into activity (id, tenant_id, action, object_key, at) values ($1, $2, $3, $4, $5)", [
+      newId("act"),
+      tenantId,
+      action,
+      objectKey,
+      now().toISOString(),
+    ]);
+  }
   const PASSWORD_MAX_FAILURES = 10;
   const PASSWORD_WINDOW_MS = 15 * 60 * 1000;
 
@@ -193,12 +205,7 @@ export function createDrive(options) {
         [tenant.id, bucket, objectKey, extras.sealedName || null, extras.previewClass || null],
       );
     }
-    await db.query("insert into activity (id, tenant_id, action, object_key, at) values ($1, $2, 'put', $3, $4)", [
-      newId("act"),
-      tenant.id,
-      objectKey,
-      now().toISOString(),
-    ]);
+    await recordActivity(tenant.id, "upload", objectKey);
     return { size: plaintext.length, sha256: sha256(plaintext) };
   }
 
@@ -265,6 +272,7 @@ export function createDrive(options) {
     });
     if (blobId) await storage.delete(tenant.id, blobId).catch(() => undefined);
     for (const id of new Set(versionBlobs)) await storage.delete(tenant.id, id).catch(() => undefined);
+    await recordActivity(tenant.id, "delete", objectKey);
   }
 
   async function createShare(tenant, bucket, objectKey, ttlSeconds, extra = {}) {
@@ -289,6 +297,7 @@ export function createDrive(options) {
        values ($1, $2, $3, $4, $5, null, $6, $7, $8)`,
       [id, tenant.id, bucket, objectKey, new Date(exp * 1000).toISOString(), createdAt, passwordHash, maxDownloads],
     );
+    await recordActivity(tenant.id, "share", objectKey);
     const sig = signShare(options.shareSecret, id, exp);
     const base = String(options.publicBaseUrl || "").replace(/\/+$/, "");
     const path = `/v1/shared?shareId=${encodeURIComponent(id)}&exp=${exp}&sig=${sig}`;
