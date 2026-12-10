@@ -195,7 +195,10 @@ export async function authenticate(req, { verifier, bootstrapToken, allowBootstr
     throw new HttpError(401, "AccessDenied", "Missing bearer token");
   }
   const token = header.slice("Bearer ".length).trim();
-  if (allowBootstrap && token.split(".").length !== 3 && safeEqual(token, bootstrapToken)) {
+  // An unset or short bootstrap token never matches: String(undefined) would otherwise let the
+  // literal "undefined" create tenants on a server started without CUMULUS_BOOTSTRAP_TOKEN.
+  const bootstrapUsable = typeof bootstrapToken === "string" && bootstrapToken.length >= 16;
+  if (allowBootstrap && bootstrapUsable && token.split(".").length !== 3 && safeEqual(token, bootstrapToken)) {
     return { kind: "bootstrap" };
   }
   if (token.split(".").length === 3 || (verifier.acceptsOpaque && OPAQUE.test(token))) {

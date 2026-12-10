@@ -111,3 +111,24 @@ test("cid verifier does not serve a cached answer after the token expires", asyn
   clock += 10_000; // past exp, still inside cacheMs
   await assert.rejects(() => verifier(token), /rejected/);
 });
+
+test("an unset or short bootstrap token never authenticates", async () => {
+  const verifier = async () => {
+    throw new Error("verifier must not run");
+  };
+  for (const [token, bootstrapToken] of [
+    ["undefined", undefined],
+    ["null", null],
+    ["short", "short"],
+  ]) {
+    await assert.rejects(
+      authenticate({ headers: { authorization: `Bearer ${token}` } }, { verifier, bootstrapToken, allowBootstrap: true }),
+      (error) => error.status === 401,
+    );
+  }
+  const ok = await authenticate(
+    { headers: { authorization: "Bearer bootstrap-token-value" } },
+    { verifier, bootstrapToken: "bootstrap-token-value", allowBootstrap: true },
+  );
+  assert.equal(ok.kind, "bootstrap");
+});
