@@ -2,7 +2,7 @@ import { createRemoteJWKSet, jwtVerify } from "npm:jose@6.2.9";
 import { CID, CidError, cidAudiences, cidIssuer, cidJwksUrl, createCidVerifier } from "./cid.ts";
 import { functionPath } from "./path.ts";
 import { newTenantRow } from "./tenant.ts";
-import { ParityError, SECURITY_REPORT, purposeAllows, hashSharePassword, parseParity, parseShareOptions, sharePasswordLimiter, sharePasswordMatches, uploadMeta, viewFilter, type UploadMeta } from "./parity.ts";
+import { ParityError, SECURITY_REPORT, isShareId, purposeAllows, hashSharePassword, parseParity, parseShareOptions, sharePasswordLimiter, sharePasswordMatches, uploadMeta, viewFilter, type UploadMeta } from "./parity.ts";
 
 /**
  * Cumulus Drive on Supabase Edge Functions.
@@ -87,6 +87,10 @@ Deno.serve(async (req) => {
     const principal = await verify(req);
     if (req.method === "GET" && path === "/v1/usage") return json(200, await usage(principal));
     if (req.method === "POST" && path === "/v1/shares") return json(201, await createShare(principal, (await jsonObject(req)) as Parameters<typeof createShare>[1]));
+    if (req.method === "DELETE" && path.startsWith("/v1/shares/")) {
+      await revokeShare(principal, decodePart(path.slice("/v1/shares/".length)));
+      return new Response(null, { status: 204 });
+    }
     if (path === "/v1/parity") return await parity(principal, req, url);
     const located = objectPath(path);
     if (!located) return json(404, { error: { code: "NotFound", message: "Unknown route" } });
@@ -468,6 +472,19 @@ async function createShare(principal: Principal, body: { bucket?: string; key?: 
     maxDownloads,
     url: `${publicBase}/v1/shared?shareId=${encodeURIComponent(id)}&exp=${exp}&sig=${sig}`,
   };
+}
+
+/** Revoke one of the caller's share links, as the Node server does: later opens of it fail. */
+async function revokeShare(principal: Principal, shareId: string) {
+  requirePurpose(principal, "share.revoke");
+  if (!isShareId(shareId)) throw new ApiError(404, "NoSuchShare", "Share not found");
+  const owner = await tenant(principal);
+  const rows = await rest(principal.db.token, principal.db.key, `/shares?id=eq.${encodeURIComponent(shareId)}&tenant_id=eq.${owner.id}`, {
+    method: "PATCH",
+    headers: { prefer: "return=representation" },
+    body: JSON.stringify({ revoked_at: new Date().toISOString() }),
+  });
+  if (!Array.isArray(rows) || rows.length === 0) throw new ApiError(404, "NoSuchShare", "Share not found");
 }
 
 /** Star, trash, restore, versions, activity and security for the console's cloud Drive. */

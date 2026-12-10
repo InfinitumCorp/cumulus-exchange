@@ -24,6 +24,11 @@ export function purposeAllows(purpose: unknown, action: string): boolean {
   return typeof purpose === "string" && Object.hasOwn(PURPOSE_ACTIONS, purpose) && PURPOSE_ACTIONS[purpose].includes(action);
 }
 
+/** Share ids this function and the Node server mint: "shr_" plus a short token. Anything else names no share. */
+export function isShareId(value: unknown): value is string {
+  return typeof value === "string" && /^shr_[A-Za-z0-9_-]{1,64}$/.test(value);
+}
+
 export const PREVIEW_CLASSES = ["image", "pdf", "text", "video", "note", "other"];
 export const VIEWS = ["active", "trash", "starred", "photos"];
 const VERSION_ID = /^ver_[a-f0-9]{16}$/;

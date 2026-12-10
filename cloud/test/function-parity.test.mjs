@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ParityError, hashSharePassword, parseParity, parseShareOptions, sharePasswordLimiter, sharePasswordMatches, uploadMeta, viewFilter } from "../supabase/functions/drive/parity.ts";
+import { ParityError, hashSharePassword, isShareId, parseParity, parseShareOptions, sharePasswordLimiter, sharePasswordMatches, uploadMeta, viewFilter } from "../supabase/functions/drive/parity.ts";
 
 // A plain getter, so values a real Headers object would refuse still reach the parser.
 const headers = (entries) => {
@@ -163,5 +163,12 @@ test("the Edge Function grants each purpose the same actions as the Node server"
   assert.equal(purposeAllows("drive.read", "share.create"), false);
   for (const odd of ["__proto__", "constructor", "toString", "", null, undefined, ["drive.read"]]) {
     assert.equal(purposeAllows(odd, "object.get"), false, String(odd));
+  }
+});
+
+test("share revoke only looks up ids shaped like the shares both servers mint", () => {
+  for (const ok of ["shr_0123456789abcdef", "shr_a", "shr_AbC-_9"]) assert.equal(isShareId(ok), true, ok);
+  for (const bad of ["", "shr_", "obj_0123", "shr_a,b", "shr_a&tenant_id=eq.x", "shr_a b", `shr_${"a".repeat(65)}`, null, 7, ["shr_a"]]) {
+    assert.equal(isShareId(bad), false, String(bad));
   }
 });
