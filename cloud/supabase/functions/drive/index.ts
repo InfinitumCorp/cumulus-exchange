@@ -625,13 +625,13 @@ async function shared(req: Request, url: URL) {
   if (share.password_hash) {
     const at = Date.now();
     try {
-      passwordGuesses.check(shareId, at);
+      // Counted before the slow PBKDF2 check, so parallel guesses cannot all slip past the lock.
+      passwordGuesses.begin(shareId, supplied, at);
     } catch (error) {
       if (error instanceof ParityError) throw new ApiError(error.status, error.code, error.message);
       throw error;
     }
     if (!(await sharePasswordMatches(supplied, share.password_hash))) {
-      passwordGuesses.failed(shareId, supplied, at);
       throw new ApiError(401, "PasswordRequired", "Share password is required");
     }
     passwordGuesses.succeeded(shareId);

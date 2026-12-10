@@ -126,3 +126,26 @@ test("wrong share-password guesses lock a link for the window, like the Node ser
   limiter.failed("shr_c", "z", 5000);
   assert.equal(limiter.size, 1);
 });
+
+test("a burst of parallel password guesses cannot pass the lock: begin() counts before the slow hash check", () => {
+  const limiter = sharePasswordLimiter(3, 1000, 10);
+  // Every guess of the burst reaches begin() before any hash comparison has finished.
+  const outcomes = [];
+  for (let i = 0; i < 6; i += 1) {
+    try {
+      limiter.begin("shr_burst", `guess${i}`, 0);
+      outcomes.push("checked");
+    } catch (error) {
+      assert.ok(error instanceof ParityError);
+      outcomes.push(error.status);
+    }
+  }
+  assert.deepEqual(outcomes, ["checked", "checked", "checked", 429, 429, 429]);
+  // Asking without a password is let through and not counted (that is how a viewer learns one is needed).
+  const fresh = sharePasswordLimiter(3, 1000, 10);
+  for (let i = 0; i < 5; i += 1) fresh.begin("shr_ask", "", 0);
+  fresh.begin("shr_ask", "right", 0);
+  // The right password clears the count begin() charged.
+  fresh.succeeded("shr_ask");
+  assert.equal(fresh.size, 0);
+});

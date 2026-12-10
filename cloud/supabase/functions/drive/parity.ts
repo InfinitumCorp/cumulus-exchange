@@ -90,6 +90,15 @@ export function sharePasswordLimiter(maxFailures = 10, windowMs = 15 * 60 * 1000
       }
       failures.set(shareId, { count: 1, until: at + windowMs });
     },
+    /**
+     * Check the lock and count this guess as wrong in one synchronous step, before the slow (async)
+     * hash comparison. Counting only after the comparison let a burst of parallel guesses all pass
+     * `check` before any of them was recorded. A right guess then clears the count (`succeeded`).
+     */
+    begin(shareId: string, supplied: string, at: number) {
+      this.check(shareId, at);
+      this.failed(shareId, supplied, at);
+    },
     succeeded(shareId: string) {
       failures.delete(shareId);
     },
