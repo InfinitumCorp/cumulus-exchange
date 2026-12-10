@@ -635,6 +635,20 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   assert.equal(await editInner(), 404, "editor must not version a file under a trashed ancestor");
   assert.equal((await opA({ op: "restore", id: purgeFolderId })).status, 200);
   assert.equal(await editInner(), 201);
+  // File bytes must be exact base64 text: a missing field, an object or junk characters would
+  // otherwise store an empty or garbled version.
+  for (const bytesBase64 of [undefined, { a: 1 }, 42, "aW5u*ZXI=", "aW5uZXI"]) {
+    const bad = await ops.driveOps(
+      authed(
+        "http://localhost:8080/api/drive/ops",
+        cookieB,
+        "POST",
+        JSON.stringify({ op: "editor-version", objectId: childFileId, bytesBase64, mediaType: "text/plain", displayName: "inner.txt", idempotencyKey: randomUUID() }),
+      ),
+    );
+    assert.equal(bad.status, 400, `bytesBase64 ${JSON.stringify(bytesBase64)}`);
+    assert.equal(((await bad.json()) as { error: string }).error, "bad_bytes");
+  }
 
   const purged = await ops.driveOps(
     authed("http://localhost:8080/api/drive/ops", cookieA, "POST", JSON.stringify({ op: "purge", id: purgeFolderId })),

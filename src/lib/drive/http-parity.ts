@@ -154,7 +154,7 @@ export async function driveOps(request: Request): Promise<Response> {
       }));
     }
     if (action === "upload-part") {
-      const bytes = Buffer.from(String(body.bytesBase64 ?? ""), "base64");
+      const bytes = decodeBase64Field(body.bytesBase64);
       await writeUploadPart({
         userId: owner,
         uploadId: String(body.uploadId ?? ""),
@@ -165,7 +165,7 @@ export async function driveOps(request: Request): Promise<Response> {
     }
     if (action === "upload-complete") return json(201, await completeUpload(owner, String(body.uploadId ?? "")));
     if (action === "editor-version") {
-      const bytes = Buffer.from(String(body.bytesBase64 ?? ""), "base64");
+      const bytes = decodeBase64Field(body.bytesBase64);
       return json(201, await editorVersion({
         userId: owner,
         objectId: String(body.objectId ?? ""),
@@ -181,4 +181,16 @@ export async function driveOps(request: Request): Promise<Response> {
   } catch (err) {
     return fail(err);
   }
+}
+
+const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+/**
+ * File bytes sent as standard, padded base64. Buffer.from(x, "base64") skips characters it does not
+ * know, a missing field became "" and an object "[object Object]", so a client bug would quietly store
+ * empty or garbled bytes as a new version; anything that is not exact base64 text is a 400.
+ */
+export function decodeBase64Field(value: unknown): Buffer {
+  if (typeof value !== "string" || !BASE64.test(value)) throw new DriveError(400, "bad_bytes");
+  return Buffer.from(value, "base64");
 }
