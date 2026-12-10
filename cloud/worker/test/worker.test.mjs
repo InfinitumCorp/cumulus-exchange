@@ -269,3 +269,28 @@ test("CORS preflight allows every request header the proxy forwards", async () =
     assert.ok(allowed.includes(name), `preflight must allow ${name}`);
   }
 });
+
+test("every proxied response varies on Origin, with or without a CORS origin", async () => {
+  const fetch = async () => new Response("{}", { status: 200, headers: { "content-type": "application/json", vary: "Accept" } });
+  const sameOrigin = await driveProxy(new Request("https://drive.cumuluscloud.app/v1/usage"), env({ fetch }));
+  assert.equal(sameOrigin.headers.get("vary"), "Origin");
+  assert.equal(sameOrigin.headers.get("access-control-allow-origin"), null);
+  const cross = await driveProxy(
+    new Request("https://drive.cumuluscloud.app/v1/usage", { headers: { origin: "https://id.cumuluscloud.app" } }),
+    env({ fetch }),
+  );
+  assert.equal(cross.headers.get("vary"), "Origin");
+  assert.equal(cross.headers.get("access-control-allow-origin"), "https://id.cumuluscloud.app");
+  const denied = await driveProxy(
+    new Request("https://drive.cumuluscloud.app/v1/usage", { headers: { origin: "https://evil.example" } }),
+    env({ fetch }),
+  );
+  assert.equal(denied.status, 403);
+  assert.equal(denied.headers.get("vary"), "Origin");
+  const failed = await driveProxy(
+    new Request("https://drive.cumuluscloud.app/v1/usage"),
+    env({ fetch: async () => { throw new Error("down"); } }),
+  );
+  assert.equal(failed.status, 502);
+  assert.equal(failed.headers.get("vary"), "Origin");
+});
