@@ -92,6 +92,32 @@ async function ensureQuota(db: Queryable, userId: string, quota: number) {
   );
 }
 
+/**
+ * An upload that becomes 'aborted' may have been a new version: placeObject already marked
+ * the earlier versions not current. Hand "current" back to the newest stored version, or the
+ * whole file would vanish from every listing although its earlier versions are intact.
+ */
+async function reinstateCurrentVersion(tx: Queryable, objectId: string) {
+  const row = await tx.query<{ owner_user_id: string; version_group: string | null }>(
+    "update drive_object set is_current = false where id = $1 returning owner_user_id, version_group",
+    [objectId],
+  );
+  const aborted = row.rows[0];
+  if (!aborted?.version_group) return;
+  await tx.query(
+    `update drive_object set is_current = true
+     where id = (
+       select id from drive_object
+       where owner_user_id = $1 and (id = $2 or version_group = $2) and status = 'stored'
+       order by version_number desc, created_at desc limit 1)
+     and not exists (
+       select 1 from drive_object
+       where owner_user_id = $1 and (id = $2 or version_group = $2)
+         and status in ('pending', 'stored') and is_current = true)`,
+    [aborted.owner_user_id, aborted.version_group],
+  );
+}
+
 export async function reconcileDrive(): Promise<void> {
   const { config, store } = await ready();
   const pg = await database();
@@ -127,6 +153,7 @@ export async function reconcileDrive(): Promise<void> {
             [row.id],
           );
           if (cleared.rows.length === 0) return;
+          await reinstateCurrentVersion(tx, row.id);
           await tx.query(
             "update drive_quota set bytes_reserved = bytes_reserved - $2 where owner_user_id = $1",
             [row.owner_user_id, row.byte_size],
@@ -349,6 +376,7 @@ export async function uploadObject(input: {
         [reserved.id],
       );
       if (cleared.rows.length === 0) return;
+      await reinstateCurrentVersion(tx, reserved.id);
       await tx.query(
         "update drive_quota set bytes_reserved = bytes_reserved - $2 where owner_user_id = $1",
         [input.userId, input.bytes.byteLength],
