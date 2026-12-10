@@ -9,7 +9,7 @@ import {
   previewShareHref,
   refusalReason,
 } from "@/lib/exchange/drive-client";
-import { nameMatches, previewClassFor } from "@/lib/drive/preview-class";
+import { nameMatches, openedMediaType, previewClassFor } from "@/lib/drive/preview-class";
 import { deriveDriveKey, openContent, openName, SEAL_MEDIA_TYPE, sealContent, sealName, toArrayBuffer } from "@/lib/drive/seal";
 import { StoragePlans } from "./storage-plans";
 
@@ -195,7 +195,7 @@ function CloudDriveView() {
     if (response.ok) await load(token, view, key);
   }
 
-  async function downloadBytes(objectKey: string) {
+  async function downloadBytes(objectKey: string, name = "", previewClass: string | null = null) {
     if (!token) return null;
     const response = await fetch(driveObjectUrl(DRIVE_BUCKET, objectKey), { headers: driveHeaders(token, "drive.read") });
     if (!response.ok) return null;
@@ -206,7 +206,9 @@ function CloudDriveView() {
     const sealed = type === SEAL_MEDIA_TYPE || (bytes.length > 4 && bytes[0] === 0x43 && bytes[1] === 0x4d && bytes[2] === 0x4c && bytes[3] === 0x53 && bytes[4] === 1);
     if (key && sealed) {
       try {
-        return { bytes: await openContent(key, bytes), type: "application/octet-stream" };
+        // The server only saw the sealed type: take the opened type from the name so
+        // sealed PDFs and videos preview (script-capable types stay octet-stream).
+        return { bytes: await openContent(key, bytes), type: openedMediaType(name, previewClass) };
       } catch {
         return null;
       }
@@ -215,7 +217,7 @@ function CloudDriveView() {
   }
 
   async function download(object: Listed) {
-    const file = await downloadBytes(object.object_key);
+    const file = await downloadBytes(object.object_key, object.label, object.preview_class ?? null);
     if (!file) {
       setNotice("Download failed.");
       return;
@@ -224,7 +226,7 @@ function CloudDriveView() {
   }
 
   async function openPreview(object: Listed) {
-    const file = await downloadBytes(object.object_key);
+    const file = await downloadBytes(object.object_key, object.label, object.preview_class ?? null);
     if (!file) {
       setNotice("Preview failed.");
       return;
