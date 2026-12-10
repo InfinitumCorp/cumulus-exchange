@@ -66,7 +66,8 @@ describe("magicMatches", () => {
     assert.equal(magicMatches("image/webp", text("RIFF\0\0\0\0WEBPVP8 ")), true);
     assert.equal(magicMatches("application/pdf", text("%PDF-1.7")), true);
     assert.equal(magicMatches("application/pdf", text("%PDX-1.7")), false);
-    assert.equal(magicMatches("video/mp4", text("\0\0\0\x18ftypisom")), true);
+    assert.equal(magicMatches("video/mp4", text("\0\0\0\x18ftypisom\0\0\x02\0")), true);
+    assert.equal(magicMatches("video/mp4", text("\0\0\0\x18ftyp")), false);
     assert.equal(magicMatches("video/webm", bytes(0x1a, 0x45, 0xdf, 0xa3, 0)), true);
   });
 
