@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { HTMLTable } from "@blueprintjs/core";
 import { SIGN_IN_PROVIDERS, signIn } from "@/lib/auth/client";
 import {
@@ -100,23 +100,34 @@ function CloudDriveView() {
   const [showNote, setShowNote] = useState(false);
   const [folderName, setFolderName] = useState("");
 
+  // Only the newest listing may land: switching views quickly must not let a slower,
+  // older response overwrite the view the person is now looking at.
+  const loadGeneration = useRef(0);
   const load = useCallback(async (access: string, nextView: string, driveKey: CryptoKey | null) => {
+    const generation = ++loadGeneration.current;
     const headers = driveHeaders(access, "drive.read");
     const listUrl = `${driveObjectUrl(DRIVE_BUCKET)}?view=${encodeURIComponent(nextView === "photos" || nextView === "starred" || nextView === "trash" ? nextView : "active")}`;
-    const [list, meter] = await Promise.all([
-      fetch(listUrl, { headers }),
-      fetch(`${DRIVE_API}/v1/usage`, { headers }),
-    ]);
-    if (!list.ok || !meter.ok) {
-      setNotice("Drive could not list this folder.");
+    let labeled: Listed[];
+    let measured: Usage;
+    try {
+      const [list, meter] = await Promise.all([
+        fetch(listUrl, { headers }),
+        fetch(`${DRIVE_API}/v1/usage`, { headers }),
+      ]);
+      if (!list.ok || !meter.ok) throw new Error("listing refused");
+      const listed = (await list.json()) as { objects?: ObjectRow[] };
+      measured = (await meter.json()) as Usage;
+      labeled = await Promise.all((Array.isArray(listed.objects) ? listed.objects : []).map(async (object) => ({
+        ...object,
+        label: await visibleName(object, driveKey),
+      })));
+    } catch {
+      // Offline, a non-JSON error page, or a refusal: the existing notice, not an
+      // unhandled rejection.
+      if (generation === loadGeneration.current) setNotice("Drive could not list this folder.");
       return;
     }
-    const listed = (await list.json()) as { objects: ObjectRow[] };
-    const measured = (await meter.json()) as Usage;
-    const labeled = await Promise.all(listed.objects.map(async (object) => ({
-      ...object,
-      label: await visibleName(object, driveKey),
-    })));
+    if (generation !== loadGeneration.current) return;
     setObjects(labeled);
     setUsage(measured);
     setNotice(labeled.length === 0 ? "This folder is empty." : "");
