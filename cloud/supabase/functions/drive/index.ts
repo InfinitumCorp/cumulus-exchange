@@ -2,7 +2,7 @@ import { createRemoteJWKSet, jwtVerify } from "npm:jose@6.2.9";
 import { CID, CidError, cidAudiences, cidIssuer, cidJwksUrl, createCidVerifier } from "./cid.ts";
 import { functionPath } from "./path.ts";
 import { newTenantRow } from "./tenant.ts";
-import { ParityError, SECURITY_REPORT, hashSharePassword, parseParity, sharePasswordMatches, uploadMeta, viewFilter, type UploadMeta } from "./parity.ts";
+import { ParityError, SECURITY_REPORT, hashSharePassword, parseParity, parseShareOptions, sharePasswordLimiter, sharePasswordMatches, uploadMeta, viewFilter, type UploadMeta } from "./parity.ts";
 
 /**
  * Cumulus Drive on Supabase Edge Functions.
@@ -429,22 +429,20 @@ async function createShare(principal: Principal, body: { bucket?: string; key?: 
   const key = body.key ?? "";
   assertBucket(bucket);
   assertKey(key);
-  if (!Number.isInteger(body.ttlSeconds) || (body.ttlSeconds ?? 0) < 1 || (body.ttlSeconds ?? 0) > 900) {
-    throw new ApiError(400, "InvalidTtl", "Share links expire in 1 to 900 seconds");
+  let options: ReturnType<typeof parseShareOptions>;
+  try {
+    options = parseShareOptions(body);
+  } catch (error) {
+    if (error instanceof ParityError) throw new ApiError(error.status, error.code, error.message);
+    throw error;
   }
-  const password = typeof body.password === "string" && body.password.length > 0 ? body.password : null;
-  if (password && (password.length < 4 || password.length > 128)) {
-    throw new ApiError(400, "InvalidPassword", "Share password is not valid");
-  }
-  const maxDownloads = body.maxDownloads == null ? null : Number(body.maxDownloads);
-  if (maxDownloads != null && (!Number.isInteger(maxDownloads) || maxDownloads < 1 || maxDownloads > 10000)) {
-    throw new ApiError(400, "InvalidLimit", "Download limit is not valid");
-  }
+  const { ttlSeconds, password, maxDownloads } = options;
   const owner = await tenant(principal);
-  const rows = await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=blob_id`);
-  if (!rows?.[0]) throw new ApiError(404, "NoSuchKey", "Object not found");
+  const rows = await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=blob_id,trashed_at`);
+  // A trashed file serves no links, so a new link for it would only ever 404: refuse it, as invites are.
+  if (!rows?.[0] || rows[0].trashed_at) throw new ApiError(404, "NoSuchKey", "Object not found");
   const id = `shr_${hex(crypto.getRandomValues(new Uint8Array(8)))}`;
-  const exp = Math.floor(Date.now() / 1000) + (body.ttlSeconds as number);
+  const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
   const passwordHash = password ? await hashSharePassword(password) : null;
   await rest(principal.db.token, principal.db.key, "/shares", {
     method: "POST",
@@ -508,13 +506,15 @@ async function parity(principal: Principal, req: Request, url: URL) {
   assertBucket(call.bucket);
   assertKey(call.key);
   const where = `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(call.bucket)}&object_key=eq.${encodeURIComponent(call.key)}`;
-  const rows = await rest(principal.db.token, principal.db.key, `${where}&select=object_key,size_bytes,blob_id,sha256,plaintext_sha256,content_type,envelope_json,created_at`);
+  const rows = await rest(principal.db.token, principal.db.key, `${where}&select=object_key,size_bytes,blob_id,sha256,plaintext_sha256,content_type,envelope_json,created_at,trashed_at`);
   if (!rows?.[0]) throw new ApiError(404, "NoSuchKey", "Object not found");
   if (call.op === "versions") {
     const versions = await rest(principal.db.token, principal.db.key, `/versions?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(call.bucket)}&object_key=eq.${encodeURIComponent(call.key)}&select=id,size_bytes,content_type,created_at&order=created_at.desc`);
     return json(200, { versions: versions ?? [] });
   }
   if (call.op === "invite") {
+    // A file in its owner's trash is not shared while it is there; invite after restoring it.
+    if (rows[0].trashed_at) throw new ApiError(404, "NoSuchKey", "Object not found");
     if (call.cid === principal.cid) throw new ApiError(400, "InvalidCid", "Cannot invite the owner");
     const id = `gr_${hex(crypto.getRandomValues(new Uint8Array(8)))}`;
     await rest(principal.db.token, principal.db.key, "/grants", {
@@ -605,6 +605,9 @@ async function retainBytes(tenantId: string, delta: number) {
   });
 }
 
+// Wrong share-password guesses, per isolate (see sharePasswordLimiter).
+const passwordGuesses = sharePasswordLimiter();
+
 async function shared(req: Request, url: URL) {
   const shareId = url.searchParams.get("shareId") ?? "";
   const exp = Number(url.searchParams.get("exp"));
@@ -617,8 +620,19 @@ async function shared(req: Request, url: URL) {
   const share = shares?.[0];
   if (!share || share.revoked_at || Date.parse(share.expires_at) !== exp * 1000) throw new ApiError(403, "AccessDenied", "Share link is not valid");
   const supplied = url.searchParams.get("password") ?? req.headers.get("x-share-password") ?? "";
-  if (share.password_hash && !(await sharePasswordMatches(supplied, share.password_hash))) {
-    throw new ApiError(401, "PasswordRequired", "Share password is required");
+  if (share.password_hash) {
+    const at = Date.now();
+    try {
+      passwordGuesses.check(shareId, at);
+    } catch (error) {
+      if (error instanceof ParityError) throw new ApiError(error.status, error.code, error.message);
+      throw error;
+    }
+    if (!(await sharePasswordMatches(supplied, share.password_hash))) {
+      passwordGuesses.failed(shareId, supplied, at);
+      throw new ApiError(401, "PasswordRequired", "Share password is required");
+    }
+    passwordGuesses.succeeded(shareId);
   }
   if (share.max_downloads != null && Number(share.download_count) >= Number(share.max_downloads)) {
     throw new ApiError(403, "DownloadLimit", "Share download limit was reached");

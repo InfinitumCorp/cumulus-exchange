@@ -14,6 +14,7 @@ import {
   deleteObject,
   readObject,
   uploadObject,
+  FOLDER_NO_TRASHED_ANCESTOR,
   NO_TRASHED_ANCESTOR,
   type StoredObject,
 } from "@/lib/drive/service";
@@ -49,13 +50,15 @@ export interface DriveFolder {
 export async function listFolders(userId: string, filter: { trash?: boolean; parentId?: string | null; rooted?: boolean }): Promise<DriveFolder[]> {
   const pg = await db();
   const params: unknown[] = [userId, filter.trash === true];
-  let sql = `select id, parent_id, display_name, trashed_at from drive_folder
-    where owner_user_id = $1 and (($2::boolean = true and trashed_at is not null) or ($2::boolean = false and trashed_at is null))`;
+  // Outside the trash, a folder below a trashed folder (at any depth) is hidden, as for files.
+  let sql = `select f.id, f.parent_id, f.display_name, f.trashed_at from drive_folder f
+    where f.owner_user_id = $1 and (($2::boolean = true and f.trashed_at is not null)
+      or ($2::boolean = false and f.trashed_at is null and ${FOLDER_NO_TRASHED_ANCESTOR}))`;
   if (filter.rooted) {
     params.push(filter.parentId ?? null);
-    sql += ` and parent_id is not distinct from $${params.length}`;
+    sql += ` and f.parent_id is not distinct from $${params.length}`;
   }
-  sql += " order by created_at desc";
+  sql += " order by f.created_at desc";
   const rows = await pg.query<{ id: string; parent_id: string | null; display_name: string; trashed_at: string | Date | null }>(sql, params);
   return rows.rows.map((row) => ({
     id: row.id,
@@ -70,7 +73,8 @@ export async function createFolder(userId: string, name: string, parentId: strin
   const pg = await db();
   if (parentId) {
     const parent = await pg.query(
-      "select id from drive_folder where id = $1 and owner_user_id = $2 and trashed_at is null",
+      `select f.id from drive_folder f
+       where f.id = $1 and f.owner_user_id = $2 and f.trashed_at is null and ${FOLDER_NO_TRASHED_ANCESTOR}`,
       [parentId, userId],
     );
     if (parent.rows.length === 0) throw new DriveError(404, "not_found");
@@ -104,15 +108,19 @@ export async function trashObject(userId: string, objectId: string): Promise<voi
 
 export async function restoreObject(userId: string, objectId: string): Promise<void> {
   const pg = await db();
+  // An item restored while a folder above it is still in the trash would stay hidden (listings hide
+  // everything below a trashed folder), so it is moved to the top level instead, as Drive apps do.
   const updated = await pg.query(
-    `update drive_object set trashed_at = null
-     where id = $1 and owner_user_id = $2 and trashed_at is not null returning id`,
+    `update drive_object o set trashed_at = null,
+            folder_id = case when ${NO_TRASHED_ANCESTOR} then o.folder_id else null end
+     where o.id = $1 and o.owner_user_id = $2 and o.trashed_at is not null returning o.id`,
     [objectId, userId],
   );
   if (updated.rows.length === 0) {
     const folder = await pg.query(
-      `update drive_folder set trashed_at = null
-       where id = $1 and owner_user_id = $2 and trashed_at is not null returning id`,
+      `update drive_folder f set trashed_at = null,
+              parent_id = case when ${FOLDER_NO_TRASHED_ANCESTOR} then f.parent_id else null end
+       where f.id = $1 and f.owner_user_id = $2 and f.trashed_at is not null returning f.id`,
       [objectId, userId],
     );
     if (folder.rows.length === 0) throw new DriveError(404, "not_found");
@@ -194,7 +202,13 @@ export async function restoreVersion(userId: string, objectId: string): Promise<
       "update drive_object set is_current = false where owner_user_id = $1 and (id = $2 or version_group = $2)",
       [userId, group],
     );
-    await tx.query("update drive_object set is_current = true, trashed_at = null where id = $1", [objectId]);
+    // As in restoreObject: a version whose folder (or a folder above it) is trashed moves to the top level.
+    await tx.query(
+      `update drive_object o set is_current = true, trashed_at = null,
+              folder_id = case when ${NO_TRASHED_ANCESTOR} then o.folder_id else null end
+       where o.id = $1`,
+      [objectId],
+    );
   });
   await audit(userId, "version_restore", objectId);
 }
@@ -222,14 +236,18 @@ export async function createGrant(input: {
   if (grantee.toLowerCase() === owner.email.toLowerCase() || grantee === owner.cid) throw new DriveError(400, "bad_grantee");
   if (input.objectId) {
     const owned = await pg.query(
-      "select id from drive_object where id = $1 and owner_user_id = $2 and status = 'stored'",
+      // A file in the trash (or below a trashed folder) cannot be shared: the grant would reach nothing.
+      `select o.id from drive_object o
+       where o.id = $1 and o.owner_user_id = $2 and o.status = 'stored' and o.trashed_at is null
+         and ${NO_TRASHED_ANCESTOR}`,
       [input.objectId, input.userId],
     );
     if (owned.rows.length === 0) throw new DriveError(404, "not_found");
   }
   if (input.folderId) {
     const owned = await pg.query(
-      "select id from drive_folder where id = $1 and owner_user_id = $2 and trashed_at is null",
+      `select f.id from drive_folder f
+       where f.id = $1 and f.owner_user_id = $2 and f.trashed_at is null and ${FOLDER_NO_TRASHED_ANCESTOR}`,
       [input.folderId, input.userId],
     );
     if (owned.rows.length === 0) throw new DriveError(404, "not_found");

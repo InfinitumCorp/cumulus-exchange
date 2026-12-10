@@ -10,9 +10,18 @@
  */
 export const GATE_SESSION_MARKER_COOKIE = "__Host-grok_gate_session";
 
+/**
+ * True when a `Cookie` header (or `document.cookie`) carries a cookie with
+ * exactly this name. A plain substring test is wrong: `__Secure-x=` contains
+ * `x=`, and a cookie *value* can contain `name=` too.
+ */
+export function cookieHeaderHas(cookieHeader: string, name: string): boolean {
+  return cookieHeader
+    .split(";")
+    .some((pair) => pair.trim().startsWith(`${name}=`));
+}
+
 export function hasGateSessionMarker(): boolean {
   if (typeof document === "undefined") return false;
-  return document.cookie
-    .split(";")
-    .some((pair) => pair.trim().startsWith(`${GATE_SESSION_MARKER_COOKIE}=`));
+  return cookieHeaderHas(document.cookie, GATE_SESSION_MARKER_COOKIE);
 }

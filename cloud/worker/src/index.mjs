@@ -170,7 +170,10 @@ function json(status, body, extra) {
 }
 
 function corsHeaders(origin, allowlist) {
-  if (!origin || !allowlist.includes(origin)) return {};
+  // The CORS headers depend on Origin, so every proxied response varies on it:
+  // a browser or CDN cache must not replay a same-origin (no CORS) response to
+  // a cross-origin caller, or one origin's response to another.
+  if (!origin || !allowlist.includes(origin)) return { vary: "Origin" };
   return {
     "access-control-allow-origin": origin,
     vary: "Origin",
@@ -217,7 +220,7 @@ async function proxy(request, env, url, path) {
     return json(503, { error: { code: "Config", message: "Drive proxy is not configured" } });
   }
   if (origin && !allowlist.includes(origin)) {
-    return json(403, { error: { code: "OriginDenied", message: "Origin is not allowed" } });
+    return json(403, { error: { code: "OriginDenied", message: "Origin is not allowed" } }, { vary: "Origin" });
   }
   if (!METHODS.has(request.method)) {
     return json(405, { error: { code: "MethodNotAllowed", message: "Method is not allowed" } }, corsHeaders(origin, allowlist));

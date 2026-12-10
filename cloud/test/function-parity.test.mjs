@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ParityError, hashSharePassword, parseParity, sharePasswordMatches, uploadMeta, viewFilter } from "../supabase/functions/drive/parity.ts";
+import { ParityError, hashSharePassword, parseParity, parseShareOptions, sharePasswordLimiter, sharePasswordMatches, uploadMeta, viewFilter } from "../supabase/functions/drive/parity.ts";
 
 // A plain getter, so values a real Headers object would refuse still reach the parser.
 const headers = (entries) => {
@@ -63,4 +63,66 @@ test("share passwords match only the same secret", async () => {
   assert.equal(await sharePasswordMatches("share-secret", stored), true);
   assert.equal(await sharePasswordMatches("wrong-secret", stored), false);
   assert.equal(await sharePasswordMatches("", stored), false);
+});
+
+test("share options follow the Node server: bad passwords and limits are refused, never dropped or coerced", () => {
+  assert.deepEqual(parseShareOptions({ ttlSeconds: 60 }), { ttlSeconds: 60, password: null, maxDownloads: null });
+  assert.deepEqual(parseShareOptions({ ttlSeconds: 900, password: "", maxDownloads: null }), { ttlSeconds: 900, password: null, maxDownloads: null });
+  assert.deepEqual(parseShareOptions({ ttlSeconds: 1, password: "abcd", maxDownloads: 10000 }), { ttlSeconds: 1, password: "abcd", maxDownloads: 10000 });
+  const code = (body) => {
+    try {
+      parseShareOptions(body);
+    } catch (error) {
+      assert.ok(error instanceof ParityError);
+      return `${error.status} ${error.code}`;
+    }
+    return "ok";
+  };
+  for (const ttlSeconds of [undefined, 0, 901, 1.5, "60", null]) assert.equal(code({ ttlSeconds }), "400 InvalidTtl", String(ttlSeconds));
+  // A non-string password used to be dropped, handing out an unprotected link.
+  for (const password of [1234, true, ["abcd"], { p: "abcd" }, "abc", "a".repeat(129)]) {
+    assert.equal(code({ ttlSeconds: 60, password }), "400 InvalidPassword", JSON.stringify(password));
+  }
+  for (const maxDownloads of [0, 10001, 1.5, "5", true, []]) {
+    assert.equal(code({ ttlSeconds: 60, maxDownloads }), "400 InvalidLimit", JSON.stringify(maxDownloads));
+  }
+});
+
+test("wrong share-password guesses lock a link for the window, like the Node servers", () => {
+  const limiter = sharePasswordLimiter(3, 1000, 2);
+  const locked = (id, at) => {
+    try {
+      limiter.check(id, at);
+      return false;
+    } catch (error) {
+      assert.ok(error instanceof ParityError);
+      assert.equal(error.status, 429);
+      assert.equal(error.code, "TooManyAttempts");
+      return true;
+    }
+  };
+  // Asking without a password does not count.
+  for (let i = 0; i < 5; i += 1) limiter.failed("shr_a", "", 0);
+  assert.equal(locked("shr_a", 0), false);
+  limiter.failed("shr_a", "x1", 0);
+  limiter.failed("shr_a", "x2", 10);
+  assert.equal(locked("shr_a", 20), false);
+  limiter.failed("shr_a", "x3", 20);
+  assert.equal(locked("shr_a", 30), true);
+  assert.equal(locked("shr_b", 30), false, "other links are not affected");
+  // The window ends, and a fresh one starts with the next wrong guess.
+  assert.equal(locked("shr_a", 1000), false);
+  limiter.failed("shr_a", "x4", 1000);
+  assert.equal(locked("shr_a", 1001), false);
+  // A right password clears the count.
+  limiter.failed("shr_a", "x5", 1002);
+  limiter.succeeded("shr_a");
+  limiter.failed("shr_a", "x6", 1003);
+  limiter.failed("shr_a", "x7", 1004);
+  assert.equal(locked("shr_a", 1005), false);
+  // A full table drops expired entries before adding one.
+  limiter.failed("shr_b", "y", 0);
+  assert.equal(limiter.size, 2);
+  limiter.failed("shr_c", "z", 5000);
+  assert.equal(limiter.size, 1);
 });

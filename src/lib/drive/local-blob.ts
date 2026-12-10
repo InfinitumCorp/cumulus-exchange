@@ -4,6 +4,7 @@ import { lstat, mkdir, open, readFile, realpath, rename, rm, chmod } from "node:
 import path from "node:path";
 import { assertObjectKey, type BlobStore } from "@/lib/drive/blob-store";
 import { DriveError } from "@/lib/drive/errors";
+import { isInsideRepo } from "@/lib/drive/repo-path";
 
 const OPEN_WRITE =
   fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_NOFOLLOW;
@@ -18,8 +19,7 @@ export async function prepareBlobRoot(configured: string): Promise<string> {
     throw new DriveError(503, "storage_unconfigured", "CUMULUS_BLOB_ROOT must be an absolute path.");
   }
   const resolved = path.resolve(configured);
-  const repo = path.resolve(process.cwd());
-  if (resolved === repo || resolved.startsWith(repo + path.sep)) {
+  if (isInsideRepo(resolved)) {
     throw new DriveError(
       503,
       "storage_unconfigured",
@@ -79,11 +79,16 @@ export function localBlobStore(root: string): BlobStore {
       const tmp = path.join(tmpDir, randomUUID());
       const handle = await open(tmp, OPEN_WRITE, 0o600);
       try {
-        await handle.write(bytes);
+        // writeFile loops until every byte is down; a single write() may stop short
+        // and would have stored a truncated object under a "complete" key.
+        await handle.writeFile(bytes);
         await handle.sync();
-      } finally {
-        await handle.close();
+      } catch (err) {
+        await handle.close().catch(() => undefined);
+        await rm(tmp, { force: true });
+        throw err;
       }
+      await handle.close();
       try {
         await rename(tmp, dest);
       } catch (err) {

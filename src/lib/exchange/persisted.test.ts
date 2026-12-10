@@ -21,6 +21,11 @@ describe("saved Exchange books", () => {
     assert.deepEqual(parsePersisted(JSON.stringify({ ...good, walletUsd: 12, platformUsd: 3 })), good);
   });
 
+  it("keeps records inside the lists", () => {
+    const books = { ...good, datasets: [{ id: "d1" }], audit: [{ id: "a1" }] };
+    assert.deepEqual(parsePersisted(JSON.stringify(books)), books);
+  });
+
   it("refuses snapshots the views would crash on", () => {
     for (const raw of [
       "not json",
@@ -33,6 +38,9 @@ describe("saved Exchange books", () => {
       JSON.stringify({ ...good, wallets: { cid_a: "12" } }),
       JSON.stringify({ ...good, platformCents: "300" }),
       JSON.stringify({ ...good, nextOnchainId: 1.5 }),
+      JSON.stringify({ ...good, datasets: [null] }),
+      JSON.stringify({ ...good, ledger: [{ id: "l1" }, 3] }),
+      JSON.stringify({ ...good, audit: [["nested"]] }),
     ]) {
       assert.equal(parsePersisted(raw), null, raw);
     }

@@ -127,7 +127,8 @@ export async function runParity(drive, tenant, payload) {
       throw new HttpError(400, "InvalidCid", "Cumulus://ID is not valid");
     }
     const row = await drive.db.getObject(tenant.id, bucket, key);
-    if (!row) throw new HttpError(404, "NoSuchKey", "Object not found");
+    // A file in its owner's trash is not shared while it is there; invite after restoring it.
+    if (!row || row.trashed_at) throw new HttpError(404, "NoSuchKey", "Object not found");
     if (payload.cid === tenant.cid) throw new HttpError(400, "InvalidCid", "Cannot invite the owner");
     const id = `gr_${randomBytes(8).toString("hex")}`;
     await drive.db.query(

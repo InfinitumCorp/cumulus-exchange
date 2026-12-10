@@ -118,6 +118,21 @@ test("cloud plane trash, versions, password shares, grants, and deferred securit
   const whileTrashed = await call(fx.port, { path: twice.url });
   assert.equal(whileTrashed.status, 404);
   assert.equal(whileTrashed.body.toString("utf8").includes("one"), false);
+  // While it is in the trash, no new link or invite can be made for it.
+  const shareWhileTrashed = await call(fx.port, {
+    method: "POST",
+    path: "/v1/shares",
+    headers: { authorization: `Bearer ${tokenA}`, "x-cumulus-purpose": "drive.share", "content-type": "application/json" },
+    body: JSON.stringify({ bucket: "drive", key: "notes/a.txt", ttlSeconds: 60 }),
+  });
+  assert.equal(shareWhileTrashed.status, 404, shareWhileTrashed.body.toString("utf8"));
+  const inviteWhileTrashed = await call(fx.port, {
+    method: "POST",
+    path: "/v1/parity",
+    headers: { ...headersA, "content-type": "application/json" },
+    body: JSON.stringify({ op: "invite", bucket: "drive", key: "notes/a.txt", cid: betaCid, role: "viewer" }),
+  });
+  assert.equal(inviteWhileTrashed.status, 404, inviteWhileTrashed.body.toString("utf8"));
   assert.equal((await parity("restore")).status, 200);
   // Concurrent downloads cannot overrun the limit of 2.
   const burst = await Promise.all(Array.from({ length: 6 }, () => call(fx.port, { path: twice.url })));

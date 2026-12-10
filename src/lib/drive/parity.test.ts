@@ -635,6 +635,38 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   assert.equal(await editInner(), 404, "editor must not version a file under a trashed ancestor");
   assert.equal((await opA({ op: "restore", id: purgeFolderId })).status, 200);
   assert.equal(await editInner(), 201);
+  // File bytes must be exact base64 text: a missing field, an object or junk characters would
+  // otherwise store an empty or garbled version.
+  for (const bytesBase64 of [undefined, { a: 1 }, 42, "aW5u*ZXI=", "aW5uZXI"]) {
+    const bad = await ops.driveOps(
+      authed(
+        "http://localhost:8080/api/drive/ops",
+        cookieB,
+        "POST",
+        JSON.stringify({ op: "editor-version", objectId: childFileId, bytesBase64, mediaType: "text/plain", displayName: "inner.txt", idempotencyKey: randomUUID() }),
+      ),
+    );
+    assert.equal(bad.status, 400, `bytesBase64 ${JSON.stringify(bytesBase64)}`);
+    assert.equal(((await bad.json()) as { error: string }).error, "bad_bytes");
+  }
+
+  // Text fields must be JSON strings: String() used to store {} as a folder named "[object Object]".
+  for (const body of [
+    { op: "folder", name: { a: 1 } },
+    { op: "folder", name: 123 },
+    { op: "folder", name: ["x", "y"] },
+    { op: "trash", id: [childFileId] },
+    { op: "identity", cid: true },
+    { op: "editor-version", objectId: childFileId, bytesBase64: Buffer.from("x").toString("base64"), displayName: { n: 1 }, idempotencyKey: randomUUID() },
+  ]) {
+    const bad = await ops.driveOps(authed("http://localhost:8080/api/drive/ops", cookieA, "POST", JSON.stringify(body)));
+    assert.equal(bad.status, 400, JSON.stringify(body));
+    assert.equal(((await bad.json()) as { error: string }).error, "bad_field");
+  }
+  const afterBadFields = (await (await ops.driveOps(authed("http://localhost:8080/api/drive/ops?op=folders", cookieA))).json()) as {
+    folders: Array<{ displayName: string }>;
+  };
+  assert.ok(!afterBadFields.folders.some((f) => f.displayName === "[object Object]" || f.displayName === "123"));
 
   const purged = await ops.driveOps(
     authed("http://localhost:8080/api/drive/ops", cookieA, "POST", JSON.stringify({ op: "purge", id: purgeFolderId })),
@@ -701,6 +733,20 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   // A malformed session-like cookie next to the real one does not turn the sessions list into a 500.
   const withJunk = await ops.driveOps(authed("http://localhost:8080/api/drive/ops?op=sessions", `x.session_token=%E0%A4%A; ${cookieA}`));
   assert.equal(withJunk.status, 200, await withJunk.clone().text());
+  // The signed cookie (<token>.<signature>) marks exactly one session as current,
+  // and a look-alike session cookie from another app cannot claim that flag.
+  const currentCount = async (cookie: string) =>
+    ((await (await ops.driveOps(authed("http://localhost:8080/api/drive/ops?op=sessions", cookie))).json()) as {
+      sessions: { current: boolean }[];
+    }).sessions.filter((s) => s.current).length;
+  assert.equal(await currentCount(cookieA), 1, "own signed session cookie is the current session");
+  assert.equal(await currentCount(`x.session_token=%E0%A4%A; ${cookieA}`), 1);
+  const lookAlike = `other-app.session_token=${cookieA.slice(cookieA.indexOf("=") + 1)}`;
+  const { sessionToken } = ops;
+  assert.equal(sessionToken(lookAlike), null, "look-alike cookie names are ignored");
+  assert.equal(sessionToken(`${lookAlike}; ${cookieA}`), decodeURIComponent(cookieA.slice(cookieA.indexOf("=") + 1)).split(".")[0]);
+  assert.equal(sessionToken(null), null);
+  assert.equal(sessionToken("__Host-grok-auth.session_token="), null);
 
   await closeDrive();
 });

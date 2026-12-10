@@ -1,6 +1,7 @@
 import { lstat } from "node:fs/promises";
 import path from "node:path";
 import { DriveError } from "@/lib/drive/errors";
+import { isInsideRepo } from "@/lib/drive/repo-path";
 
 const DEFAULT_QUOTA = 100 * 1024 * 1024;
 const DEFAULT_MAX = 25 * 1024 * 1024;
@@ -33,8 +34,7 @@ async function persistentDir(name: string, configured: string): Promise<string> 
     throw new DriveError(503, "storage_unconfigured", `${name} must be an absolute path.`);
   }
   const resolved = path.resolve(configured);
-  const repo = path.resolve(process.cwd());
-  if (resolved === repo || resolved.startsWith(repo + path.sep)) {
+  if (isInsideRepo(resolved)) {
     throw new DriveError(503, "storage_unconfigured", `${name} must sit outside the repository.`);
   }
   try {

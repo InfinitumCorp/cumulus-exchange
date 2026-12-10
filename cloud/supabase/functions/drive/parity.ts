@@ -63,6 +63,71 @@ export class ParityError extends Error {
   }
 }
 
+/**
+ * Wrong share-password guesses per link, in this isolate (same rule as the Node servers): after
+ * 10 wrong guesses inside 15 minutes the link answers 429 until the window ends. Only wrong
+ * guesses count; asking without a password is how a viewer learns one is needed.
+ */
+export function sharePasswordLimiter(maxFailures = 10, windowMs = 15 * 60 * 1000, maxEntries = 10_000) {
+  const failures = new Map<string, { count: number; until: number }>();
+  return {
+    /** Throws 429 TooManyAttempts while the link is locked. */
+    check(shareId: string, at: number) {
+      const tries = failures.get(shareId);
+      if (tries && tries.until > at && tries.count >= maxFailures) {
+        throw new ParityError(429, "TooManyAttempts", "Too many wrong passwords; try again later");
+      }
+    },
+    failed(shareId: string, supplied: string, at: number) {
+      if (!supplied) return;
+      const tries = failures.get(shareId);
+      if (tries && tries.until > at) {
+        tries.count += 1;
+        return;
+      }
+      if (failures.size >= maxEntries) {
+        for (const [id, entry] of failures) if (entry.until <= at) failures.delete(id);
+      }
+      failures.set(shareId, { count: 1, until: at + windowMs });
+    },
+    succeeded(shareId: string) {
+      failures.delete(shareId);
+    },
+    get size() {
+      return failures.size;
+    },
+  };
+}
+
+/**
+ * Share-link options from a POST /v1/shares body, with the Node server's rules: ttl 1..900 s;
+ * a password, when given, is a 4..128 character string (any other truthy value is refused rather
+ * than dropped, which would hand out an unprotected link); maxDownloads, when given, is an
+ * integer 1..10000 (strings and booleans are refused, not coerced).
+ */
+export function parseShareOptions(body: { ttlSeconds?: unknown; password?: unknown; maxDownloads?: unknown }): {
+  ttlSeconds: number;
+  password: string | null;
+  maxDownloads: number | null;
+} {
+  const ttlSeconds = body.ttlSeconds;
+  if (typeof ttlSeconds !== "number" || !Number.isInteger(ttlSeconds) || ttlSeconds < 1 || ttlSeconds > 900) {
+    throw new ParityError(400, "InvalidTtl", "Share links expire in 1 to 900 seconds");
+  }
+  if (body.password && typeof body.password !== "string") {
+    throw new ParityError(400, "InvalidPassword", "Share password is not valid");
+  }
+  const password = typeof body.password === "string" && body.password.length > 0 ? body.password : null;
+  if (password && (password.length < 4 || password.length > 128)) {
+    throw new ParityError(400, "InvalidPassword", "Share password is not valid");
+  }
+  const maxDownloads = body.maxDownloads ?? null;
+  if (maxDownloads != null && (typeof maxDownloads !== "number" || !Number.isInteger(maxDownloads) || maxDownloads < 1 || maxDownloads > 10000)) {
+    throw new ParityError(400, "InvalidLimit", "Download limit is not valid");
+  }
+  return { ttlSeconds, password, maxDownloads };
+}
+
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 
 /** Validate a parity call. GET carries op in the query; POST carries a JSON body. */
