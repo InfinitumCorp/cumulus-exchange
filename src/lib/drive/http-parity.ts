@@ -1,6 +1,6 @@
 import { SESSION_TOKEN_COOKIE } from "@/lib/auth/server";
 import { DriveError } from "@/lib/drive/errors";
-import { jsonNumber, readJsonObject, requireDriveUser } from "@/lib/drive/http";
+import { jsonNumber, jsonText, readJsonObject, requireDriveUser } from "@/lib/drive/http";
 import {
   beginUpload,
   completeUpload,
@@ -91,27 +91,27 @@ export async function driveOps(request: Request): Promise<Response> {
     const body = await readJsonObject(request, 2_000_000);
     const action = typeof body.op === "string" ? body.op : op;
     if (action === "folder") {
-      return json(201, await createFolder(owner, String(body.name ?? ""), typeof body.parentId === "string" ? body.parentId : null));
+      return json(201, await createFolder(owner, jsonText(body.name), typeof body.parentId === "string" ? body.parentId : null));
     }
     if (action === "trash") {
-      await trashObject(owner, String(body.id ?? ""));
+      await trashObject(owner, jsonText(body.id));
       return json(200, { trashed: body.id });
     }
     if (action === "restore") {
-      await restoreObject(owner, String(body.id ?? ""));
+      await restoreObject(owner, jsonText(body.id));
       return json(200, { restored: body.id });
     }
     if (action === "purge") {
-      await purgeOwned(owner, String(body.id ?? ""));
+      await purgeOwned(owner, jsonText(body.id));
       return json(200, { deleted: body.id });
     }
     if (action === "star") {
-      await setStar(owner, String(body.id ?? ""), body.starred === true);
+      await setStar(owner, jsonText(body.id), body.starred === true);
       return json(200, { starred: body.starred === true });
     }
-    if (action === "versions") return json(200, { versions: await listVersions(owner, String(body.id ?? "")) });
+    if (action === "versions") return json(200, { versions: await listVersions(owner, jsonText(body.id)) });
     if (action === "restore-version") {
-      await restoreVersion(owner, String(body.id ?? ""));
+      await restoreVersion(owner, jsonText(body.id));
       return json(200, { restored: body.id });
     }
     if (action === "grant") {
@@ -119,23 +119,23 @@ export async function driveOps(request: Request): Promise<Response> {
         userId: owner,
         objectId: typeof body.objectId === "string" ? body.objectId : null,
         folderId: typeof body.folderId === "string" ? body.folderId : null,
-        grantee: String(body.grantee ?? ""),
-        role: String(body.role ?? ""),
+        grantee: jsonText(body.grantee),
+        role: jsonText(body.role),
       }));
     }
     if (action === "revoke-grant") {
-      await revokeGrant(owner, String(body.id ?? ""));
+      await revokeGrant(owner, jsonText(body.id));
       return json(200, { revoked: body.id });
     }
     if (action === "revoke-session") {
-      await revokeSession(owner, String(body.id ?? ""));
+      await revokeSession(owner, jsonText(body.id));
       return json(200, { revoked: body.id });
     }
-    if (action === "identity") return json(200, await setIdentity(owner, String(body.cid ?? "")));
+    if (action === "identity") return json(200, await setIdentity(owner, jsonText(body.cid)));
     if (action === "mail") {
       return json(201, await mailHandoff({
         userId: owner,
-        objectId: String(body.objectId ?? ""),
+        objectId: jsonText(body.objectId),
         consent: body.consent === true,
         expiresInSeconds: jsonNumber(body.expiresInSeconds),
       }));
@@ -143,11 +143,11 @@ export async function driveOps(request: Request): Promise<Response> {
     if (action === "upload-begin") {
       return json(201, await beginUpload({
         userId: owner,
-        mediaType: String(body.mediaType ?? ""),
-        displayName: String(body.displayName ?? ""),
+        mediaType: jsonText(body.mediaType),
+        displayName: jsonText(body.displayName),
         totalBytes: jsonNumber(body.totalBytes),
         partSize: jsonNumber(body.partSize),
-        idempotencyKey: String(body.idempotencyKey ?? ""),
+        idempotencyKey: jsonText(body.idempotencyKey),
         folderId: typeof body.folderId === "string" ? body.folderId : null,
         versionOf: typeof body.versionOf === "string" ? body.versionOf : null,
         previewClass: typeof body.previewClass === "string" ? body.previewClass : null,
@@ -157,22 +157,22 @@ export async function driveOps(request: Request): Promise<Response> {
       const bytes = decodeBase64Field(body.bytesBase64);
       await writeUploadPart({
         userId: owner,
-        uploadId: String(body.uploadId ?? ""),
+        uploadId: jsonText(body.uploadId),
         partNumber: jsonNumber(body.partNumber),
         bytes,
       });
       return json(200, { stored: true });
     }
-    if (action === "upload-complete") return json(201, await completeUpload(owner, String(body.uploadId ?? "")));
+    if (action === "upload-complete") return json(201, await completeUpload(owner, jsonText(body.uploadId)));
     if (action === "editor-version") {
       const bytes = decodeBase64Field(body.bytesBase64);
       return json(201, await editorVersion({
         userId: owner,
-        objectId: String(body.objectId ?? ""),
+        objectId: jsonText(body.objectId),
         bytes,
-        mediaType: String(body.mediaType ?? "text/plain"),
-        displayName: String(body.displayName ?? "file"),
-        idempotencyKey: String(body.idempotencyKey ?? ""),
+        mediaType: jsonText(body.mediaType, "text/plain"),
+        displayName: jsonText(body.displayName, "file"),
+        idempotencyKey: jsonText(body.idempotencyKey),
         previewClass: typeof body.previewClass === "string" ? body.previewClass : null,
       }));
     }

@@ -56,6 +56,17 @@ export function jsonNumber(value: unknown): number {
   return typeof value === "number" ? value : Number.NaN;
 }
 
+/**
+ * A JSON body text field. A string is used as is and a missing (undefined/null) field takes `fallback`;
+ * anything else (an object, array, number or boolean) is a 400 `bad_field` instead of String() turning
+ * it into "[object Object]", "1,2" or "123" and storing that as a folder or file name.
+ */
+export function jsonText(value: unknown, fallback = ""): string {
+  if (value === undefined || value === null) return fallback;
+  if (typeof value !== "string") throw new DriveError(400, "bad_field");
+  return value;
+}
+
 function assertRequest(request: Request): void {
   const site = request.headers.get("sec-fetch-site");
   if (!site || site === "same-origin" || site === "none") return;

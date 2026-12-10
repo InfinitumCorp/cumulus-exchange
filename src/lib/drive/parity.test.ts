@@ -650,6 +650,24 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
     assert.equal(((await bad.json()) as { error: string }).error, "bad_bytes");
   }
 
+  // Text fields must be JSON strings: String() used to store {} as a folder named "[object Object]".
+  for (const body of [
+    { op: "folder", name: { a: 1 } },
+    { op: "folder", name: 123 },
+    { op: "folder", name: ["x", "y"] },
+    { op: "trash", id: [childFileId] },
+    { op: "identity", cid: true },
+    { op: "editor-version", objectId: childFileId, bytesBase64: Buffer.from("x").toString("base64"), displayName: { n: 1 }, idempotencyKey: randomUUID() },
+  ]) {
+    const bad = await ops.driveOps(authed("http://localhost:8080/api/drive/ops", cookieA, "POST", JSON.stringify(body)));
+    assert.equal(bad.status, 400, JSON.stringify(body));
+    assert.equal(((await bad.json()) as { error: string }).error, "bad_field");
+  }
+  const afterBadFields = (await (await ops.driveOps(authed("http://localhost:8080/api/drive/ops?op=folders", cookieA))).json()) as {
+    folders: Array<{ displayName: string }>;
+  };
+  assert.ok(!afterBadFields.folders.some((f) => f.displayName === "[object Object]" || f.displayName === "123"));
+
   const purged = await ops.driveOps(
     authed("http://localhost:8080/api/drive/ops", cookieA, "POST", JSON.stringify({ op: "purge", id: purgeFolderId })),
   );
