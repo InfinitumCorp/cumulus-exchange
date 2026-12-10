@@ -21,6 +21,13 @@ export function redirectToLoginIfRequired(result: CallToolResult): boolean {
   const url = result.loginUrl;
   if (!url) return false;
   if (typeof window === "undefined") return false;
+  // The URL comes from the gate's JSON: navigate only to an absolute https page
+  // (never javascript:, data: or a relative path on this origin).
+  try {
+    if (new URL(url).protocol !== "https:") return false;
+  } catch {
+    return false;
+  }
   if (isFramed()) {
     const opened = window.open(url, "_blank");
     if (opened) {

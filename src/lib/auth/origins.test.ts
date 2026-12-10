@@ -45,3 +45,13 @@ test("the Drive host is trusted and the cloud host is still refused", () => {
     /refusing proposed host cloud\.cumuluscloud\.app/,
   );
 });
+
+test("proposed hosts are matched exactly, not as substrings", () => {
+  const local = ["http://localhost:8080"];
+  const origins = buildTrustedOrigins({ explicitBaseURL: "https://bid.cumuluscloud.app", previewHosts: [], localOrigins: local });
+  assert.equal(origins.includes("https://bid.cumuluscloud.app"), true);
+  assert.throws(
+    () => buildTrustedOrigins({ explicitBaseURL: "https://ID.cumuluscloud.app.", previewHosts: [], localOrigins: local }),
+    /refusing proposed host id\.cumuluscloud\.app/,
+  );
+});

@@ -92,12 +92,12 @@ Deno.serve(async (req) => {
     if (req.method === "GET" && path === "/v1/shared") return await shared(req, url);
     const principal = await verify(req);
     if (req.method === "GET" && path === "/v1/usage") return json(200, await usage(principal));
-    if (req.method === "POST" && path === "/v1/shares") return json(201, await createShare(principal, await req.json()));
+    if (req.method === "POST" && path === "/v1/shares") return json(201, await createShare(principal, (await jsonObject(req)) as Parameters<typeof createShare>[1]));
     if (path === "/v1/parity") return await parity(principal, req, url);
     const located = objectPath(path);
     if (!located) return json(404, { error: { code: "NotFound", message: "Unknown route" } });
     if (req.method === "PUT" && located.key) {
-      return json(200, await putObject(principal, located.bucket, located.key, new Uint8Array(await req.arrayBuffer()), uploadMeta(req.headers)));
+      return json(200, await putObject(principal, located.bucket, located.key, await readCapped(req, FILE_CAP, () => new ApiError(413, "EntityTooLarge", "Object exceeds the per-file cap")), uploadMeta(req.headers)));
     }
     if (req.method === "GET" && located.key) return await download(principal, located.bucket, located.key);
     if (req.method === "GET" && !located.key) return json(200, await listObjects(principal, located.bucket, url.searchParams.get("view")));
@@ -118,16 +118,70 @@ function objectPath(path: string) {
   if (!path.startsWith(prefix)) return null;
   const rest = path.slice(prefix.length);
   const slash = rest.indexOf("/");
-  if (slash < 0) return { bucket: decodeURIComponent(rest), key: null };
-  return { bucket: decodeURIComponent(rest.slice(0, slash)), key: decodeURIComponent(rest.slice(slash + 1)) };
+  if (slash < 0) return { bucket: decodePart(rest), key: null };
+  return { bucket: decodePart(rest.slice(0, slash)), key: decodePart(rest.slice(slash + 1)) };
+}
+
+/** A malformed escape such as "%E0%A4%A" is the caller's mistake: 400, not a URIError 500. */
+function decodePart(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    throw new ApiError(400, "InvalidObjectName", "Path is not valid percent-encoding");
+  }
+}
+
+const JSON_CAP = 1_048_576;
+
+/**
+ * The request body, refused as soon as it passes `max` bytes (declared or streamed), so an
+ * oversized upload is a 413 before it is buffered in the function's memory.
+ */
+async function readCapped(req: Request, max: number, tooLarge: () => ApiError): Promise<Uint8Array> {
+  const declared = req.headers.get("content-length");
+  if (declared && /^\d+$/.test(declared) && Number(declared) > max) throw tooLarge();
+  if (!req.body) return new Uint8Array(0);
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => undefined);
+      throw tooLarge();
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    all.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return all;
+}
+
+/** A JSON object body; bad JSON, null, arrays and scalars are 400s (they used to surface as 500s). */
+async function jsonObject(req: Request): Promise<Record<string, unknown>> {
+  const bytes = await readCapped(req, JSON_CAP, () => new ApiError(413, "EntityTooLarge", "Body is too large"));
+  let value: unknown;
+  try {
+    value = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    throw new ApiError(400, "InvalidBody", "Body must be JSON");
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new ApiError(400, "InvalidBody", "Body must be a JSON object");
+  return value as Record<string, unknown>;
 }
 
 function assertBucket(bucket: string) {
-  if (!BUCKET.test(bucket) || bucket.includes("..")) throw new ApiError(400, "InvalidBucketName", "Bucket name is not allowed");
+  if (typeof bucket !== "string" || !BUCKET.test(bucket) || bucket.includes("..")) throw new ApiError(400, "InvalidBucketName", "Bucket name is not allowed");
 }
 
 function assertKey(key: string) {
-  if (!key || key.length > 1024 || key.includes("\0") || key.includes("\\") || key.startsWith("/")) {
+  if (typeof key !== "string" || !key || key.length > 1024 || key.includes("\0") || key.includes("\\") || key.startsWith("/")) {
     throw new ApiError(400, "InvalidObjectName", "Object key is not allowed");
   }
   if (key.split("/").some((part) => part === "" || part === "." || part === "..")) {
@@ -274,6 +328,10 @@ async function putObject(principal: Principal, bucket: string, key: string, byte
       });
     } else {
       if (previous) {
+        // The old row is deleted before the new one is inserted (the quota trigger counts inserts
+        // and deletes). Refuse an overwrite that cannot fit before anything is deleted, so a failed
+        // overwrite does not destroy the existing file. The trigger still has the final word.
+        if (Number(owner.used_bytes) - Number(previous.size_bytes) + bytes.byteLength > Number(owner.max_bytes)) throw new ApiError(403, "QuotaExceeded", "Tenant quota exceeded");
         await rest(principal.db.token, principal.db.key, `/shares?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}`, { method: "DELETE" });
         await rest(principal.db.token, principal.db.key, where, { method: "DELETE" });
       }
@@ -420,11 +478,7 @@ async function parity(principal: Principal, req: Request, url: URL) {
   if (req.method !== "GET" && req.method !== "POST") throw new ApiError(405, "MethodNotAllowed", "Method is not allowed");
   let body: Record<string, unknown> | null = null;
   if (req.method === "POST") {
-    try {
-      body = await req.json();
-    } catch {
-      throw new ApiError(400, "InvalidBody", "Body must be JSON");
-    }
+    body = await jsonObject(req);
   }
   let call;
   try {
@@ -442,8 +496,14 @@ async function parity(principal: Principal, req: Request, url: URL) {
     return json(200, { events: events ?? [] });
   }
   if (call.op === "shared") {
-    const grants = await rest(serviceKey, serviceKey, `/grants?grantee_cid=eq.${encodeURIComponent(principal.cid)}&revoked_at=is.null&select=id,tenant_id,bucket,object_key,role&order=created_at.desc`);
-    return json(200, { grants: grants ?? [] });
+    const grants = ((await rest(serviceKey, serviceKey, `/grants?grantee_cid=eq.${encodeURIComponent(principal.cid)}&revoked_at=is.null&select=id,tenant_id,bucket,object_key,role&order=created_at.desc`)) ?? []) as { tenant_id: string; bucket: string; object_key: string }[];
+    // A file in its owner's trash is not shared while it is there, so it is not listed (or named).
+    const trashed = new Set<string>();
+    for (const tenantId of new Set(grants.map((g) => g.tenant_id))) {
+      const rows = await rest(serviceKey, serviceKey, `/objects?tenant_id=eq.${encodeURIComponent(tenantId)}&trashed_at=not.is.null&select=bucket,object_key`);
+      for (const row of rows ?? []) trashed.add(`${tenantId}\n${row.bucket}\n${row.object_key}`);
+    }
+    return json(200, { grants: grants.filter((g) => !trashed.has(`${g.tenant_id}\n${g.bucket}\n${g.object_key}`)) });
   }
   assertBucket(call.bucket);
   assertKey(call.key);
@@ -563,14 +623,27 @@ async function shared(req: Request, url: URL) {
   if (share.max_downloads != null && Number(share.download_count) >= Number(share.max_downloads)) {
     throw new ApiError(403, "DownloadLimit", "Share download limit was reached");
   }
-  await rest(serviceKey, serviceKey, `/shares?id=eq.${encodeURIComponent(shareId)}`, {
-    method: "PATCH",
-    headers: { prefer: "return=minimal" },
-    body: JSON.stringify({ download_count: Number(share.download_count ?? 0) + 1 }),
-  });
   const objects = await rest(serviceKey, serviceKey, `/objects?tenant_id=eq.${share.tenant_id}&bucket=eq.${encodeURIComponent(share.bucket)}&object_key=eq.${encodeURIComponent(share.object_key)}&select=blob_id,envelope_json,content_type,sha256,plaintext_sha256,trashed_at`);
   // A file in the trash stops serving its links; restoring it brings them back.
+  // Checked before counting, so a refused request does not use up a download.
   if (!objects?.[0] || objects[0].trashed_at) throw new ApiError(404, "NoSuchKey", "Object not found");
+  const seen = Number(share.download_count ?? 0);
+  if (share.max_downloads != null) {
+    // Limited link: claim this download only if nobody else counted one since the read above, so
+    // concurrent requests cannot all pass a stale limit check.
+    const claimed = await rest(serviceKey, serviceKey, `/shares?id=eq.${encodeURIComponent(shareId)}&download_count=eq.${seen}`, {
+      method: "PATCH",
+      headers: { prefer: "return=representation" },
+      body: JSON.stringify({ download_count: seen + 1 }),
+    });
+    if (!Array.isArray(claimed) || claimed.length === 0) throw new ApiError(403, "DownloadLimit", "Share download limit was reached");
+  } else {
+    await rest(serviceKey, serviceKey, `/shares?id=eq.${encodeURIComponent(shareId)}`, {
+      method: "PATCH",
+      headers: { prefer: "return=minimal" },
+      body: JSON.stringify({ download_count: seen + 1 }),
+    });
+  }
   return await plaintextResponse(share.tenant_id, objects[0]);
 }
 
@@ -580,7 +653,22 @@ async function plaintextResponse(tenantId: string, row: { blob_id: string; envel
   const envelope = JSON.parse(row.envelope_json);
   const plaintext = await open(ciphertext, envelope, `${tenantId}\n${row.blob_id}`);
   if ((await sha256(plaintext)) !== row.plaintext_sha256) throw new ApiError(500, "ChecksumMismatch", "Decrypted bytes failed the checksum");
-  return new Response(plaintext, { status: 200, headers: { "content-type": row.content_type } });
+  return new Response(plaintext, { status: 200, headers: fileHeaders(row.content_type) });
+}
+
+/**
+ * Headers for stored file bytes. The stored content type is whatever the uploader sent, and this
+ * API is proxied onto the console's own host, so only types that cannot run script are served
+ * inline; anything else (text/html, image/svg+xml, XML, JS) is a download, and nosniff stops the
+ * browser from guessing its way back to HTML. Same rule as cloud/src/drive.mjs fileHeaders.
+ */
+const INLINE_TYPES = /^(image\/(png|jpeg|gif|webp|avif)|application\/pdf|text\/plain|text\/csv|application\/json|video\/(mp4|webm)|audio\/(mpeg|ogg|wav|webm|mp4))$/;
+
+function fileHeaders(contentType: string): Record<string, string> {
+  const type = String(contentType || "").split(";")[0].trim().toLowerCase();
+  const headers: Record<string, string> = { "content-type": contentType || "application/octet-stream", "x-content-type-options": "nosniff" };
+  if (!INLINE_TYPES.test(type)) headers["content-disposition"] = "attachment";
+  return headers;
 }
 
 async function rest(token: string, apikey: string, path: string, init: RequestInit = {}) {

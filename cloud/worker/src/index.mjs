@@ -41,6 +41,7 @@ const RESPONSE_PASS = new Set([
   "etag",
   "accept-ranges",
   "content-length",
+  "x-content-type-options",
 ]);
 const METHODS = new Set(["GET", "HEAD", "PUT", "POST", "DELETE", "OPTIONS"]);
 
@@ -174,7 +175,8 @@ function corsHeaders(origin, allowlist) {
     "access-control-allow-origin": origin,
     vary: "Origin",
     "access-control-allow-methods": "GET, PUT, POST, DELETE, OPTIONS",
-    "access-control-allow-headers": "authorization, content-type, x-cumulus-purpose, x-cumulus-tenant",
+    // Every request header the proxy forwards, so a cross-origin caller can send what the function reads.
+    "access-control-allow-headers": FORWARD.join(", "),
     "access-control-max-age": "600",
   };
 }
@@ -252,6 +254,8 @@ async function proxy(request, env, url, path) {
     if (!RESPONSE_PASS.has(lower)) continue;
     responseHeaders.set(name, value);
   }
+  // Proxied bytes are served from the console's own origin: never let the browser sniff them into HTML.
+  responseHeaders.set("x-content-type-options", "nosniff");
   applyCors(responseHeaders, origin, allowlist);
   return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
 }

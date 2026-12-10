@@ -59,8 +59,9 @@ async function emitSessionCookie(
     sessionTokenName,
   )?.value;
   if (!sessionValue) {
+    // Cookie names only: the header can carry other signed cookie values, which must not reach logs.
     console.error(`${LOG} signed Set-Cookie missing session token value`, {
-      cookiePreview: signedCookie.slice(0, 120),
+      cookieNames: [...parseSetCookieHeader(signedCookie).keys()],
     });
     return null;
   }

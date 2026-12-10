@@ -9,10 +9,14 @@ import { lookupCategories, lookupCountry } from "./match.mjs";
 let cached = null;
 /** @type {string | null} */
 let cachedDir = null;
+/** When the last load failed (ms), so a missing dataset is not re-read on every public request. */
+let failedAt = 0;
+const RETRY_AFTER_MS = 30_000;
 
 export function resetGeoCache() {
   cached = null;
   cachedDir = null;
+  failedAt = 0;
 }
 
 /**
@@ -31,11 +35,14 @@ export function geoDataDir(env = process.env) {
 function geoIndex(dir) {
   if (!cached || cachedDir !== dir) {
     cachedDir = dir;
+    failedAt = 0;
     cached = loadGeoDir(dir).catch((error) => {
-      cached = null;
-      cachedDir = null;
+      failedAt = Date.now();
       throw error;
     });
+  } else if (failedAt && Date.now() - failedAt >= RETRY_AFTER_MS) {
+    cached = null;
+    return geoIndex(dir);
   }
   return cached;
 }

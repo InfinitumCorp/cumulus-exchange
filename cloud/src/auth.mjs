@@ -99,7 +99,7 @@ export function createCidVerifier({
     if (typeof payload.sub !== "string" || !CID.test(payload.sub)) {
       throw new HttpError(401, "InvalidToken", "CID claim is required");
     }
-    return payload.sub;
+    return { sub: payload.sub, expMs: Number(payload.exp) * 1000 };
   }
 
   async function liveSubject(token) {
@@ -130,10 +130,12 @@ export function createCidVerifier({
     if (hit && hit.until > now()) return hit.principal;
     const signed = token.split(".").length === 3 ? await verifySignature(token) : null;
     const cid = await liveSubject(token);
-    if (signed && signed !== cid) throw new HttpError(401, "InvalidToken", "Cumulus ID token was rejected");
+    if (signed && signed.sub !== cid) throw new HttpError(401, "InvalidToken", "Cumulus ID token was rejected");
     const principal = { cid, purposes: [...ALL_PURPOSES], sub: cid };
     if (cache.size > 5000) cache.clear();
-    cache.set(token, { principal, until: now() + cacheMs });
+    // Never trust a cached answer past the token's own expiry.
+    const until = signed ? Math.min(now() + cacheMs, signed.expMs) : now() + cacheMs;
+    cache.set(token, { principal, until });
     return principal;
   }
   verifyCid.acceptsOpaque = true;
@@ -153,6 +155,8 @@ export function createSupabaseVerifier({ issuer, jwksUrl }) {
       const result = await jwtVerify(token, keys, {
         issuer,
         algorithms: ["ES256", "RS256"],
+        // A token with no expiry would be valid forever.
+        requiredClaims: ["exp"],
       });
       payload = result.payload;
     } catch {
@@ -171,6 +175,7 @@ export function createKeycloakVerifier({ issuer, audience, jwks, jwksUrl }) {
         issuer,
         audience,
         algorithms: ["RS256"],
+        requiredClaims: ["exp"],
       });
       payload = result.payload;
     } catch {

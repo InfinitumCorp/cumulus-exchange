@@ -316,10 +316,12 @@ export function dollarsToCents(amountUsd: number): number {
   if (!Number.isFinite(amountUsd) || amountUsd < 0) {
     throw new Error("amount must be a non-negative number of dollars");
   }
-  const text = amountUsd.toFixed(2);
-  const [whole, frac] = text.split(".");
-  if (whole === undefined || frac === undefined) throw new Error("amount could not be converted");
-  return Number(whole) * 100 + Number(frac);
+  // Round the amount as typed (its shortest decimal form), half up: toFixed(2) works
+  // on the binary value, so 1.005 (stored as 1.00499...) became 100 cents, not 101.
+  const text = String(amountUsd);
+  const cents = text.includes("e") ? Math.round(amountUsd * 100) : Math.round(Number(`${text}e2`));
+  if (!Number.isSafeInteger(cents)) throw new Error("amount could not be converted");
+  return cents;
 }
 
 export function moneyCents(cents: number): string {
@@ -387,16 +389,33 @@ export function firmamentPreviewAppend(
   return appendEntry(ledger, type, at, summary);
 }
 
+/** Longest license term the preview ledger issues. */
+const MAX_TERM_MONTHS = 100 * 12;
+
 export function termExpiry(terms: string, fromIso: string): string {
-  const match = terms.match(/(\d+)\s*(y|d)\b/i);
+  // "1y", "2 years", "1.5 years", "90d", "90 days", "6mo", "6 months". Anything else
+  // (or a zero term) is one year; terms past 100 years are capped at 100 years.
+  // Months and years are calendar months and years, so "12 months" equals "1 year".
   const start = Date.parse(fromIso);
-  const day = 24 * 60 * 60 * 1000;
-  const span = !match
-    ? 365 * day
-    : match[2].toLowerCase() === "d"
-      ? Number(match[1]) * day
-      : Number(match[1]) * 365 * day;
-  return new Date(start + span).toISOString();
+  if (!Number.isFinite(start)) throw new RangeError(`License start is not a valid time: ${fromIso}`);
+  const match = terms.match(/(?<![\d.])(\d+(?:\.\d+)?)\s*(y(?:ears?|rs?)?|d(?:ays?)?|mo(?:nths?)?)\b/i);
+  const amount = match ? Number(match[1]) : 0;
+  const unit = match ? match[2].toLowerCase() : "";
+  const end = new Date(start);
+  if (amount > 0 && unit.startsWith("d")) {
+    const days = Math.min(Math.round(amount), Math.round(MAX_TERM_MONTHS * 30.44));
+    end.setUTCDate(end.getUTCDate() + Math.max(days, 1));
+    return end.toISOString();
+  }
+  const months = amount > 0 ? Math.min(unit.startsWith("m") ? amount : amount * 12, MAX_TERM_MONTHS) : 12;
+  const whole = Math.floor(months);
+  const startDay = end.getUTCDate();
+  end.setUTCMonth(end.getUTCMonth() + whole);
+  // Jan 31 + 1 month is the last day of February, not March 3.
+  if (end.getUTCDate() !== startDay) end.setUTCDate(0);
+  const extraDays = Math.round((months - whole) * 30);
+  if (extraDays > 0) end.setUTCDate(end.getUTCDate() + extraDays);
+  return end.toISOString();
 }
 
 export function isActiveToken(token: CdatToken, now = Date.now()): boolean {
@@ -517,7 +536,7 @@ export function enclaveReceipt(datasetId: string, expression: string, count: num
   return previewHash("enclave", `${datasetId}|${expression}|${count}`);
 }
 
-export function canRead(dataset: Dataset, tokens: CdatToken[], cid: string): boolean {
+export function canRead(dataset: Dataset, tokens: CdatToken[], cid: string, now = Date.now()): boolean {
   if (dataset.ownerCid === cid) return true;
   return tokens.some(
     (token) =>
@@ -525,6 +544,6 @@ export function canRead(dataset: Dataset, tokens: CdatToken[], cid: string): boo
       token.licensee === cid &&
       token.soulbound === true &&
       token.transferable === false &&
-      isActiveToken(token),
+      isActiveToken(token, now),
   );
 }

@@ -112,6 +112,9 @@ export async function runParity(drive, tenant, payload) {
           key,
         ],
       );
+      // The restored generation is the live object now. Keeping its version row would point two rows
+      // at one blob (a later overwrite deleted it under the version) and count its bytes twice.
+      await q("delete from versions where id = $1 and tenant_id = $2", [version.id, tenant.id]);
     });
     await activity(drive, tenant.id, "restore-version", key);
     return { status: 200, body: { ok: true } };
@@ -137,8 +140,11 @@ export async function runParity(drive, tenant, payload) {
   }
   if (op === "shared") {
     const rows = await drive.db.query(
-      `select id, tenant_id, bucket, object_key, role from grants
-       where grantee_cid = $1 and revoked_at is null order by created_at desc`,
+      // A file in its owner's trash is not shared while it is there, so it is not listed (or named).
+      `select g.id, g.tenant_id, g.bucket, g.object_key, g.role from grants g
+       join objects o on o.tenant_id = g.tenant_id and o.bucket = g.bucket and o.object_key = g.object_key
+       where g.grantee_cid = $1 and g.revoked_at is null and o.trashed_at is null
+       order by g.created_at desc`,
       [tenant.cid],
     );
     return { status: 200, body: { grants: rows } };
@@ -175,5 +181,8 @@ export async function readGranted(drive, cid, bucket, key) {
   );
   const grant = rows[0];
   if (!grant) return null;
+  // A file the owner has put in the trash is not shared while it is there.
+  const row = await drive.db.getObject(grant.tenant_id, bucket, key);
+  if (!row || row.trashed_at) return null;
   return drive.readObject(grant.tenant_id, bucket, key);
 }

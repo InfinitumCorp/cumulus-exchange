@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { HTMLTable } from "@blueprintjs/core";
 import { SIGN_IN_PROVIDERS, signIn } from "@/lib/auth/client";
 import {
@@ -9,7 +9,7 @@ import {
   previewShareHref,
   refusalReason,
 } from "@/lib/exchange/drive-client";
-import { nameMatches, previewClassFor } from "@/lib/drive/preview-class";
+import { nameMatches, openedMediaType, previewClassFor } from "@/lib/drive/preview-class";
 import { deriveDriveKey, openContent, openName, SEAL_MEDIA_TYPE, sealContent, sealName, toArrayBuffer } from "@/lib/drive/seal";
 import { StoragePlans } from "./storage-plans";
 
@@ -100,23 +100,34 @@ function CloudDriveView() {
   const [showNote, setShowNote] = useState(false);
   const [folderName, setFolderName] = useState("");
 
+  // Only the newest listing may land: switching views quickly must not let a slower,
+  // older response overwrite the view the person is now looking at.
+  const loadGeneration = useRef(0);
   const load = useCallback(async (access: string, nextView: string, driveKey: CryptoKey | null) => {
+    const generation = ++loadGeneration.current;
     const headers = driveHeaders(access, "drive.read");
     const listUrl = `${driveObjectUrl(DRIVE_BUCKET)}?view=${encodeURIComponent(nextView === "photos" || nextView === "starred" || nextView === "trash" ? nextView : "active")}`;
-    const [list, meter] = await Promise.all([
-      fetch(listUrl, { headers }),
-      fetch(`${DRIVE_API}/v1/usage`, { headers }),
-    ]);
-    if (!list.ok || !meter.ok) {
-      setNotice("Drive could not list this folder.");
+    let labeled: Listed[];
+    let measured: Usage;
+    try {
+      const [list, meter] = await Promise.all([
+        fetch(listUrl, { headers }),
+        fetch(`${DRIVE_API}/v1/usage`, { headers }),
+      ]);
+      if (!list.ok || !meter.ok) throw new Error("listing refused");
+      const listed = (await list.json()) as { objects?: ObjectRow[] };
+      measured = (await meter.json()) as Usage;
+      labeled = await Promise.all((Array.isArray(listed.objects) ? listed.objects : []).map(async (object) => ({
+        ...object,
+        label: await visibleName(object, driveKey),
+      })));
+    } catch {
+      // Offline, a non-JSON error page, or a refusal: the existing notice, not an
+      // unhandled rejection.
+      if (generation === loadGeneration.current) setNotice("Drive could not list this folder.");
       return;
     }
-    const listed = (await list.json()) as { objects: ObjectRow[] };
-    const measured = (await meter.json()) as Usage;
-    const labeled = await Promise.all(listed.objects.map(async (object) => ({
-      ...object,
-      label: await visibleName(object, driveKey),
-    })));
+    if (generation !== loadGeneration.current) return;
     setObjects(labeled);
     setUsage(measured);
     setNotice(labeled.length === 0 ? "This folder is empty." : "");
@@ -125,15 +136,26 @@ function CloudDriveView() {
   useEffect(() => {
     let gone = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let lapsed = false;
     const renew = async (first: boolean) => {
       const found = await fetchDriveToken();
       if (gone) return;
       if (!found) {
         setToken(null);
         setNotice("Sign in with Cumulus ID again to open your Drive.");
+        // A renewal can fail on a network blip or a 5xx: keep trying, so the view comes
+        // back by itself instead of staying dead until a reload.
+        if (!first) {
+          lapsed = true;
+          timer = setTimeout(() => void renew(false), 30_000);
+        }
         return;
       }
       setToken(found.token);
+      if (lapsed) {
+        lapsed = false;
+        setNotice("");
+      }
       if (first) await load(found.token, "files", null);
       timer = setTimeout(() => void renew(false), refreshDelay(found.expiresAt));
     };
@@ -173,25 +195,40 @@ function CloudDriveView() {
       headers["x-cumulus-sealed-name"] = await sealName(key, `${folder}${file.name}`);
     }
     headers["content-type"] = media;
-    const response = await fetch(driveObjectUrl(DRIVE_BUCKET, objectKey), { method: "PUT", headers, body: new Blob([toArrayBuffer(body)]) });
+    // A dropped connection is a refused upload, not a notice stuck on "Uploading"
+    // (and, in a folder upload, not the end of the remaining files).
+    const response = await fetch(driveObjectUrl(DRIVE_BUCKET, objectKey), { method: "PUT", headers, body: new Blob([toArrayBuffer(body)]) }).catch(() => null);
+    if (!response) {
+      setNotice("That upload was refused.");
+      return;
+    }
     setNotice(response.ok ? `${file.name} is stored.` : "That upload was refused.");
     if (response.ok) await load(token, view, key);
   }
 
-  async function downloadBytes(objectKey: string) {
+  async function downloadBytes(objectKey: string, name = "", previewClass: string | null = null) {
     if (!token) return null;
     const response = await fetch(driveObjectUrl(DRIVE_BUCKET, objectKey), { headers: driveHeaders(token, "drive.read") });
     if (!response.ok) return null;
     const bytes = new Uint8Array(await response.arrayBuffer());
     const type = response.headers.get("content-type") || "application/octet-stream";
-    if (key && (type === SEAL_MEDIA_TYPE || (bytes[0] === 0x43 && bytes[1] === 0x4d))) {
-      return { bytes: await openContent(key, bytes), type: "application/octet-stream" };
+    // Sealed: the declared type, or the full CMLS v1 header (a plain file that merely
+    // starts with "CM" is not sealed). A file that will not open is a failed download.
+    const sealed = type === SEAL_MEDIA_TYPE || (bytes.length > 4 && bytes[0] === 0x43 && bytes[1] === 0x4d && bytes[2] === 0x4c && bytes[3] === 0x53 && bytes[4] === 1);
+    if (key && sealed) {
+      try {
+        // The server only saw the sealed type: take the opened type from the name so
+        // sealed PDFs and videos preview (script-capable types stay octet-stream).
+        return { bytes: await openContent(key, bytes), type: openedMediaType(name, previewClass) };
+      } catch {
+        return null;
+      }
     }
     return { bytes, type };
   }
 
   async function download(object: Listed) {
-    const file = await downloadBytes(object.object_key);
+    const file = await downloadBytes(object.object_key, object.label, object.preview_class ?? null);
     if (!file) {
       setNotice("Download failed.");
       return;
@@ -200,7 +237,7 @@ function CloudDriveView() {
   }
 
   async function openPreview(object: Listed) {
-    const file = await downloadBytes(object.object_key);
+    const file = await downloadBytes(object.object_key, object.label, object.preview_class ?? null);
     if (!file) {
       setNotice("Preview failed.");
       return;
@@ -213,6 +250,13 @@ function CloudDriveView() {
 
   async function share(objectKey: string) {
     if (!token) return;
+    // Number("abc") is NaN, which JSON turns into null: the server would read that as
+    // "no limit" and issue an unlimited link. Refuse anything but a positive whole number.
+    const limit = maxDownloads.trim() ? Number(maxDownloads) : undefined;
+    if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) {
+      setNotice("Could not create a share link.");
+      return;
+    }
     const response = await fetch(`${DRIVE_API}/v1/shares`, {
       method: "POST",
       headers: { ...driveHeaders(token, "drive.share"), "content-type": "application/json" },
@@ -221,7 +265,7 @@ function CloudDriveView() {
         key: objectKey,
         ttlSeconds: 900,
         password: sharePassword || undefined,
-        maxDownloads: maxDownloads ? Number(maxDownloads) : undefined,
+        maxDownloads: limit,
       }),
     });
     if (!response.ok) {
@@ -406,6 +450,7 @@ interface DriveFile {
   mediaType: string;
   displayName: string;
   status: string;
+  starred?: boolean;
 }
 
 interface ShareRow {
@@ -429,16 +474,17 @@ function SessionDriveView() {
 
   async function refresh(next: CryptoKey | null = driveKey, nextView = listView) {
     const query = nextView === "files" ? "" : `?view=${nextView}`;
-    const response = await fetch(`/api/drive/objects${query}`, { credentials: "include" });
-    const body = (await response.json()) as {
+    const response = await fetch(`/api/drive/objects${query}`, { credentials: "include" }).catch(() => null);
+    const body = ((await response?.json().catch(() => null)) ?? {}) as {
       objects?: DriveFile[];
       quota?: { bytesStored: number; quotaBytes: number };
       message?: string;
       error?: string;
     };
-    if (!response.ok) {
+    if (!response || !response.ok) {
       setNotice(body.message ?? body.error ?? "Drive is unavailable");
-      setSignedIn(false);
+      // Only a refused session means signed out; a 5xx or a dropped connection does not.
+      if (response?.status === 401) setSignedIn(false);
       return;
     }
     setSignedIn(true);
@@ -462,6 +508,8 @@ function SessionDriveView() {
   // Back from Cumulus ID the session cookie is already set, so look for files at once.
   useEffect(() => {
     void refresh().catch(() => setSignedIn(false));
+    // Mount-only: refresh is re-created every render and must not re-trigger this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Cumulus ID never gives this page a password, so sealing uses a separate Drive passphrase
@@ -491,14 +539,17 @@ function SessionDriveView() {
       headers: {
         "content-type": media,
         "idempotency-key": crypto.randomUUID(),
-        "x-display-name": displayName,
+        // Percent-encoded: browsers refuse header values outside Latin-1 (e.g. Cyrillic file names).
+        "x-display-name": encodeURIComponent(displayName),
+        "x-display-name-encoding": "uri",
         "x-preview-class": previewClassFor(file.type || "application/octet-stream", file.name),
       },
       body: payload,
-    });
-    const body = (await response.json()) as { message?: string; error?: string };
-    if (!response.ok) setNotice(body.message ?? body.error ?? "Upload failed");
-    await refresh();
+    }).catch(() => null);
+    // A network error or a reply that is not JSON (e.g. a proxy's HTML 413) still tells the person.
+    const body = response ? ((await response.json().catch(() => ({}))) as { message?: string; error?: string }) : {};
+    if (!response?.ok) setNotice(body.message ?? body.error ?? "Upload failed");
+    await refresh().catch(() => undefined);
   }
 
   async function sessionOp(op: string, fields: Record<string, unknown>) {
@@ -522,13 +573,27 @@ function SessionDriveView() {
       setNotice("Download failed");
       return;
     }
-    const blob = await response.blob();
+    let blob = await response.blob();
+    if ((response.headers.get("content-type") ?? "").startsWith(SEAL_MEDIA_TYPE)) {
+      // Sealed in this browser: hand back the plaintext, never the ciphertext under the real name.
+      if (!driveKey) {
+        setNotice("Download failed");
+        return;
+      }
+      try {
+        blob = new Blob([toArrayBuffer(await openContent(driveKey, new Uint8Array(await blob.arrayBuffer())))]);
+      } catch {
+        setNotice("Download failed");
+        return;
+      }
+    }
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
     link.download = filename;
     link.click();
-    URL.revokeObjectURL(url);
+    // Revoking in the same tick can cancel the download in some browsers.
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
 
   async function remove(id: string) {
@@ -553,7 +618,12 @@ function SessionDriveView() {
   }
 
   async function revoke(objectId: string, shareId: string) {
-    await fetch(`/api/drive/shares/${shareId}`, { method: "DELETE", credentials: "include" });
+    // Show the link as revoked only once the server has revoked it.
+    const response = await fetch(`/api/drive/shares/${shareId}`, { method: "DELETE", credentials: "include" }).catch(() => null);
+    if (!response || !response.ok) {
+      setNotice(response ? await refusalReason(response, "Revoke failed") : "Revoke failed");
+      return;
+    }
     setShares((current) => ({
       ...current,
       [objectId]: (current[objectId] ?? []).map((item) =>
@@ -664,7 +734,7 @@ function SessionDriveView() {
                   <button className="btn" type="button" onClick={() => sessionOp(listView === "trash" ? "restore" : "trash", { id: file.id })}>
                     {listView === "trash" ? "Restore" : "Trash"}
                   </button>
-                  <button className="btn" type="button" onClick={() => sessionOp("star", { id: file.id, starred: true })}>
+                  <button className="btn" type="button" onClick={() => sessionOp("star", { id: file.id, starred: !file.starred })}>
                     Star
                   </button>
                   <button className="btn" type="button" onClick={() => remove(file.id)}>

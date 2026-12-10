@@ -212,6 +212,15 @@ function present(row: ObjectRow): StoredObject {
 
 const OBJECT_COLUMNS = `id, owner_user_id, byte_size, media_type, sha256, display_name, object_key, status, idempotency_key, created_at, folder_id, trashed_at, starred, version_group, version_number, is_current, preview_class`;
 
+/** 404 unless `folderId` is a folder this user owns and has not put in the trash. */
+async function assertOwnLiveFolder(tx: Queryable, folderId: string, userId: string) {
+  const folder = await tx.query(
+    "select id from drive_folder where id = $1 and owner_user_id = $2 and trashed_at is null",
+    [folderId, userId],
+  );
+  if (folder.rows.length === 0) throw new DriveError(404, "not_found");
+}
+
 async function placeObject(
   tx: Queryable,
   input: { userId: string; folderId?: string | null; versionOf?: string | null; previewClass?: string | null },
@@ -233,7 +242,8 @@ async function placeObject(
        where owner_user_id = $1 and status in ('pending', 'stored') and (id = $2 or version_group = $2)`,
       [input.userId, group],
     );
-    if ((counted.rows[0]?.n ?? 0) > 20) throw new DriveError(409, "version_limit");
+    // `counted` is the versions already stored; the new one would make it one more. Cap: 20 in all.
+    if ((counted.rows[0]?.n ?? 0) >= 20) throw new DriveError(409, "version_limit");
     const max = await tx.query<{ n: number }>(
       `select coalesce(max(version_number), 1)::int as n from drive_object
        where owner_user_id = $1 and (id = $2 or version_group = $2)`,
@@ -245,6 +255,8 @@ async function placeObject(
       [input.userId, group],
     );
     const folderId = input.folderId === undefined ? prior.folder_id : input.folderId;
+    // A folder named by the caller must be theirs and live, same as a first upload (below).
+    if (input.folderId) await assertOwnLiveFolder(tx, input.folderId, input.userId);
     await tx.query(
       `update drive_object
        set version_group = $2, version_number = $3, is_current = true, folder_id = $4, preview_class = $5
@@ -254,13 +266,7 @@ async function placeObject(
     return;
   }
   const folderId = input.folderId ?? null;
-  if (folderId) {
-    const folder = await tx.query(
-      "select id from drive_folder where id = $1 and owner_user_id = $2 and trashed_at is null",
-      [folderId, input.userId],
-    );
-    if (folder.rows.length === 0) throw new DriveError(404, "not_found");
-  }
+  if (folderId) await assertOwnLiveFolder(tx, folderId, input.userId);
   if (folderId || preview) {
     await tx.query("update drive_object set folder_id = $2, preview_class = $3 where id = $1", [
       id,
@@ -560,6 +566,40 @@ export async function listShares(userId: string, objectId: string) {
   }));
 }
 
+/**
+ * SQL condition: no folder above `o` (its own folder, that folder's parent, and so on) is in the
+ * trash. A trashed folder hides everything below it, not just its direct children.
+ */
+/** SQL predicate on alias `o`: no folder above the object (at any depth) is in the trash. */
+export const NO_TRASHED_ANCESTOR = `not exists (
+       with recursive up(id, parent_id, trashed_at) as (
+         select id, parent_id, trashed_at from drive_folder where id = o.folder_id
+         union
+         select p.id, p.parent_id, p.trashed_at from drive_folder p join up on p.id = up.parent_id
+       ) select 1 from up where trashed_at is not null)`;
+
+/**
+ * Wrong share-password guesses per share, in this process (Drive runs as one Node process). After
+ * SHARE_PASSWORD_MAX_FAILURES wrong guesses the link refuses further tries until the window ends, so
+ * a short password cannot be brute-forced through the link.
+ */
+const SHARE_PASSWORD_MAX_FAILURES = 10;
+const SHARE_PASSWORD_WINDOW_MS = 15 * 60 * 1000;
+const passwordFailures = new Map<string, { count: number; until: number }>();
+
+function notePasswordFailure(shareId: string): void {
+  const now = Date.now();
+  const current = passwordFailures.get(shareId);
+  if (!current || current.until <= now) {
+    if (passwordFailures.size > 10_000) {
+      for (const [id, entry] of passwordFailures) if (entry.until <= now) passwordFailures.delete(id);
+    }
+    passwordFailures.set(shareId, { count: 1, until: now + SHARE_PASSWORD_WINDOW_MS });
+  } else {
+    current.count += 1;
+  }
+}
+
 export async function readShared(token: string, password?: string): Promise<{ meta: StoredObject; bytes: Uint8Array }> {
   if (!token || token.length < 20) throw new DriveError(404, "not_found");
   const { store } = await ready();
@@ -571,20 +611,36 @@ export async function readShared(token: string, password?: string): Promise<{ me
             o.status, o.idempotency_key, o.created_at, s.id as share_id, s.password_hash, s.max_downloads, s.download_count
      from drive_share s
      join drive_object o on o.id = s.object_id
-     where s.token_hash = $1 and s.revoked_at is null and s.expires_at > now() and o.status = 'stored'`,
+     where s.token_hash = $1 and s.revoked_at is null and s.expires_at > now() and o.status = 'stored'
+       -- A file in the trash (directly or via any folder above it) stops serving its links; restoring brings them back.
+       and o.trashed_at is null and ${NO_TRASHED_ANCESTOR}`,
     [tokenHash(token)],
   );
   const row = found.rows[0];
   if (!row) throw new DriveError(404, "not_found");
   if (row.password_hash) {
-    if (!password || !(await passwordMatches(password, row.password_hash))) {
-      throw new DriveError(401, "password_required");
+    const attempts = passwordFailures.get(row.share_id);
+    if (attempts && attempts.until > Date.now() && attempts.count >= SHARE_PASSWORD_MAX_FAILURES) {
+      throw new DriveError(429, "too_many_attempts");
     }
+    // Only guesses count; asking without a password is how a viewer learns one is needed.
+    // The guess is counted before the (slow) scrypt check, so a burst of parallel guesses cannot
+    // all pass the limit above before any of them is recorded; a right one clears the count.
+    if (!password) throw new DriveError(401, "password_required");
+    notePasswordFailure(row.share_id);
+    if (!(await passwordMatches(password, row.password_hash))) throw new DriveError(401, "password_required");
+    passwordFailures.delete(row.share_id);
   }
   if (row.max_downloads != null && row.download_count >= row.max_downloads) {
     throw new DriveError(403, "download_limit");
   }
-  await pg.query("update drive_share set download_count = download_count + 1 where id = $1", [row.share_id]);
+  // Count and check in one statement, so concurrent requests cannot all pass a stale limit check.
+  const counted = await pg.query(
+    `update drive_share set download_count = download_count + 1
+     where id = $1 and (max_downloads is null or download_count < max_downloads) returning id`,
+    [row.share_id],
+  );
+  if (counted.rows.length === 0) throw new DriveError(403, "download_limit");
   const bytes = await store.get(row.object_key);
   await audit(pg, row.owner_user_id, "share_download", row.id, row.share_id);
   return { meta: present(row), bytes };
@@ -621,7 +677,8 @@ async function grantedObject(db: Queryable, userId: string, objectId: string): P
      from drive_object o
      join drive_grant g on (g.object_id = o.id or (g.folder_id is not null and g.folder_id = o.folder_id))
      where o.id = $1 and o.status = 'stored' and o.trashed_at is null and g.revoked_at is null
-       and (g.grantee_user_id = $2 or ($3 <> '' and g.grantee_label = $3) or ($4 <> '' and g.grantee_label = $4))`,
+       and ${NO_TRASHED_ANCESTOR}
+       and (g.grantee_user_id = $2 or ($3 <> '' and lower(g.grantee_label) = lower($3)) or ($4 <> '' and g.grantee_label = $4))`,
     [objectId, userId, email, cid],
   );
   return found.rows[0];

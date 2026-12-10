@@ -95,3 +95,19 @@ test("cid verifier rejects signed-out tokens and missing CIDs, and keeps bootstr
   assert.equal(bootstrap.kind, "bootstrap");
   assert.throws(() => createCidVerifier({ issuer: "http://id.example.test" }), /https/);
 });
+
+test("cid verifier does not serve a cached answer after the token expires", async () => {
+  const { jwks, sign } = await issuerKeys();
+  let clock = Date.now();
+  const verifier = createCidVerifier({
+    issuer: ISSUER,
+    jwks,
+    cacheMs: 60_000,
+    now: () => clock,
+    fetchImpl: async () => json(200, { sub: CID }),
+  });
+  const token = await sign({ exp: Math.floor(clock / 1000) + 5 });
+  assert.equal((await verifier(token)).cid, CID);
+  clock += 10_000; // past exp, still inside cacheMs
+  await assert.rejects(() => verifier(token), /rejected/);
+});

@@ -30,6 +30,24 @@ function fail(err: unknown): Response {
   return json(500, { error: "store_failed", message: "store_failed" });
 }
 
+/**
+ * Read a request body as a JSON object. Malformed JSON, a non-object value
+ * (null, an array, a number) or an oversized body is a 400/413, never a 500.
+ */
+export async function readJsonObject(request: Request, maxBytes: number): Promise<Record<string, unknown>> {
+  // Counted in bytes while streaming: a chunked body has no content-length to check up front, and
+  // string length counts UTF-16 units, not bytes.
+  const raw = new TextDecoder().decode(await readUpTo(request, maxBytes));
+  let value: unknown;
+  try {
+    value = JSON.parse(raw || "{}");
+  } catch {
+    throw new DriveError(400, "bad_json");
+  }
+  if (value === null || typeof value !== "object" || Array.isArray(value)) throw new DriveError(400, "bad_json");
+  return value as Record<string, unknown>;
+}
+
 function assertRequest(request: Request): void {
   const site = request.headers.get("sec-fetch-site");
   if (!site || site === "same-origin" || site === "none") return;
@@ -53,12 +71,19 @@ async function userId(request: Request): Promise<string> {
 }
 
 async function readBounded(request: Request): Promise<Uint8Array> {
+  if (!request.body) throw new DriveError(400, "empty_body");
+  const out = await readUpTo(request, 26_214_400);
+  if (out.byteLength === 0) throw new DriveError(400, "empty_body");
+  return out;
+}
+
+/** The body as bytes, 413 as soon as it passes `cap` (declared or streamed). No body is empty. */
+async function readUpTo(request: Request, cap: number): Promise<Uint8Array> {
   const declared = request.headers.get("content-length");
-  const cap = 26_214_400;
   if (declared && /^\d+$/.test(declared) && Number(declared) > cap) {
     throw new DriveError(413, "too_large");
   }
-  if (!request.body) throw new DriveError(400, "empty_body");
+  if (!request.body) return new Uint8Array(0);
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -72,7 +97,6 @@ async function readBounded(request: Request): Promise<Uint8Array> {
     }
     chunks.push(step.value);
   }
-  if (total === 0) throw new DriveError(400, "empty_body");
   const out = new Uint8Array(total);
   let offset = 0;
   for (const chunk of chunks) {
@@ -82,14 +106,40 @@ async function readBounded(request: Request): Promise<Uint8Array> {
   return out;
 }
 
+/**
+ * `attachment` with an ASCII `filename` and the real name in `filename*` (RFC 6266/5987). Header
+ * values must be bytes, so a name such as "отчёт.txt" in a plain `filename` made the download throw.
+ */
+export function contentDisposition(name: string): string {
+  const safe = sanitizeDisplayName(name).replace(/["\r\n\\]/g, "");
+  const ascii = safe.replace(/[^\x20-\x7e]/g, "_");
+  if (ascii === safe) return `attachment; filename="${safe}"`;
+  const encoded = encodeURIComponent(safe).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
+}
+
+/**
+ * X-Display-Name. Header values must be bytes, so the console percent-encodes the name and says so
+ * with `X-Display-Name-Encoding: uri` (a raw "отчёт.txt" made the browser refuse to send the upload).
+ * Without that header the value is taken as is.
+ */
+function headerDisplayName(request: Request): string | null {
+  const raw = request.headers.get("x-display-name");
+  if (raw === null || request.headers.get("x-display-name-encoding")?.trim().toLowerCase() !== "uri") return raw;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    throw new DriveError(400, "bad_display_name");
+  }
+}
+
 function attachment(name: string, mediaType: string, bytes: Uint8Array): Response {
-  const safe = sanitizeDisplayName(name).replace(/["\r\n]/g, "");
   const body = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
   return new Response(body, {
     status: 200,
     headers: {
       "content-type": mediaType,
-      "content-disposition": `attachment; filename="${safe}"`,
+      "content-disposition": contentDisposition(name),
       "x-content-type-options": "nosniff",
       "cache-control": "private, no-store",
     },
@@ -107,7 +157,7 @@ export async function postObject(request: Request): Promise<Response> {
       userId: owner,
       bytes,
       mediaType: request.headers.get("content-type")?.split(";")[0]?.trim() ?? "",
-      displayName: acceptDisplayName(request.headers.get("x-display-name")),
+      displayName: acceptDisplayName(headerDisplayName(request)),
       idempotencyKey: request.headers.get("idempotency-key")?.trim() ?? "",
       folderId: folder || null,
       versionOf: versionOf || null,
@@ -170,12 +220,9 @@ export async function removeObject(request: Request, objectId: string): Promise<
 export async function postShare(request: Request, objectId: string): Promise<Response> {
   try {
     const owner = await userId(request);
-    const body = (await request.json()) as {
-      consent?: unknown;
-      expiresInSeconds?: unknown;
-      password?: unknown;
-      maxDownloads?: unknown;
-    };
+    const body = await readJsonObject(request, 64 * 1024);
+    // A password that is not text (e.g. a number) must not quietly create an unprotected link.
+    if (body.password != null && typeof body.password !== "string") throw new DriveError(400, "bad_password");
     const created = await createShare({
       userId: owner,
       objectId,

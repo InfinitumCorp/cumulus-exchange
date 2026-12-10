@@ -19,7 +19,7 @@ function num(value) {
 }
 
 function assertBucket(bucket) {
-  if (!BUCKET.test(bucket) || bucket.includes("..")) {
+  if (typeof bucket !== "string" || !BUCKET.test(bucket) || bucket.includes("..")) {
     throw new HttpError(400, "InvalidBucketName", "Bucket name is not allowed");
   }
 }
@@ -66,7 +66,11 @@ export function createDrive(options) {
   const db = options.db;
   const storage = options.storage;
   const now = options.now ?? (() => new Date());
-  const metrics = options.metrics;
+  // Wrong share-password guesses per link (this process). Links live at most 900 s, but a short
+  // password could still be guessed at request speed; 10 wrong tries lock the link for 15 minutes.
+  const passwordFailures = new Map();
+  const PASSWORD_MAX_FAILURES = 10;
+  const PASSWORD_WINDOW_MS = 15 * 60 * 1000;
 
   async function putObject(tenant, bucket, objectKey, plaintext, contentType, extras = {}) {
     assertBucket(bucket);
@@ -214,6 +218,7 @@ export function createDrive(options) {
 
   async function deleteObject(tenant, bucket, objectKey) {
     let blobId = null;
+    let versionBlobs = [];
     await db.transaction(async (q) => {
       const rows = await q(
         "select * from objects where tenant_id = $1 and bucket = $2 and object_key = $3",
@@ -234,13 +239,32 @@ export function createDrive(options) {
         bucket,
         objectKey,
       ]);
+      // Grants go with the file: a new upload under the same key must not reach an old grantee.
+      await q("delete from grants where tenant_id = $1 and bucket = $2 and object_key = $3", [
+        tenant.id,
+        bucket,
+        objectKey,
+      ]);
+      // Kept versions count toward used_bytes; release them and their blobs too.
+      const versions = await q(
+        "select blob_id, size_bytes from versions where tenant_id = $1 and bucket = $2 and object_key = $3",
+        [tenant.id, bucket, objectKey],
+      );
+      versionBlobs = versions.map((row) => row.blob_id).filter((id) => id && id !== blobId);
+      const versionBytes = versions.reduce((sum, row) => sum + num(row.size_bytes), 0);
+      await q("delete from versions where tenant_id = $1 and bucket = $2 and object_key = $3", [
+        tenant.id,
+        bucket,
+        objectKey,
+      ]);
       await q("update tenants set used_bytes = $2, used_objects = $3 where id = $1", [
         tenant.id,
-        num(current.used_bytes) - num(existing.size_bytes),
+        Math.max(0, num(current.used_bytes) - num(existing.size_bytes) - versionBytes),
         num(current.used_objects) - 1,
       ]);
     });
     if (blobId) await storage.delete(tenant.id, blobId).catch(() => undefined);
+    for (const id of new Set(versionBlobs)) await storage.delete(tenant.id, id).catch(() => undefined);
   }
 
   async function createShare(tenant, bucket, objectKey, ttlSeconds, extra = {}) {
@@ -299,13 +323,41 @@ export function createDrive(options) {
     if (Date.parse(share.expires_at) !== expNumber * 1000) {
       throw new HttpError(403, "AccessDenied", "Share link is not valid");
     }
-    if (share.password_hash && !sharePasswordMatches(password, share.password_hash)) {
-      throw new HttpError(401, "PasswordRequired", "Share password is required");
+    if (share.password_hash) {
+      const at = now().getTime();
+      const tries = passwordFailures.get(shareId);
+      if (tries && tries.until > at && tries.count >= PASSWORD_MAX_FAILURES) {
+        throw new HttpError(429, "TooManyAttempts", "Too many wrong passwords; try again later");
+      }
+      if (!sharePasswordMatches(password, share.password_hash)) {
+        // Only wrong guesses count; asking without a password is how a viewer learns one is needed.
+        if (password) {
+          if (!tries || tries.until <= at) {
+            if (passwordFailures.size > 10_000) {
+              for (const [id, entry] of passwordFailures) if (entry.until <= at) passwordFailures.delete(id);
+            }
+            passwordFailures.set(shareId, { count: 1, until: at + PASSWORD_WINDOW_MS });
+          } else {
+            tries.count += 1;
+          }
+        }
+        throw new HttpError(401, "PasswordRequired", "Share password is required");
+      }
+      passwordFailures.delete(shareId);
     }
     if (share.max_downloads != null && num(share.download_count) >= num(share.max_downloads)) {
       throw new HttpError(403, "DownloadLimit", "Share download limit was reached");
     }
-    await db.query("update shares set download_count = download_count + 1 where id = $1", [share.id]);
+    // A file in the trash stops serving its links; restoring it brings them back. Checked before
+    // counting, so a refused request does not use up a download.
+    const target = await db.getObject(share.tenant_id, share.bucket, share.object_key);
+    if (!target || target.trashed_at) throw new HttpError(404, "NoSuchKey", "Object not found");
+    // Count and check in one statement, so concurrent requests cannot all pass a stale limit check.
+    const claimed = await db.query(
+      "update shares set download_count = download_count + 1 where id = $1 and (max_downloads is null or download_count < max_downloads) returning id",
+      [share.id],
+    );
+    if (!claimed[0]) throw new HttpError(403, "DownloadLimit", "Share download limit was reached");
     return readObject(share.tenant_id, share.bucket, share.object_key);
   }
 
@@ -337,6 +389,20 @@ export function createDrive(options) {
   };
 }
 
+/**
+ * Headers for stored file bytes. The stored content type is whatever the uploader sent, so only
+ * types that cannot run script are served inline; anything else (text/html, image/svg+xml, XML, JS)
+ * is a download, and nosniff stops the browser from guessing its way back to HTML.
+ */
+const INLINE_TYPES = /^(image\/(png|jpeg|gif|webp|avif)|application\/pdf|text\/plain|text\/csv|application\/json|video\/(mp4|webm)|audio\/(mpeg|ogg|wav|webm|mp4))$/;
+
+export function fileHeaders(contentType) {
+  const type = String(contentType || "").split(";")[0].trim().toLowerCase();
+  const headers = { "content-type": contentType || "application/octet-stream", "x-content-type-options": "nosniff" };
+  if (!INLINE_TYPES.test(type)) headers["content-disposition"] = "attachment";
+  return headers;
+}
+
 function send(res, status, body, headers = {}) {
   const payload = Buffer.isBuffer(body) ? body : Buffer.from(body);
   res.writeHead(status, { "content-length": String(payload.length), ...headers });
@@ -347,7 +413,7 @@ function sendJson(res, status, value) {
   send(res, status, JSON.stringify(value), { "content-type": "application/json; charset=utf-8" });
 }
 
-function readBody(req, limit) {
+function readBody(req, limit, message = "Object exceeds the per-file cap") {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
@@ -357,7 +423,7 @@ function readBody(req, limit) {
       size += chunk.length;
       if (size > limit) {
         failed = true;
-        reject(new HttpError(413, "EntityTooLarge", "Object exceeds the per-file cap"));
+        reject(new HttpError(413, "EntityTooLarge", message));
         return;
       }
       chunks.push(chunk);
@@ -371,15 +437,40 @@ function readBody(req, limit) {
   });
 }
 
+/** A JSON object body (empty means {}); anything else is the caller's mistake, so a 400, not a 500. */
+async function readJson(req) {
+  const text = (await readBody(req, 1_048_576, "Request body is too large")).toString("utf8");
+  if (!text.trim()) return {};
+  let value;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw new HttpError(400, "InvalidJson", "Request body is not valid JSON");
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new HttpError(400, "InvalidJson", "Request body must be a JSON object");
+  }
+  return value;
+}
+
+/** decodeURIComponent, with a malformed escape (e.g. "%E0%A4%A") as a 400. */
+function decodePart(part) {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    throw new HttpError(400, "InvalidObjectName", "Path is not valid percent-encoding");
+  }
+}
+
 function objectPath(pathname) {
   const prefix = "/v1/objects/";
   if (!pathname.startsWith(prefix)) return null;
   const rest = pathname.slice(prefix.length);
   const slash = rest.indexOf("/");
-  if (slash === -1) return { bucket: decodeURIComponent(rest), key: null };
+  if (slash === -1) return { bucket: decodePart(rest), key: null };
   return {
-    bucket: decodeURIComponent(rest.slice(0, slash)),
-    key: decodeURIComponent(rest.slice(slash + 1)),
+    bucket: decodePart(rest.slice(0, slash)),
+    key: decodePart(rest.slice(slash + 1)),
   };
 }
 
@@ -437,6 +528,10 @@ async function route(drive, options, req, res, url) {
     return ready ? 200 : 503;
   }
   if (req.method === "GET" && url.pathname === "/metrics") {
+    if (!options.metrics) {
+      sendJson(res, 404, { error: "not_found" });
+      return 404;
+    }
     const counts = await drive.db.counts();
     options.metrics?.set("cumulus_tenants", counts.tenants);
     options.metrics?.set("cumulus_objects", counts.objects);
@@ -464,13 +559,13 @@ async function route(drive, options, req, res, url) {
       url.searchParams.get("sig"),
       url.searchParams.get("password") || (Array.isArray(passwordHeader) ? passwordHeader[0] : passwordHeader),
     );
-    send(res, 200, body.plaintext, { "content-type": body.contentType });
+    send(res, 200, body.plaintext, fileHeaders(body.contentType));
     return 200;
   }
   if (req.method === "POST" && url.pathname === "/v1/tenants") {
     const principal = await authenticate(req, { ...options, allowBootstrap: true });
     if (principal.kind !== "bootstrap") throw new HttpError(403, "AccessDenied", "Bootstrap token required");
-    const payload = JSON.parse((await readBody(req, 1_048_576)).toString("utf8") || "{}");
+    const payload = await readJson(req);
     if (!NAME.test(payload.name || "") || !CID.test(payload.cid || "")) {
       throw new HttpError(400, "InvalidTenant", "Tenant name and cid are required");
     }
@@ -522,7 +617,7 @@ async function route(drive, options, req, res, url) {
   if (req.method === "POST" && url.pathname === "/v1/shares") {
     requirePurpose(principal, purposeValue, "share.create");
     const tenant = await tenantFromCid(drive.db, principal.cid);
-    const payload = JSON.parse((await readBody(req, 1_048_576)).toString("utf8") || "{}");
+    const payload = await readJson(req);
     const share = await drive.createShare(tenant, payload.bucket, payload.key, payload.ttlSeconds, {
       password: payload.password,
       maxDownloads: payload.maxDownloads,
@@ -534,8 +629,8 @@ async function route(drive, options, req, res, url) {
   if (req.method === "DELETE" && url.pathname.startsWith("/v1/shares/")) {
     requirePurpose(principal, purposeValue, "share.revoke");
     const tenant = await tenantFromCid(drive.db, principal.cid);
-    await drive.revokeShare(tenant, decodeURIComponent(url.pathname.slice("/v1/shares/".length)));
-    sendJson(res, 204, Buffer.alloc(0));
+    await drive.revokeShare(tenant, decodePart(url.pathname.slice("/v1/shares/".length)));
+    send(res, 204, Buffer.alloc(0));
     return 204;
   }
 
@@ -546,7 +641,7 @@ async function route(drive, options, req, res, url) {
     const tenant = await tenantFromCid(drive.db, principal.cid);
     const payload = reading
       ? Object.fromEntries(url.searchParams)
-      : JSON.parse((await readBody(req, 1_048_576)).toString("utf8") || "{}");
+      : await readJson(req);
     const result = await runParity(drive, tenant, payload);
     sendJson(res, result.status, result.body);
     return result.status;
@@ -572,7 +667,7 @@ async function route(drive, options, req, res, url) {
       body = await readGranted(drive, principal.cid, located.bucket, located.key);
       if (!body) throw error;
     }
-    send(res, 200, body.plaintext, { "content-type": body.contentType, etag: `"${sha256(body.plaintext)}"` });
+    send(res, 200, body.plaintext, { ...fileHeaders(body.contentType), etag: `"${sha256(body.plaintext)}"` });
     return 200;
   }
   if (req.method === "PUT" && located.key !== null) {

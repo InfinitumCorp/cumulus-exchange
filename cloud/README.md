@@ -84,6 +84,6 @@ Do not point these at the live project unless that swap has been explicitly appr
 - `CUMULUS_PUBLIC_BASE_URL` (optional; derived from the Drive host, `https://drive.cumuluscloud.app`)
 - `CUMULUS_CORS_ORIGINS` (optional exact origins; no wildcard)
 
-A CID string is not a credential. Callers need a JWT bound to a tenant, plus `x-cumulus-purpose` (`drive.read`, `drive.write`, or `drive.share`). Cumulus://ID mode (the default) requires an ES256 `at+jwt` access token for one of `CID_AUDIENCES` whose session `/userinfo` still accepts, and uses its `sub` as the tenant. Keycloak mode requires an RS256 token whose `cid` claim is present. The Edge Function requires an Auth token whose `sub` has a row in `cumulus.identities`. The Node Supabase verifier, which is not the Worker path, still requires `app_metadata.cid`.
+A CID string is not a credential. Callers need a JWT bound to a tenant, plus `x-cumulus-purpose` (`drive.read`, `drive.write`, or `drive.share`). Cumulus://ID mode (the default) requires an ES256 `at+jwt` access token for one of `CID_AUDIENCES` whose session `/userinfo` still accepts, and uses its `sub` as the tenant. Keycloak mode requires an RS256 token with an `exp` whose `cid` claim is present. The Edge Function requires an Auth token whose `sub` has a row in `cumulus.identities`. The Node Supabase verifier, which is not the Worker path, still requires `app_metadata.cid`.
 
 The live Supabase hostname and project ref are refused unless `CUMULUS_ALLOW_SUPABASE=I-understand-this-touches-prod`. That variable is not set anywhere in this repository.

@@ -82,6 +82,10 @@ describe("Cumulus://ID sign-in", () => {
       name: "alex",
     });
     assert.equal(cidUserInfo({ sub: "cid_2" }).emailVerified, false);
+    // An address the token marks unverified must not reach account linking by email.
+    const unverified = cidUserInfo({ sub: "cid_3", email: "victim@cumuluscloud.app", email_verified: false });
+    assert.equal(unverified.email, "cid_3@cumulus-id.invalid");
+    assert.equal(unverified.emailVerified, false);
   });
 });
 

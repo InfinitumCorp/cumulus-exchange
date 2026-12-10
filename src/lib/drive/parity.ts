@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { CUMULUS_ID_CREATE_PROVIDER_ID, CUMULUS_ID_PROVIDER_ID } from "@/lib/auth/cumulus-id";
 import { getPglite } from "@/lib/db";
 import { newObjectKey } from "@/lib/drive/blob-store";
 import { readDriveConfig } from "@/lib/drive/config";
@@ -13,6 +14,7 @@ import {
   deleteObject,
   readObject,
   uploadObject,
+  NO_TRASHED_ANCESTOR,
   type StoredObject,
 } from "@/lib/drive/service";
 
@@ -35,11 +37,6 @@ async function audit(actor: string, action: string, objectId: string | null) {
     "insert into drive_audit (id, actor_user_id, action, object_id, share_id) values ($1, $2, $3, $4, null)",
     [randomUUID(), actor, action, objectId],
   );
-}
-
-function requireUuid(value: unknown, code: string): string {
-  if (typeof value !== "string" || !UUID.test(value)) throw new DriveError(400, code);
-  return value;
 }
 
 export interface DriveFolder {
@@ -222,7 +219,7 @@ export async function createGrant(input: {
   if (!input.objectId && !input.folderId) throw new DriveError(400, "bad_target");
   const pg = await db();
   const owner = await labelsFor(input.userId);
-  if (grantee === owner.email || grantee === owner.cid) throw new DriveError(400, "bad_grantee");
+  if (grantee.toLowerCase() === owner.email.toLowerCase() || grantee === owner.cid) throw new DriveError(400, "bad_grantee");
   if (input.objectId) {
     const owned = await pg.query(
       "select id from drive_object where id = $1 and owner_user_id = $2 and status = 'stored'",
@@ -278,7 +275,16 @@ export async function listSharedWithMe(userId: string) {
      from drive_grant g
      left join drive_object o on o.id = g.object_id
      where g.revoked_at is null
-       and (g.grantee_user_id = $1 or ($2 <> '' and g.grantee_label = $2) or ($3 <> '' and g.grantee_label = $3))
+       and (g.grantee_user_id = $1 or ($2 <> '' and lower(g.grantee_label) = lower($2)) or ($3 <> '' and g.grantee_label = $3))
+       -- While the owner has the file or folder (or any folder above it) in the trash, the grant
+       -- reaches nothing, so it is not listed either; restoring brings it back.
+       and (g.object_id is null or (o.status = 'stored' and o.trashed_at is null and ${NO_TRASHED_ANCESTOR}))
+       and (g.folder_id is null or not exists (
+         with recursive up(id, parent_id, trashed_at) as (
+           select id, parent_id, trashed_at from drive_folder where id = g.folder_id
+           union
+           select p.id, p.parent_id, p.trashed_at from drive_folder p join up on p.id = up.parent_id
+         ) select 1 from up where trashed_at is not null))
      order by g.created_at desc`,
     [userId, who.email, who.cid],
   );
@@ -292,14 +298,40 @@ export async function listSharedWithMe(userId: string) {
   }));
 }
 
+/** Accounts whose `accountId` is a cid verified by Cumulus://ID (ID token checked at sign-in). */
+const VERIFIED_CID_PROVIDERS = [CUMULUS_ID_PROVIDER_ID, CUMULUS_ID_CREATE_PROVIDER_ID];
+
+/**
+ * Record the cid that pending grants addressed to a `cid_` handle resolve to.
+ * A handle is self-asserted only for people with no Cumulus://ID account here:
+ * someone signed in with Cumulus://ID may claim only their own verified cid, and a
+ * cid verified for another person can never be claimed (it would hand over every
+ * grant sent to it). A verified owner takes their cid back from an earlier claim.
+ */
 export async function setIdentity(userId: string, cid: string): Promise<{ cid: string }> {
   if (!CID.test(cid)) throw new DriveError(400, "bad_cid");
   const pg = await db();
-  await pg.query(
-    `insert into drive_identity (user_id, cid) values ($1, $2)
-     on conflict (user_id) do update set cid = excluded.cid`,
-    [userId, cid],
-  );
+  await pg.transaction(async (tx) => {
+    const verified = await tx.query<{ userId: string; accountId: string }>(
+      `select "userId" as "userId", "accountId" as "accountId" from "account"
+       where "providerId" = any($1::text[]) and ("accountId" = $2 or "userId" = $3)`,
+      [VERIFIED_CID_PROVIDERS, cid, userId],
+    );
+    const mine = verified.rows.filter((row) => row.userId === userId);
+    if (mine.length > 0 && !mine.some((row) => row.accountId === cid)) throw new DriveError(403, "cid_not_yours");
+    if (verified.rows.some((row) => row.userId !== userId && row.accountId === cid)) throw new DriveError(409, "cid_taken");
+    if (mine.length > 0) {
+      await tx.query("delete from drive_identity where cid = $1 and user_id <> $2", [cid, userId]);
+    } else {
+      const held = await tx.query("select 1 from drive_identity where cid = $1 and user_id <> $2", [cid, userId]);
+      if (held.rows.length > 0) throw new DriveError(409, "cid_taken");
+    }
+    await tx.query(
+      `insert into drive_identity (user_id, cid) values ($1, $2)
+       on conflict (user_id) do update set cid = excluded.cid`,
+      [userId, cid],
+    );
+  });
   return { cid };
 }
 
@@ -334,6 +366,7 @@ export async function listSessions(userId: string, currentToken: string | null) 
 }
 
 export async function revokeSession(userId: string, sessionId: string): Promise<void> {
+  if (!sessionId || sessionId.length > 200) throw new DriveError(400, "bad_session");
   const pg = await db();
   const updated = await pg.query(`delete from "session" where "id" = $1 and "userId" = $2 returning "id"`, [
     sessionId,
@@ -368,6 +401,11 @@ async function blobStore() {
   return { config, store: localBlobStore(root) };
 }
 
+/** Chunked uploads: cap rows per upload and unfinished uploads per person, so parts (not yet
+ * counted against quota) cannot fill the disk or the database. */
+const MAX_UPLOAD_PARTS = 10_000;
+const MAX_OPEN_UPLOADS = 16;
+
 export async function beginUpload(input: {
   userId: string;
   mediaType: string;
@@ -388,6 +426,7 @@ export async function beginUpload(input: {
   if (input.totalBytes > config.maxObjectBytes) throw new DriveError(413, "too_large");
   if (input.previewClass && !isPreviewClass(input.previewClass)) throw new DriveError(400, "bad_preview_class");
   const partsExpected = Math.ceil(input.totalBytes / input.partSize);
+  if (partsExpected > MAX_UPLOAD_PARTS) throw new DriveError(400, "bad_upload");
   const pg = await db();
   const existing = await pg.query<{ id: string; parts_expected: number; status: string }>(
     "select id, parts_expected, status from drive_upload where owner_user_id = $1 and idempotency_key = $2",
@@ -398,6 +437,11 @@ export async function beginUpload(input: {
     if (prior.status === "aborted") throw new DriveError(409, "upload_aborted");
     return { uploadId: prior.id, partsExpected: prior.parts_expected };
   }
+  const open = await pg.query<{ n: number | string }>(
+    "select count(*) as n from drive_upload where owner_user_id = $1 and status = 'open' and created_at > now() - interval '1 day'",
+    [input.userId],
+  );
+  if (Number(open.rows[0]?.n ?? 0) >= MAX_OPEN_UPLOADS) throw new DriveError(429, "too_many_uploads");
   const uploadId = randomUUID();
   await pg.query(
     `insert into drive_upload
@@ -441,6 +485,11 @@ export async function writeUploadPart(input: {
   const { store } = await blobStore();
   const partId = randomUUID();
   const objectKey = newObjectKey(input.userId, partId);
+  // A resent part replaces the earlier bytes; remember them so they are not left on disk.
+  const previous = await pg.query<{ object_key: string }>(
+    "select object_key from drive_upload_part where upload_id = $1 and part_number = $2",
+    [input.uploadId, input.partNumber],
+  );
   await store.put(objectKey, input.bytes);
   try {
     await pg.query(
@@ -452,6 +501,8 @@ export async function writeUploadPart(input: {
     await store.remove(objectKey).catch(() => undefined);
     throw err;
   }
+  const replaced = previous.rows[0]?.object_key;
+  if (replaced && replaced !== objectKey) await store.remove(replaced).catch(() => undefined);
   await audit(input.userId, "upload_part", null);
 }
 
@@ -530,7 +581,9 @@ export async function editorVersion(input: {
     `select g.owner_user_id from drive_grant g
      join drive_object o on o.id = g.object_id or o.folder_id = g.folder_id
      where o.id = $1 and g.role = 'editor' and g.revoked_at is null
-       and (g.grantee_user_id = $2 or ($3 <> '' and g.grantee_label = $3) or ($4 <> '' and g.grantee_label = $4))`,
+       and o.owner_user_id = g.owner_user_id and o.status = 'stored' and o.trashed_at is null
+       and ${NO_TRASHED_ANCESTOR}
+       and (g.grantee_user_id = $2 or ($3 <> '' and lower(g.grantee_label) = lower($3)) or ($4 <> '' and g.grantee_label = $4))`,
     [input.objectId, input.userId, who.email, who.cid],
   );
   const owner = grant.rows[0]?.owner_user_id;
@@ -557,18 +610,30 @@ export async function purgeOwned(userId: string, objectId: string): Promise<void
     [objectId, userId],
   );
   if (folder.rows.length > 0) {
-    const files = await pg.query<{ id: string }>(
-      "select id from drive_object where folder_id = $1 and owner_user_id = $2 and status in ('pending', 'stored')",
+    // The folder and every folder under it: subfolders reference their parent, so purging only
+    // the top folder failed on the foreign key and left the files below it behind.
+    const tree = await pg.query<{ id: string }>(
+      `with recursive tree(id) as (
+         select id from drive_folder where id = $1 and owner_user_id = $2
+         union
+         select f.id from drive_folder f join tree t on f.parent_id = t.id where f.owner_user_id = $2
+       ) select id from tree`,
       [objectId, userId],
+    );
+    const folderIds = tree.rows.map((row) => row.id);
+    const files = await pg.query<{ id: string }>(
+      "select id from drive_object where folder_id = any($1::text[]) and owner_user_id = $2 and status in ('pending', 'stored')",
+      [folderIds, userId],
     );
     for (const file of files.rows) await deleteObject(userId, file.id);
     // deleteObject() soft-deletes file rows but keeps folder_id set, and
-    // drive_grant holds a grant row that shares the folder_id, so the folder
-    // itself cannot be deleted until those references are unlinked.
+    // drive_grant holds a grant row that shares the folder_id, so the folders
+    // themselves cannot be deleted until those references are unlinked.
     await pg.transaction(async (tx) => {
-      await tx.query("update drive_object set folder_id = null where folder_id = $1", [objectId]);
-      await tx.query("delete from drive_grant where folder_id = $1", [objectId]);
-      await tx.query("delete from drive_folder where id = $1", [objectId]);
+      await tx.query("update drive_object set folder_id = null where folder_id = any($1::text[])", [folderIds]);
+      await tx.query("delete from drive_grant where folder_id = any($1::text[])", [folderIds]);
+      await tx.query("update drive_folder set parent_id = null where id = any($1::text[])", [folderIds]);
+      await tx.query("delete from drive_folder where id = any($1::text[])", [folderIds]);
     });
     return;
   }

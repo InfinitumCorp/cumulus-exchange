@@ -98,6 +98,31 @@ test("cloud plane trash, versions, password shares, grants, and deferred securit
   const limited = await call(fx.port, { path: `${link.url}&password=share-secret` });
   assert.equal(limited.status, 403);
 
+  // A trashed file stops serving its links (without using up a download); restoring brings them back.
+  const parity = (op) =>
+    call(fx.port, {
+      method: "POST",
+      path: "/v1/parity",
+      headers: { ...headersA, "content-type": "application/json" },
+      body: JSON.stringify({ op, bucket: "drive", key: "notes/a.txt" }),
+    });
+  const twiceShare = await call(fx.port, {
+    method: "POST",
+    path: "/v1/shares",
+    headers: { authorization: `Bearer ${tokenA}`, "x-cumulus-purpose": "drive.share", "content-type": "application/json" },
+    body: JSON.stringify({ bucket: "drive", key: "notes/a.txt", ttlSeconds: 60, maxDownloads: 2 }),
+  });
+  assert.equal(twiceShare.status, 201, twiceShare.body.toString("utf8"));
+  const twice = JSON.parse(twiceShare.body.toString("utf8"));
+  assert.equal((await parity("trash")).status, 200);
+  const whileTrashed = await call(fx.port, { path: twice.url });
+  assert.equal(whileTrashed.status, 404);
+  assert.equal(whileTrashed.body.toString("utf8").includes("one"), false);
+  assert.equal((await parity("restore")).status, 200);
+  // Concurrent downloads cannot overrun the limit of 2.
+  const burst = await Promise.all(Array.from({ length: 6 }, () => call(fx.port, { path: twice.url })));
+  assert.deepEqual(burst.map((r) => r.status).sort(), [200, 200, 403, 403, 403, 403]);
+
   const invite = await call(fx.port, {
     method: "POST",
     path: "/v1/parity",
@@ -111,6 +136,30 @@ test("cloud plane trash, versions, password shares, grants, and deferred securit
   });
   assert.equal(shared.status, 200);
   assert.equal(shared.body.toString("utf8"), "one");
+  // While the owner has it in the trash, the grantee cannot read it.
+  const readAsB = () =>
+    call(fx.port, {
+      path: "/v1/objects/drive/notes/a.txt",
+      headers: { authorization: `Bearer ${tokenB}`, "x-cumulus-purpose": "drive.read" },
+    });
+  assert.equal((await parity("trash")).status, 200);
+  const hiddenFromB = await readAsB();
+  assert.equal(hiddenFromB.status, 404);
+  assert.equal(hiddenFromB.body.toString("utf8").includes("one"), false);
+  // "Shared with me" does not list (or name) the file while it is in the owner's trash.
+  const sharedWithB = async () =>
+    JSON.parse(
+      (
+        await call(fx.port, {
+          path: "/v1/parity?op=shared",
+          headers: { authorization: `Bearer ${tokenB}`, "x-cumulus-purpose": "drive.read" },
+        })
+      ).body.toString("utf8"),
+    ).grants.map((g) => g.object_key);
+  assert.deepEqual(await sharedWithB(), []);
+  assert.equal((await parity("restore")).status, 200);
+  assert.equal((await readAsB()).status, 200);
+  assert.deepEqual(await sharedWithB(), ["notes/a.txt"]);
   const security = await call(fx.port, {
     path: "/v1/parity?op=security",
     headers: { authorization: `Bearer ${tokenA}`, "x-cumulus-purpose": "drive.read" },

@@ -17,11 +17,11 @@ unset DATABASE_URL
 npm run dev
 ```
 
-Generate `BETTER_AUTH_SECRET` on the machine. Do not commit it. Local sign-in is email and password stored in the PGLite directory (`/api/auth/sign-up/email` and `/api/auth/sign-in/email`). `http://localhost:8080` stays a trusted origin. Leave `BETTER_AUTH_URL` unset for that local server.
+Generate `BETTER_AUTH_SECRET` on the machine. Do not commit it. People sign in only with Cumulus ID (`id.cumuluscloud.app`, or a mirror set with `CID_ISSUER`): an OIDC authorization-code flow with PKCE S256 and a nonce, run by this app's Better Auth (`src/lib/auth/server.ts`, `src/lib/auth/cumulus-id.ts`). "Create a Cumulus ID" is the same client with `prompt=create`. Email and password sign-in is disabled. Account and session rows live in the PGLite directory. `http://localhost:8080`, `http://127.0.0.1:8080`, and `http://[::1]:8080` stay trusted origins. Leave `BETTER_AUTH_URL` unset for that local server.
 
-The public origin is the exact URL `https://cumuluscloud.app`. Set `BETTER_AUTH_URL` to that value only on the process that actually serves it. Session cookies stay `__Host-` names with no `Domain` attribute, so they are not shared with subdomains. These names are proposed only and are not trusted origins and not DNS records from this repo: `id.cumuluscloud.app`, `cloud.cumuluscloud.app`, `mail.cumuluscloud.app`.
+The canonical public origin is `https://cumuluscloud.app`; `https://drive.cumuluscloud.app` and `https://exchange.cumuluscloud.app` also serve this app (see `src/lib/auth/origins.ts`). Set `BETTER_AUTH_URL` to the origin only on the process that actually serves it. Session cookies stay `__Host-` names with no `Domain` attribute, so they are not shared with subdomains. `id.cumuluscloud.app` is the Cumulus ID issuer, not a trusted origin of this app; `cloud.cumuluscloud.app` and `mail.cumuluscloud.app` are not trusted origins either.
 
-This app does not accept another product's session. Cumulus://ID single sign-on is not implemented here. The demo ledger address `demo.alex@cumuluscloud.app` is a label in the browser, not a mailbox and not a user row.
+This app does not accept another product's session cookie: Cumulus ID returns an ID token that is verified against the issuer's JWKS (signature, `iss`, `aud`, `exp`, `nonce`), and the app then issues its own session. The demo ledger address `demo.alex@cumuluscloud.app` is a label in the browser, not a mailbox and not a user row.
 
 Optional limits:
 
@@ -58,10 +58,10 @@ Callers use a `BlobStore` with `put`, `get`, `remove`, and `exists`. A future ad
 - `BETTER_AUTH_SECRET` is set and at least 32 characters.
 - `npm run test:drive` passes against a temp directory.
 - `env -u DATABASE_URL npm run typecheck` and `env -u DATABASE_URL npm run build` do not open a database.
-- The eight inherited `npm test` failures from a missing `.grok/` tree are separate. Do not set `VITE_AUTH_ENABLED=false` to hide them.
+- `npm test` passes. Do not set `VITE_AUTH_ENABLED=false` to hide a failure.
 
 ## Limits
 
 One Node process. No hosted Vercel disk. No public bucket. Share tokens stop future reads when revoked; they do not interrupt a stream already in progress. Deleting an account is not implemented. Government or paid listing is not part of this surface. The browser demo ledger is not Drive.
 
-`https://cumuluscloud.app` is not delegated, certified, or serving this app from this repository. Before that host can answer, DNS has to be set at the registrar, TLS issued, and a self-hosted Node process pointed at the volume above with `BETTER_AUTH_URL=https://cumuluscloud.app`. Broker OAuth, if used, needs that exact callback registered on the broker. This repo does not do those steps. Email and password on localhost does not need them. Mail delivery is another repository. Proposed hosts `id.cumuluscloud.app`, `cloud.cumuluscloud.app`, and `mail.cumuluscloud.app` are not trusted origins and are not live DNS.
+`https://cumuluscloud.app` is not delegated, certified, or serving this app from this repository. Before that host can answer, DNS has to be set at the registrar, TLS issued, and a self-hosted Node process pointed at the volume above with `BETTER_AUTH_URL=https://cumuluscloud.app`. Broker OAuth, if used, needs that exact callback registered on the broker. This repo does not do those steps. Local sign-in on localhost still goes through Cumulus ID (or a `CID_ISSUER` mirror) and does not need them. Mail delivery is another repository. Proposed hosts `id.cumuluscloud.app`, `cloud.cumuluscloud.app`, and `mail.cumuluscloud.app` are not trusted origins and are not live DNS.

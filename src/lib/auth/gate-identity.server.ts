@@ -40,6 +40,8 @@ async function defaultJwksFetch(url: string): Promise<GateJwks | null> {
     const res = await fetch(url, {
       headers: { accept: "application/json" },
       redirect: "manual",
+      // A JWKS host that never answers must not hang sign-in; null falls back like any fetch error.
+      signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) return null;
     const body = (await res.json()) as GateJwks;

@@ -48,8 +48,10 @@ export function buildTrustedOrigins(input: {
       throw new Error("refusing a wildcard cumuluscloud.app origin");
     }
   }
+  // Compare hosts exactly: a substring test also refused look-alikes such as bid.cumuluscloud.app.
+  const hostOf = (origin: string) => origin.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").split(/[/:?#]/)[0].toLowerCase().replace(/\.+$/, "");
   for (const host of Object.values(PROPOSED_HOSTS)) {
-    if (unique.some((origin) => origin.includes(host))) {
+    if (unique.some((origin) => hostOf(origin) === host)) {
       throw new Error(`refusing proposed host ${host} as a trusted origin`);
     }
   }
