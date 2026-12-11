@@ -63,6 +63,8 @@ async function activity(drive, tenantId, action, objectKey) {
 /** Parity operations that only read. Every other operation changes data and must be a POST with parity.write. */
 export const PARITY_READ_OPS = new Set(["versions", "shared", "activity", "security"]);
 
+const OBJECT_OPS = new Set(["trash", "restore", "star", "versions", "restore-version", "invite"]);
+
 /**
  * Extra Drive operations that sit beside the existing object API.
  * Unknown infrastructure stays explicit: mail delivery and device sync are not performed here.
@@ -71,6 +73,14 @@ export async function runParity(drive, tenant, payload) {
   const op = payload.op;
   const bucket = payload.bucket;
   const key = payload.key;
+  // A JSON array/object here reached the SQL binder and came back as a 500.
+  if (OBJECT_OPS.has(op) && (typeof bucket !== "string" || typeof key !== "string")) {
+    throw new HttpError(400, "InvalidRequest", "bucket and key must be strings");
+  }
+  if (op === "restore-version" && typeof payload.versionId !== "string") {
+    // Same answer as the Supabase function for a malformed version id.
+    throw new HttpError(400, "NoSuchVersion", "Version not found");
+  }
   if (op === "trash" || op === "restore" || op === "star") {
     const row = await drive.db.getObject(tenant.id, bucket, key);
     if (!row) throw new HttpError(404, "NoSuchKey", "Object not found");
