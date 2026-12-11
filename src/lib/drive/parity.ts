@@ -643,7 +643,12 @@ export async function purgeOwned(userId: string, objectId: string): Promise<void
       "select id from drive_object where folder_id = any($1::text[]) and owner_user_id = $2 and status in ('pending', 'stored')",
       [folderIds, userId],
     );
-    for (const file of files.rows) await deleteObject(userId, file.id);
+    for (const file of files.rows) {
+      // Deleting a file's current version also deletes its other versions, which may be later in this list.
+      await deleteObject(userId, file.id).catch((error: unknown) => {
+        if (!(error instanceof DriveError && error.status === 404)) throw error;
+      });
+    }
     // deleteObject() soft-deletes file rows but keeps folder_id set, and
     // drive_grant holds a grant row that shares the folder_id, so the folders
     // themselves cannot be deleted until those references are unlinked.
