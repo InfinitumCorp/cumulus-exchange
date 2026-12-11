@@ -663,8 +663,10 @@ async function shared(req: Request, url: URL) {
   // A file in the trash stops serving its links; restoring it brings them back.
   // Checked before counting, so a refused request does not use up a download.
   if (!objects?.[0] || objects[0].trashed_at) throw new ApiError(404, "NoSuchKey", "Object not found");
+  // Read and verify first: a storage fault or checksum failure (500) must not spend a one-time link.
+  const response = await plaintextResponse(share.tenant_id, objects[0]);
   await countShareDownload(shareId, Number(share.download_count ?? 0), share.max_downloads == null ? null : Number(share.max_downloads));
-  return await plaintextResponse(share.tenant_id, objects[0]);
+  return response;
 }
 
 /**

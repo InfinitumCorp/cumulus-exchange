@@ -55,3 +55,11 @@ test("share downloads on the Edge Function are counted with a retried compare-an
   // The shared() handler goes through it.
   assert.match(fn, /await countShareDownload\(shareId,/);
 });
+
+test("an Edge Function share download is counted only after the file is read and verified", async () => {
+  const fn = await readFile(new URL("supabase/functions/drive/index.ts", root), "utf8");
+  const count = fn.indexOf("await countShareDownload(shareId,");
+  const read = fn.lastIndexOf("await plaintextResponse(", count);
+  // Reading first means a storage fault or checksum failure (500) never spends a one-time link.
+  assert.ok(read >= 0 && read > fn.lastIndexOf("async function", count), "the share handler reads the file before counting");
+});
