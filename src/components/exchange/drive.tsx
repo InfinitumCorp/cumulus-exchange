@@ -526,9 +526,16 @@ function SessionDriveView() {
   const [drivePassphrase, setDrivePassphrase] = useState("");
   const [quotaText, setQuotaText] = useState("");
   const [listView, setListView] = useState("files");
+  // The key and view the person has NOW: a reload that resumes after an upload or an
+  // action lists the current view, not the one the click started from.
+  const live = useRef({ driveKey, listView });
+  live.current = { driveKey, listView };
+  // Only the newest listing lands: a slower, older response must not overwrite the view.
+  const refreshGeneration = useRef(0);
 
   // keepNotice: the reload after a refused action must not wipe the reason it was refused.
-  async function refresh(next: CryptoKey | null = driveKey, nextView = listView, keepNotice = false) {
+  async function refresh(next: CryptoKey | null = live.current.driveKey, nextView = live.current.listView, keepNotice = false) {
+    const generation = ++refreshGeneration.current;
     const query = nextView === "files" ? "" : `?view=${nextView}`;
     const response = await fetch(`/api/drive/objects${query}`, { credentials: "include" }).catch(() => null);
     const body = ((await response?.json().catch(() => null)) ?? {}) as {
@@ -537,6 +544,7 @@ function SessionDriveView() {
       message?: string;
       error?: string;
     };
+    if (generation !== refreshGeneration.current) return;
     if (!response || !response.ok) {
       setNotice(body.message ?? body.error ?? "Drive is unavailable");
       // Only a refused session means signed out; a 5xx or a dropped connection does not.
@@ -556,6 +564,7 @@ function SessionDriveView() {
         }
       }
     }
+    if (generation !== refreshGeneration.current) return;
     setFiles(objects);
     if (body.quota) setQuotaText(`${formatBytes(body.quota.bytesStored)} of ${formatBytes(body.quota.quotaBytes)}`);
     if (!keepNotice) setNotice("");
@@ -565,7 +574,6 @@ function SessionDriveView() {
   useEffect(() => {
     void refresh().catch(() => setSignedIn(false));
     // Mount-only: refresh is re-created every render and must not re-trigger this.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Cumulus ID never gives this page a password, so sealing uses a separate Drive passphrase
@@ -611,7 +619,7 @@ function SessionDriveView() {
     // A network error or a reply that is not JSON (e.g. a proxy's HTML 413) still tells the person.
     const body = response ? ((await response.json().catch(() => ({}))) as { message?: string; error?: string }) : {};
     if (!response?.ok) setNotice(body.message ?? body.error ?? "Upload failed");
-    await refresh(driveKey, listView, !response?.ok).catch(() => undefined);
+    await refresh(undefined, undefined, !response?.ok).catch(() => undefined);
   }
 
   async function sessionOp(op: string, fields: Record<string, unknown>) {
@@ -663,7 +671,7 @@ function SessionDriveView() {
     // A refused delete says so (the file stays listed); it is not silently ignored.
     const response = await fetch(`/api/drive/objects/${id}`, { method: "DELETE", credentials: "include" }).catch(() => null);
     if (!response?.ok) setNotice(response ? await refusalReason(response, "That Drive action was refused.") : "That Drive action was refused.");
-    await refresh(driveKey, listView, !response?.ok).catch(() => undefined);
+    await refresh(undefined, undefined, !response?.ok).catch(() => undefined);
   }
 
   async function share(id: string) {
