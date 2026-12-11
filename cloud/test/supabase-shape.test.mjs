@@ -23,3 +23,19 @@ test("tenant writes are revoked and the access token hook is not installed", asy
   assert.match(fn, /CUMULUS_PUBLIC_BASE_URL"\) \?\? "https:\/\/drive\.cumuluscloud\.app"/);
   assert.equal(fn.includes("NotImplemented"), false);
 });
+
+test("an overwrite on the Edge Function updates the row in place and keeps its share links", async () => {
+  const fn = await readFile(new URL("supabase/functions/drive/index.ts", root), "utf8");
+  const start = fn.indexOf("async function putObject(");
+  const end = fn.indexOf("\nasync function ", start + 1);
+  assert.ok(start >= 0 && end > start, "putObject is in the function");
+  const body = fn.slice(start, end);
+  // Node updates the object row in place; deleting and re-inserting it on the hosted plane
+  // dropped the file's share links (and its star and folder) on every plain overwrite.
+  assert.equal(/\/shares\?[^\n]*method: "DELETE"/.test(body), false, "no share links are deleted");
+  assert.equal(/rest\([^\n]*where, \{ method: "DELETE" \}/.test(body), false, "the object row is not deleted");
+  assert.match(body, /method: "PATCH"/);
+  // The quota trigger only counts inserts and deletes, so the in-place size change is charged here.
+  assert.match(body, /bytes\.byteLength - Number\(previous\.size_bytes\)/);
+  assert.match(body, /retainBytes\(owner\.id, -retained\)/);
+});

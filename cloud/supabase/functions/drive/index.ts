@@ -279,36 +279,48 @@ async function putObject(principal: Principal, bucket: string, key: string, byte
   const now = new Date().toISOString();
   const ciphertextSha = await sha256(sealed.ciphertext);
   const plaintextSha = await sha256(bytes);
-  let retained = false;
+  // Bytes charged with note_retained_bytes (the objects quota trigger only counts inserts and
+  // deletes, so an in-place PATCH is accounted here), released again if the upload fails.
+  let retained = 0;
   let versionId: string | null = null;
   try {
-    if (previous && meta.keepVersion) {
-      const history = await rest(
-        principal.db.token,
-        principal.db.key,
-        `/versions?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=id`,
-      );
-      if ((history ?? []).length >= 20) throw new ApiError(409, "VersionLimit", "Version history is capped at 20");
-      await retainBytes(owner.id, bytes.byteLength);
-      retained = true;
-      versionId = `ver_${hex(crypto.getRandomValues(new Uint8Array(8)))}`;
-      await rest(principal.db.token, principal.db.key, "/versions", {
-        method: "POST",
-        headers: { prefer: "return=minimal" },
-        body: JSON.stringify({
-          id: versionId,
-          tenant_id: owner.id,
-          bucket,
-          object_key: key,
-          size_bytes: Number(previous.size_bytes),
-          blob_id: previous.blob_id,
-          sha256: previous.sha256,
-          plaintext_sha256: previous.plaintext_sha256,
-          content_type: previous.content_type,
-          envelope_json: previous.envelope_json,
-          created_at: previous.created_at,
-        }),
-      });
+    if (previous) {
+      // An overwrite updates the row in place, as the Node server does: share links, grants, the
+      // star and the folder stay with the file, and only the bytes and their metadata change.
+      if (meta.keepVersion) {
+        const history = await rest(
+          principal.db.token,
+          principal.db.key,
+          `/versions?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=id`,
+        );
+        if ((history ?? []).length >= 20) throw new ApiError(409, "VersionLimit", "Version history is capped at 20");
+      }
+      // Kept version: the old bytes stay on disk, so the new bytes are all extra. Plain overwrite:
+      // only the difference. A charge that does not fit is refused (403 QuotaExceeded) before
+      // anything changes, so a failed overwrite leaves the existing file as it was.
+      const delta = meta.keepVersion ? bytes.byteLength : bytes.byteLength - Number(previous.size_bytes);
+      await retainBytes(owner.id, delta);
+      retained = delta;
+      if (meta.keepVersion) {
+        versionId = `ver_${hex(crypto.getRandomValues(new Uint8Array(8)))}`;
+        await rest(principal.db.token, principal.db.key, "/versions", {
+          method: "POST",
+          headers: { prefer: "return=minimal" },
+          body: JSON.stringify({
+            id: versionId,
+            tenant_id: owner.id,
+            bucket,
+            object_key: key,
+            size_bytes: Number(previous.size_bytes),
+            blob_id: previous.blob_id,
+            sha256: previous.sha256,
+            plaintext_sha256: previous.plaintext_sha256,
+            content_type: previous.content_type,
+            envelope_json: previous.envelope_json,
+            created_at: previous.created_at,
+          }),
+        });
+      }
       const patch: Record<string, unknown> = {
         size_bytes: bytes.byteLength,
         blob_id: blobId,
@@ -328,14 +340,6 @@ async function putObject(principal: Principal, bucket: string, key: string, byte
         body: JSON.stringify(patch),
       });
     } else {
-      if (previous) {
-        // The old row is deleted before the new one is inserted (the quota trigger counts inserts
-        // and deletes). Refuse an overwrite that cannot fit before anything is deleted, so a failed
-        // overwrite does not destroy the existing file. The trigger still has the final word.
-        if (Number(owner.used_bytes) - Number(previous.size_bytes) + bytes.byteLength > Number(owner.max_bytes)) throw new ApiError(403, "QuotaExceeded", "Tenant quota exceeded");
-        await rest(principal.db.token, principal.db.key, `/shares?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}`, { method: "DELETE" });
-        await rest(principal.db.token, principal.db.key, where, { method: "DELETE" });
-      }
       await rest(principal.db.token, principal.db.key, "/objects", {
         method: "POST",
         headers: { prefer: "return=minimal" },
@@ -354,16 +358,17 @@ async function putObject(principal: Principal, bucket: string, key: string, byte
           created_at: now,
         }),
       });
-      if (previous) await s3("DELETE", `tenants/${owner.id}/${previous.blob_id}`).catch(() => undefined);
     }
   } catch (error) {
     if (versionId) {
       await rest(serviceKey, serviceKey, `/versions?id=eq.${encodeURIComponent(versionId)}`, { method: "DELETE" }).catch(() => undefined);
     }
-    if (retained) await retainBytes(owner.id, -bytes.byteLength).catch(() => undefined);
+    if (retained) await retainBytes(owner.id, -retained).catch(() => undefined);
     await s3("DELETE", objectKey).catch(() => undefined);
     throw error;
   }
+  // A plain overwrite no longer needs the old bytes; a kept version still points at them.
+  if (previous && !meta.keepVersion) await s3("DELETE", `tenants/${owner.id}/${previous.blob_id}`).catch(() => undefined);
   await activity(principal, owner.id, "upload", key);
   return { size: bytes.byteLength, sha256: plaintextSha };
 }
