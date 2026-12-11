@@ -1,9 +1,10 @@
 /**
  * Drive API proxy to the Supabase Edge Function. No KV, D1, or R2.
  * The deployed cumulus-cloud Worker is the console's own server build
- * (NITRO_PRESET=cloudflare-module); `server/middleware/drive-proxy.ts` calls
- * `driveProxy` so only Drive API paths reach the function and everything else,
- * `/api/auth/*` included, stays with the console. `handleRequest` keeps the
+ * (NITRO_PRESET=cloudflare-module); its `/api/drive/v1/$` and `/v1/$` routes
+ * (src/lib/drive/proxy.server.ts) call `driveProxy` so only Drive API paths
+ * reach the function and everything else, `/api/auth/*` included, stays with
+ * the console. `handleRequest` keeps the
  * older static-assets mode for tests and local use.
  * This module does not call the live project unless SUPABASE_FUNCTION_URL is set
  * at deploy time. Tests pass their own fetch implementation.
