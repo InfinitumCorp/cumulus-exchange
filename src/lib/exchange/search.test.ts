@@ -29,6 +29,17 @@ describe("@search in the Exchange search box", () => {
     assert.equal(searchAsText(out), "Sentinel starts at $10 a month [1].\n\nSources\n[1] Sentinel pricing\n    https://sentinel.example/pricing");
   });
 
+  it("keeps the per-person limit across calls (12 a minute)", async () => {
+    // searchFor used to build fresh routes on every call, so the limiter never saw a second search.
+    const env = { ...ENV };
+    const outcomes = [];
+    for (let i = 0; i < 13; i++) outcomes.push(await searchFor(env, { text: "@search Sentinel", user: "u_limit" }, { fetch: fetchImpl }));
+    assert.equal(outcomes.slice(0, 12).every((o) => !o.error), true);
+    assert.ok(outcomes[12].error, "the 13th search in a minute is refused");
+    // Another person is not held back by u_limit.
+    assert.equal((await searchFor(env, { text: "@search Sentinel", user: "u_other" }, { fetch: fetchImpl })).error, undefined);
+  });
+
   it("is off until a search engine is set", async () => {
     const out = await searchFor({}, { text: "@search anything", user: "u_1" });
     assert.match(out.error ?? "", /Search isn't connected/);

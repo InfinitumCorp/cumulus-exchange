@@ -10,13 +10,32 @@ import { searchRoutesFromEnv } from "../../../server/search/search.mjs";
 export type SearchSource = { n: number; title: string; url: string; snippet: string };
 export type SearchReply = { mention?: boolean; query?: string; answer?: string | null; sources?: SearchSource[]; error?: string };
 
+type Routes = ReturnType<typeof searchRoutesFromEnv>;
+// One routes instance per env (and test fetch): its per-person limit and robots.txt cache live
+// inside it, so building it per call let anyone search without limit.
+const routesByEnv = new WeakMap<object, Map<typeof fetch | undefined, Routes>>();
+
+function routesFor(env: Record<string, string | undefined>, fetchImpl: typeof fetch | undefined): Routes {
+  let byFetch = routesByEnv.get(env);
+  if (!byFetch) {
+    byFetch = new Map();
+    routesByEnv.set(env, byFetch);
+  }
+  let routes = byFetch.get(fetchImpl);
+  if (!routes) {
+    routes = searchRoutesFromEnv(env, { prefix: "/search", fetch: fetchImpl });
+    byFetch.set(fetchImpl, routes);
+  }
+  return routes;
+}
+
 /** Runs the search box's @search question for this signed-in person. */
 export async function searchFor(
   env: Record<string, string | undefined>,
   input: { text: string; context?: string; user: string },
   options: { fetch?: typeof fetch } = {},
 ): Promise<SearchReply> {
-  const routes = searchRoutesFromEnv(env, { prefix: "/search", fetch: options.fetch });
+  const routes = routesFor(env, options.fetch);
   try {
     const res = await routes(
       new Request("https://exchange.local/search", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: input.text, context: input.context }) }),
