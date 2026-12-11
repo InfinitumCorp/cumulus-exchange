@@ -67,6 +67,17 @@ export function jsonText(value: unknown, fallback = ""): string {
   return value;
 }
 
+/**
+ * An optional JSON body id or class field: missing (undefined/null) is null, a string is used as is,
+ * anything else is a 400 `bad_field`. Turning 123 or ["id"] into null would quietly create a new file
+ * instead of a version, or a folder at the root instead of inside the one asked for.
+ */
+export function jsonOptionalText(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") throw new DriveError(400, "bad_field");
+  return value;
+}
+
 function assertRequest(request: Request): void {
   const site = request.headers.get("sec-fetch-site");
   if (!site || site === "same-origin" || site === "none") return;

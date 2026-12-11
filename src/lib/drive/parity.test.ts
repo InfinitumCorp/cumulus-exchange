@@ -335,6 +335,30 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   );
   assert.equal(begun.status, 201, await begun.clone().text());
   const upload = (await begun.json()) as { uploadId: string; partsExpected: number };
+  // A part size whose base64 cannot fit the ops body cap is refused up front (it used to take an
+  // open-upload slot and then 413 every part), and ids that are not strings are a 400, not "no id".
+  const opsAsA = (body: Record<string, unknown>) =>
+    ops.driveOps(authed("http://localhost:8080/api/drive/ops", cookieA, "POST", JSON.stringify(body)));
+  const hugePart = await opsAsA({
+    op: "upload-begin",
+    mediaType: "text/plain",
+    displayName: "big.txt",
+    totalBytes: 2 * 1024 * 1024,
+    partSize: 2 * 1024 * 1024,
+    idempotencyKey: randomUUID(),
+  });
+  assert.equal(hugePart.status, 400, await hugePart.clone().text());
+  assert.equal(((await hugePart.json()) as { error: string }).error, "bad_upload");
+  for (const body of [
+    { op: "upload-begin", mediaType: "text/plain", displayName: "v.txt", totalBytes: 4, partSize: 4, idempotencyKey: randomUUID(), versionOf: 123 },
+    { op: "upload-begin", mediaType: "text/plain", displayName: "f.txt", totalBytes: 4, partSize: 4, idempotencyKey: randomUUID(), folderId: ["x"] },
+    { op: "folder", name: "nested", parentId: { id: "x" } },
+    { op: "grant", objectId: 7, grantee: "b@example.com", role: "viewer" },
+  ]) {
+    const refused = await opsAsA(body);
+    assert.equal(refused.status, 400, `${JSON.stringify(body)} -> ${await refused.clone().text()}`);
+    assert.equal(((await refused.json()) as { error: string }).error, "bad_field");
+  }
   assert.equal(upload.partsExpected, 2);
   for (const [index, part] of ["hello-", "chunks"].entries()) {
     const written = await ops.driveOps(

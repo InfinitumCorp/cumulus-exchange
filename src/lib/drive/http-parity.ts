@@ -1,6 +1,6 @@
 import { SESSION_TOKEN_COOKIE } from "@/lib/auth/server";
 import { DriveError } from "@/lib/drive/errors";
-import { jsonNumber, jsonText, readJsonObject, requireDriveUser } from "@/lib/drive/http";
+import { jsonNumber, jsonOptionalText, jsonText, readJsonObject, requireDriveUser } from "@/lib/drive/http";
 import {
   beginUpload,
   completeUpload,
@@ -91,7 +91,7 @@ export async function driveOps(request: Request): Promise<Response> {
     const body = await readJsonObject(request, 2_000_000);
     const action = typeof body.op === "string" ? body.op : op;
     if (action === "folder") {
-      return json(201, await createFolder(owner, jsonText(body.name), typeof body.parentId === "string" ? body.parentId : null));
+      return json(201, await createFolder(owner, jsonText(body.name), jsonOptionalText(body.parentId)));
     }
     if (action === "trash") {
       await trashObject(owner, jsonText(body.id));
@@ -117,8 +117,8 @@ export async function driveOps(request: Request): Promise<Response> {
     if (action === "grant") {
       return json(201, await createGrant({
         userId: owner,
-        objectId: typeof body.objectId === "string" ? body.objectId : null,
-        folderId: typeof body.folderId === "string" ? body.folderId : null,
+        objectId: jsonOptionalText(body.objectId),
+        folderId: jsonOptionalText(body.folderId),
         grantee: jsonText(body.grantee),
         role: jsonText(body.role),
       }));
@@ -148,9 +148,9 @@ export async function driveOps(request: Request): Promise<Response> {
         totalBytes: jsonNumber(body.totalBytes),
         partSize: jsonNumber(body.partSize),
         idempotencyKey: jsonText(body.idempotencyKey),
-        folderId: typeof body.folderId === "string" ? body.folderId : null,
-        versionOf: typeof body.versionOf === "string" ? body.versionOf : null,
-        previewClass: typeof body.previewClass === "string" ? body.previewClass : null,
+        folderId: jsonOptionalText(body.folderId),
+        versionOf: jsonOptionalText(body.versionOf),
+        previewClass: jsonOptionalText(body.previewClass),
       }));
     }
     if (action === "upload-part") {
@@ -173,7 +173,7 @@ export async function driveOps(request: Request): Promise<Response> {
         mediaType: jsonText(body.mediaType, "text/plain"),
         displayName: jsonText(body.displayName, "file"),
         idempotencyKey: jsonText(body.idempotencyKey),
-        previewClass: typeof body.previewClass === "string" ? body.previewClass : null,
+        previewClass: jsonOptionalText(body.previewClass),
       }));
     }
     if (action === "security") return json(200, securityReport());

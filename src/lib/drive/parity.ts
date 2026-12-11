@@ -422,6 +422,12 @@ async function blobStore() {
 /** Chunked uploads: cap rows per upload and unfinished uploads per person, so parts (not yet
  * counted against quota) cannot fill the disk or the database. */
 const MAX_UPLOAD_PARTS = 10_000;
+/**
+ * Largest part `upload-begin` accepts. A part arrives base64 in the ops JSON body (2,000,000-byte cap
+ * in http-parity.ts); 1 MiB is ~1.4 MB of base64, so every accepted part can actually be sent. A larger
+ * part size used to be accepted, reserve an open-upload slot, and then have every part refused as 413.
+ */
+export const MAX_UPLOAD_PART_BYTES = 1024 * 1024;
 const MAX_OPEN_UPLOADS = 16;
 
 export async function beginUpload(input: {
@@ -437,7 +443,12 @@ export async function beginUpload(input: {
 }): Promise<{ uploadId: string; partsExpected: number }> {
   if (!UUID.test(input.idempotencyKey)) throw new DriveError(400, "bad_idempotency_key");
   if (!Number.isInteger(input.totalBytes) || input.totalBytes < 1) throw new DriveError(400, "bad_upload");
-  if (!Number.isInteger(input.partSize) || input.partSize < 1 || input.partSize > input.totalBytes) {
+  if (
+    !Number.isInteger(input.partSize) ||
+    input.partSize < 1 ||
+    input.partSize > input.totalBytes ||
+    input.partSize > MAX_UPLOAD_PART_BYTES
+  ) {
     throw new DriveError(400, "bad_upload");
   }
   const { config } = await blobStore();
