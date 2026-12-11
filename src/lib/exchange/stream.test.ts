@@ -63,6 +63,25 @@ describe("exchange preview stream", () => {
     assert.equal(ticks.length, count, "no ticks after stop");
   });
 
+  it("a throwing subscriber does not stop the others from getting ticks", async () => {
+    const feed = createPreviewFeed([ds({ id: "a" })], 5);
+    const originalError = console.error;
+    console.error = () => {};
+    let n = 0;
+    feed.subscribe(() => {
+      throw new Error("map removed");
+    });
+    feed.subscribe(() => n++);
+    try {
+      feed.start();
+      await new Promise((r) => setTimeout(r, 60));
+      feed.stop();
+    } finally {
+      console.error = originalError;
+    }
+    assert.ok(n >= 2, `later subscriber starved: ${n}`);
+  });
+
   it("a feed with no moving assets emits nothing", async () => {
     const feed = createPreviewFeed([ds({ modality: "aggregate" } as Partial<Dataset>)], 5);
     let n = 0;

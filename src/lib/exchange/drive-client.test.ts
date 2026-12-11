@@ -41,4 +41,9 @@ test("share links are served through this app's Drive proxy", () => {
   // Anything else is left as given.
   assert.equal(previewShareHref("https://cloud.cumuluscloud.app/v1/objects/x"), "https://cloud.cumuluscloud.app/v1/objects/x");
   assert.equal(previewShareHref("/v1/shared/extra"), "/v1/shared/extra");
+  // A link that is not http(s) is never rendered as an href.
+  assert.equal(previewShareHref("javascript:alert(1)"), "");
+  assert.equal(previewShareHref("JavaScript:alert(1)//v1/shared"), "");
+  assert.equal(previewShareHref("data:text/html,<script>alert(1)</script>"), "");
+  assert.equal(previewShareHref("http://[::1"), "");
 });

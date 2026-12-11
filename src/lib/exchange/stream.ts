@@ -128,7 +128,14 @@ export function createPreviewFeed(datasets: Dataset[], intervalMs = 2000) {
         };
         const decoded = decodeSse(encodeSse(tick));
         if (!decoded) return;
-        for (const listener of listeners) listener(decoded);
+        // One failing subscriber (a marker whose map was removed) must not starve the others.
+        for (const listener of listeners) {
+          try {
+            listener(decoded);
+          } catch (error) {
+            console.error("stream listener failed", error);
+          }
+        }
       }, intervalMs);
     },
     stop() {

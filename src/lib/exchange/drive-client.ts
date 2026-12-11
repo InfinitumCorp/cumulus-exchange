@@ -17,14 +17,21 @@ export function driveObjectUrl(bucket: string, key?: string): string {
   return key === undefined ? base : `${base}/${encodeURIComponent(key)}`;
 }
 
+/**
+ * The share link to render as an href. The share API's /v1/shared link goes through the console's
+ * Drive proxy; any other http(s) link is kept, and anything else (javascript:, data:, unparseable)
+ * becomes "" so a bad server value can never run script on click.
+ */
 export function previewShareHref(url: string): string {
+  let parsed: URL;
   try {
-    const parsed = new URL(url, "https://cloud.cumuluscloud.app");
-    if (parsed.pathname === "/v1/shared") {
-      return `${DRIVE_API}${parsed.pathname}${parsed.search}`;
-    }
+    parsed = new URL(url, "https://cloud.cumuluscloud.app");
   } catch {
-    return url;
+    return "";
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
+  if (parsed.pathname === "/v1/shared") {
+    return `${DRIVE_API}${parsed.pathname}${parsed.search}`;
   }
   return url;
 }
