@@ -112,6 +112,11 @@ describe("exchange store (node, no window)", () => {
     assert.ok(get().receipt.length > 0);
     assert.match(get().notice, /row/);
 
+    // Switching tenant drops the shown result: the next tenant must not see rows read under another's license.
+    get().setActor("cid_north");
+    assert.deepEqual(get().queryRows, []);
+    assert.equal(get().receipt, "");
+
     // Owner settles the sale; the owner wallet grows.
     get().setActor(owner.ownerCid);
     const sale = get().sales.find((s) => s.datasetId === "ds_storage" && s.buyerId === buyer);
@@ -184,6 +189,39 @@ describe("exchange store across tabs", () => {
       // Unrelated keys are ignored.
       target.dispatchEvent(Object.assign(new Event("storage"), { key: "other", newValue: "{}" }));
       assert.equal(get().platformCents, other.platformCents);
+    } finally {
+      delete globals.window;
+    }
+  });
+});
+
+describe("exchange store license term", () => {
+  it("loading books with an expired license puts its dataset back on the market and saves that", () => {
+    const saved = new Map<string, string>();
+    const fakeWindow = Object.assign(new EventTarget(), {
+      localStorage: {
+        getItem: (key: string) => saved.get(key) ?? null,
+        setItem: (key: string, value: string) => void saved.set(key, value),
+        removeItem: (key: string) => void saved.delete(key),
+      },
+    });
+    const globals = globalThis as { window?: unknown };
+    globals.window = fakeWindow;
+    try {
+      get().reset();
+      const key = [...saved.keys()].find((name) => name.startsWith("cumulus-exchange"));
+      assert.ok(key, "reset saved the books");
+      const books = JSON.parse(saved.get(key)!) as { datasets: { id: string; status: string }[]; tokens: CdatToken[] };
+      const dataset = books.datasets.find((d) => d.status === "listed")!;
+      dataset.status = "sold";
+      books.tokens.unshift(
+        token({ tokenId: "cdat_old", datasetId: dataset.id, expiresAt: "2020-01-01T00:00:00.000Z" }),
+      );
+      saved.set(key, JSON.stringify(books));
+      get().hydrate();
+      assert.equal(get().datasets.find((d) => d.id === dataset.id)?.status, "listed");
+      const after = JSON.parse(saved.get(key)!) as typeof books;
+      assert.equal(after.datasets.find((d) => d.id === dataset.id)?.status, "listed", "the lapse was saved");
     } finally {
       delete globals.window;
     }

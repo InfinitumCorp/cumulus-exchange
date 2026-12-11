@@ -2,6 +2,7 @@ import { create } from "zustand";
 import {
   acceptLicense,
   auditVisibleTo,
+  lapseExpiredLicenses,
   offerLicense,
   publishDataset,
   readRows,
@@ -124,7 +125,7 @@ function withMoney(books: Books, actorCid: string): Persisted {
   };
 }
 
-function toBooks(state: Persisted): Books {
+function toBooks(state: Books): Books {
   return {
     datasets: state.datasets,
     consents: state.consents,
@@ -138,6 +139,11 @@ function toBooks(state: Persisted): Books {
     platformCents: state.platformCents,
     nextOnchainId: state.nextOnchainId,
   };
+}
+
+/** The books an action works on: licenses whose term has ended have released their datasets. */
+function liveBooks(state: Persisted): Books {
+  return lapseExpiredLicenses(toBooks(state), stamp());
 }
 
 function books(): Persisted {
@@ -233,6 +239,9 @@ export const useExchange = create<ExchangeState>((set, get) => ({
         actorCid: cid,
         walletUsd: (state.wallets[cid] ?? 0) / 100,
         notice: `Preview tenant is ${tenantName(cid)}.`,
+        // The last tenant's query result must not stay on screen for a tenant who cannot read it.
+        queryRows: [],
+        receipt: "",
       });
     } catch (error) {
       set({ notice: noticeOf(error) });
@@ -241,7 +250,7 @@ export const useExchange = create<ExchangeState>((set, get) => ({
   license: (datasetId) => {
     const state = get();
     try {
-      const next = offerLicense(toBooks(state), {
+      const next = offerLicense(liveBooks(state), {
         actorCid: state.actorCid,
         datasetId,
         at: stamp(),
@@ -256,7 +265,7 @@ export const useExchange = create<ExchangeState>((set, get) => ({
   accept: (licenseId) => {
     const state = get();
     try {
-      const next = acceptLicense(toBooks(state), { actorCid: state.actorCid, licenseId, at: stamp() });
+      const next = acceptLicense(liveBooks(state), { actorCid: state.actorCid, licenseId, at: stamp() });
       const saved = withMoney(next, state.actorCid);
       persist(saved);
       set({ ...saved, notice: "Offer accepted. The CDAT is soulbound to the licensee.", view: "licenses" });
@@ -267,7 +276,7 @@ export const useExchange = create<ExchangeState>((set, get) => ({
   revokeLicense: (licenseId) => {
     const state = get();
     try {
-      const next = revokeLicense(toBooks(state), { actorCid: state.actorCid, licenseId, at: stamp() });
+      const next = revokeLicense(liveBooks(state), { actorCid: state.actorCid, licenseId, at: stamp() });
       const saved = withMoney(next, state.actorCid);
       persist(saved);
       set({ ...saved, notice: "License revoked on the preview ledger." });
@@ -282,7 +291,7 @@ export const useExchange = create<ExchangeState>((set, get) => ({
       ?.decisions.find((item) => item.scope === scope);
     if (decision && decision.granted === grant) return;
     try {
-      const next = setScope(toBooks(state), {
+      const next = setScope(liveBooks(state), {
         actorCid: state.actorCid,
         datasetId,
         scope,
@@ -302,7 +311,7 @@ export const useExchange = create<ExchangeState>((set, get) => ({
   rejectTransfer: (tokenId, toCid) => {
     const state = get();
     try {
-      const next = recordRejectedTransfer(toBooks(state), {
+      const next = recordRejectedTransfer(liveBooks(state), {
         actorCid: state.actorCid,
         tokenId,
         toCid,
@@ -318,7 +327,7 @@ export const useExchange = create<ExchangeState>((set, get) => ({
   settle: (saleId) => {
     const state = get();
     try {
-      const next = settlePayout(toBooks(state), { actorCid: state.actorCid, saleId, at: stamp() });
+      const next = settlePayout(liveBooks(state), { actorCid: state.actorCid, saleId, at: stamp() });
       const saved = withMoney(next, state.actorCid);
       persist(saved);
       set({ ...saved, notice: "Owner share settled into the preview wallet. No payment was sent." });
@@ -335,7 +344,7 @@ export const useExchange = create<ExchangeState>((set, get) => ({
         set({ notice: "No live scope to revoke." });
         return;
       }
-      let next = toBooks(state);
+      let next = liveBooks(state);
       const at = stamp();
       for (const scope of scopes) {
         next = setScope(next, { actorCid: state.actorCid, datasetId, scope, grant: false, at });
@@ -350,7 +359,7 @@ export const useExchange = create<ExchangeState>((set, get) => ({
   publish: (input) => {
     const state = get();
     try {
-      const next = publishDataset(toBooks(state), { ...input, actorCid: state.actorCid, at: stamp() });
+      const next = publishDataset(liveBooks(state), { ...input, actorCid: state.actorCid, at: stamp() });
       const saved = withMoney(next, state.actorCid);
       const created = next.datasets[next.datasets.length - 1];
       persist(saved);
@@ -375,7 +384,7 @@ export const useExchange = create<ExchangeState>((set, get) => ({
       return;
     }
     try {
-      const rows = readRows(toBooks(state), state.actorCid, dataset.id);
+      const rows = readRows(liveBooks(state), state.actorCid, dataset.id);
       const queryRows = filterRows(rows, state.expression);
       const receipt = enclaveReceipt(dataset.id, state.expression, queryRows.length);
       set({
@@ -435,10 +444,17 @@ export const useExchange = create<ExchangeState>((set, get) => ({
       return;
     }
     const actorCid = get().actorCid;
+    const loaded = toBooks(parsed);
+    const lapsed = lapseExpiredLicenses(loaded, stamp());
+    const current: Books = lapsed === loaded ? parsed : lapsed;
+    if (lapsed !== loaded) persist(withMoney(lapsed, actorCid));
     set({
-      ...parsed,
-      walletUsd: (parsed.wallets[actorCid] ?? 0) / 100,
-      platformUsd: parsed.platformCents / 100,
+      ...current,
+      walletUsd: (current.wallets[actorCid] ?? 0) / 100,
+      platformUsd: current.platformCents / 100,
+      // Reloaded books may have revoked the license the shown query result was read under.
+      queryRows: [],
+      receipt: "",
     });
   },
 }));

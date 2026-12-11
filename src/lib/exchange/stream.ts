@@ -116,24 +116,20 @@ export function createPreviewFeed(datasets: Dataset[], intervalMs = 2000) {
       timer = setInterval(() => {
         seq += 1;
         fixes = base.map((fix) => drift(fix, seq));
-        const moved = fixes.find((fix) => fix.kind === "asset");
-        if (!moved) return;
-        const tick: AssetTick = {
-          id: moved.id,
-          datasetId: moved.datasetId,
-          lat: moved.lat,
-          lon: moved.lon,
-          at: new Date().toISOString(),
-          seq,
-        };
-        const decoded = decodeSse(encodeSse(tick));
-        if (!decoded) return;
-        // One failing subscriber (a marker whose map was removed) must not starve the others.
-        for (const listener of listeners) {
-          try {
-            listener(decoded);
-          } catch (error) {
-            console.error("stream listener failed", error);
+        // Every moving asset gets its tick; only the first one used to, so the rest never moved on the map.
+        const at = new Date().toISOString();
+        for (const moved of fixes) {
+          if (moved.kind !== "asset") continue;
+          const tick: AssetTick = { id: moved.id, datasetId: moved.datasetId, lat: moved.lat, lon: moved.lon, at, seq };
+          const decoded = decodeSse(encodeSse(tick));
+          if (!decoded) continue;
+          // One failing subscriber (a marker whose map was removed) must not starve the others.
+          for (const listener of listeners) {
+            try {
+              listener(decoded);
+            } catch (error) {
+              console.error("stream listener failed", error);
+            }
           }
         }
       }, intervalMs);

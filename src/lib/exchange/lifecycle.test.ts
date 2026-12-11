@@ -4,6 +4,7 @@ import {
   acceptLicense,
   auditVisibleTo,
   emptyBooks,
+  lapseExpiredLicenses,
   offerLicense,
   readRows,
   recordExistingListing,
@@ -369,7 +370,9 @@ describe("seed chain and catalog stream", () => {
     feed.start();
     t.mock.timers.tick(1000 * 800);
     feed.stop();
-    assert.equal(ticks, 800);
+    const assets = feed.snapshot().filter((fix) => fix.kind === "asset").length;
+    assert.ok(assets > 1, "the seed has several moving assets");
+    assert.equal(ticks, 800 * assets, "every asset ticks on every interval");
     for (const fix of feed.snapshot()) {
       const origin = start.get(fix.id)!;
       assert.ok(Math.abs(fix.lat - origin.lat) <= 0.0400001, `${fix.id} lat drifted ${fix.lat - origin.lat}`);
@@ -414,5 +417,55 @@ describe("license term expiry", () => {
   });
   it("falls back to one year when no term is given", () => {
     assert.equal(days(termExpiry("CDAT-commercial", from)), 365);
+  });
+});
+
+describe("license term end", () => {
+  const accepted = () => {
+    let books = recordExistingListing(emptyBooks(), sample("cid_kepler"));
+    books = offerLicense(books, { actorCid: "cid_alex", datasetId: "ds_unit", at: "2026-11-05T00:00:00.000Z" });
+    const offer = books.licenses[0];
+    assert.ok(offer);
+    books = acceptLicense(books, { actorCid: "cid_kepler", licenseId: offer.id, at: "2026-11-05T01:00:00.000Z" });
+    return { books, licenseId: offer.id, expiresAt: books.tokens[0]!.expiresAt };
+  };
+  const after = (iso: string) => new Date(Date.parse(iso) + 1000).toISOString();
+
+  it("an expired license puts the dataset back on the market so it can be licensed again", () => {
+    const { books, expiresAt } = accepted();
+    assert.equal(lapseExpiredLicenses(books, "2026-12-01T00:00:00.000Z"), books, "in term: nothing lapses");
+    const lapsed = lapseExpiredLicenses(books, after(expiresAt));
+    assert.equal(lapsed.datasets[0]?.status, "listed");
+    const again = offerLicense(lapsed, { actorCid: "cid_north", datasetId: "ds_unit", at: after(expiresAt) });
+    assert.equal(again.licenses[0]?.phase, "offered");
+  });
+
+  it("a dataset whose owner withdrew every scope lapses to revoked, not listed", () => {
+    const { books, expiresAt } = accepted();
+    const withdrawn = { ...books, consents: books.consents.map((c) => ({ ...c, decisions: c.decisions.map((d) => ({ ...d, granted: false })) })) };
+    const lapsed = lapseExpiredLicenses(withdrawn as typeof books, after(expiresAt));
+    assert.equal(lapsed.datasets[0]?.status, "revoked");
+  });
+
+  it("revoking a license after its term refunds nothing", () => {
+    const { books, licenseId, expiresAt } = accepted();
+    const before = { alex: books.wallets.cid_alex, platform: books.platformCents };
+    const revoked = revokeLicense(books, { actorCid: "cid_alex", licenseId, at: after(expiresAt) });
+    assert.equal(revoked.wallets.cid_alex, before.alex, "the licensee used the whole term");
+    assert.equal(revoked.platformCents, before.platform);
+    assert.equal(revoked.sales[0]?.status, "completed");
+    assert.equal(revoked.tokens[0]?.burned, true);
+  });
+
+  it("revoking an old expired license does not unlist a dataset someone else now holds", () => {
+    const first = accepted();
+    let books = lapseExpiredLicenses(first.books, after(first.expiresAt));
+    const at = after(first.expiresAt);
+    books = offerLicense(books, { actorCid: "cid_north", datasetId: "ds_unit", at });
+    books = acceptLicense(books, { actorCid: "cid_kepler", licenseId: books.licenses[0]!.id, at });
+    assert.equal(books.datasets[0]?.status, "sold");
+    books = revokeLicense(books, { actorCid: "cid_alex", licenseId: first.licenseId, at });
+    assert.equal(books.datasets[0]?.status, "sold", "cid_north's live CDAT keeps it sold");
+    assert.throws(() => offerLicense(books, { actorCid: "cid_alex", datasetId: "ds_unit", at }), /Only a listed dataset/);
   });
 });

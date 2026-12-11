@@ -446,6 +446,26 @@ export function acceptLicense(
   };
 }
 
+/**
+ * A sold dataset whose license term has ended (no unburned CDAT still in date) goes back on the
+ * market, or to revoked when the owner has withdrawn every scope. Without this an expired license
+ * kept the dataset "sold" forever and it could never be licensed again. Returns `books` itself
+ * when nothing lapsed.
+ */
+export function lapseExpiredLicenses(books: Books, at: string): Books {
+  const now = Date.parse(at);
+  if (!Number.isFinite(now)) return books;
+  let changed = false;
+  const datasets = books.datasets.map((dataset) => {
+    if (dataset.status !== "sold") return dataset;
+    if (books.tokens.some((token) => token.datasetId === dataset.id && isActiveToken(token, now))) return dataset;
+    changed = true;
+    const stillListed = grantedScopes(consentFor(books, dataset.id)).length > 0;
+    return { ...dataset, status: stillListed ? ("listed" as const) : ("revoked" as const) };
+  });
+  return changed ? { ...books, datasets } : books;
+}
+
 export function revokeLicense(
   books: Books,
   input: { actorCid: string; licenseId: string; at: string },
@@ -466,7 +486,10 @@ export function revokeLicense(
       token.tokenId === license.cdatTokenId ? { ...token, burned: true } : token,
     );
     const payout = license.saleId ? payouts.find((item) => item.saleId === license.saleId) : undefined;
-    if (payout && !payout.paid && license.saleId) {
+    // A license that ran its whole term was used in full: revoking it afterwards refunds nothing.
+    const token = books.tokens.find((item) => item.tokenId === license.cdatTokenId);
+    const ranOut = token !== undefined && Date.parse(token.expiresAt) <= Date.parse(input.at);
+    if (payout && !payout.paid && license.saleId && !ranOut) {
       wallets = {
         ...wallets,
         [license.licenseeCid]: walletCents(wallets, license.licenseeCid) + license.amountCents,
@@ -478,13 +501,19 @@ export function revokeLicense(
         sale.id === license.saleId ? { ...sale, status: "refunded" } : sale,
       );
     }
-    const consent = consentFor(books, license.datasetId);
-    const stillListed = grantedScopes(consent).length > 0;
-    datasets = datasets.map((dataset) =>
-      dataset.id === license.datasetId
-        ? { ...dataset, status: stillListed ? "listed" : "revoked" }
-        : dataset,
+    // An expired license's dataset may since have been licensed to someone else: that live CDAT keeps it sold.
+    const heldByAnother = tokens.some(
+      (item) => item.datasetId === license.datasetId && isActiveToken(item, Date.parse(input.at)),
     );
+    if (!heldByAnother) {
+      const consent = consentFor(books, license.datasetId);
+      const stillListed = grantedScopes(consent).length > 0;
+      datasets = datasets.map((dataset) =>
+        dataset.id === license.datasetId
+          ? { ...dataset, status: stillListed ? "listed" : "revoked" }
+          : dataset,
+      );
+    }
   }
   const licenses = books.licenses.map((item) =>
     item.id === license.id

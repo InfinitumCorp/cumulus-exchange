@@ -82,6 +82,16 @@ describe("exchange preview stream", () => {
     assert.ok(n >= 2, `later subscriber starved: ${n}`);
   });
 
+  it("every moving asset gets a tick, not only the first", async () => {
+    const feed = createPreviewFeed([ds({ id: "a" }), ds({ id: "b", region: "iad" })], 5);
+    const ids = new Set<string>();
+    feed.subscribe((t) => ids.add(t.datasetId));
+    feed.start();
+    await new Promise((r) => setTimeout(r, 40));
+    feed.stop();
+    assert.deepEqual([...ids].sort(), ["a", "b"]);
+  });
+
   it("a feed with no moving assets emits nothing", async () => {
     const feed = createPreviewFeed([ds({ modality: "aggregate" } as Partial<Dataset>)], 5);
     let n = 0;
