@@ -59,6 +59,42 @@ describe("search crawler stays on the public internet", () => {
     }
   });
 
+  it("refuses single-label and cluster-internal names", () => {
+    for (const url of ["http://intranet/", "http://metadata/computeMetadata", "http://kubernetes.default.svc/", "http://db.corp/", "http://box.localdomain/", "http://router.home.arpa/"]) {
+      assert.equal(isPublicUrl(url), false, url);
+    }
+  });
+
+  it("refuses a public name that resolves to a private address, before any request", async () => {
+    const asked: string[] = [];
+    const net = (async (url: string) => {
+      asked.push(url);
+      return new Response("<title>inside</title>", { headers: { "content-type": "text/html" } });
+    }) as unknown as typeof fetch;
+    const dns: Record<string, string[]> = { "rebind.example": ["10.0.0.7"], "mapped.example": ["::ffff:127.0.0.1"], "fine.example": ["93.184.216.34"] };
+    const resolve = async (host: string) => {
+      if (!dns[host]) throw Object.assign(new Error("nope"), { code: "ENOTFOUND" });
+      return dns[host];
+    };
+    const crawl = createCrawler({ fetch: net, robots: false, resolve });
+    assert.equal(await crawl("https://rebind.example/"), null);
+    assert.equal(await crawl("https://mapped.example/"), null);
+    assert.equal(await crawl("https://missing.example/"), null);
+    assert.deepEqual(asked, []);
+    assert.equal((await crawl("https://fine.example/"))?.title, "inside");
+  });
+
+  it("re-checks every page redirect hop", async () => {
+    const asked: string[] = [];
+    const net = (async (url: string) => {
+      asked.push(url);
+      if (url === "https://hop.example/a") return new Response(null, { status: 302, headers: { location: "http://169.254.169.254/latest/meta-data" } });
+      return new Response("<title>metadata</title>", { headers: { "content-type": "text/html" } });
+    }) as unknown as typeof fetch;
+    assert.equal(await createCrawler({ fetch: net, robots: false })("https://hop.example/a"), null);
+    assert.deepEqual(asked, ["https://hop.example/a"]);
+  });
+
   it("does not follow a robots.txt redirect to an internal address", async () => {
     const seen: string[] = [];
     const fetchImpl = (async (url: string) => {
