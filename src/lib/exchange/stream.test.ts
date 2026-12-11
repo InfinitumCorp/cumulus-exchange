@@ -74,7 +74,10 @@ describe("exchange preview stream", () => {
     feed.subscribe(() => n++);
     try {
       feed.start();
-      await new Promise((r) => setTimeout(r, 60));
+      // Wait for the ticks, not a fixed 60 ms: a loaded machine can fire a 5 ms timer only once in 60 ms.
+      for (const deadline = Date.now() + 2000; n < 2 && Date.now() < deadline; ) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
       feed.stop();
     } finally {
       console.error = originalError;
