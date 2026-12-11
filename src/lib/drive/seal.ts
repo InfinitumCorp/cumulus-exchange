@@ -65,8 +65,16 @@ function base64UrlToBytes(value: string): Uint8Array {
   return out;
 }
 
+/**
+ * A sealed name is "cmls1." + base64url. 2048 matches the Drive servers' sealed-name limit: a long
+ * name (e.g. 150 Cyrillic letters, or a deep folder path) seals to more than 400 characters, and the
+ * old 400 cap showed that ciphertext as the file's name, or (console) cut it into a name that never opens.
+ */
+export const MAX_SEALED_NAME_CHARS = 2048;
+const SEALED_NAME = new RegExp(`^cmls1\\.[A-Za-z0-9_-]{16,${MAX_SEALED_NAME_CHARS}}$`);
+
 export function isSealedName(value: string): boolean {
-  return /^cmls1\.[A-Za-z0-9_-]{16,400}$/.test(value);
+  return SEALED_NAME.test(value);
 }
 
 export async function sealName(key: CryptoKey, name: string): Promise<string> {

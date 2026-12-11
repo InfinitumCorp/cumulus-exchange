@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deriveDriveKey, isSealedName, openContent, openName, sealContent, sealName } from "./seal.ts";
-import { magicMatches } from "./magic.ts";
+import { acceptDisplayName, magicMatches } from "./magic.ts";
 import { nameMatches, previewClassFor } from "./preview-class.ts";
 import { accountSecurityStatus } from "./account-security.ts";
 import { syncDesign } from "./sync-design.ts";
@@ -21,6 +21,18 @@ test("client seal round-trips bytes and names and rejects a different key", asyn
   assert.equal(isSealedName(stored), true);
   assert.equal(stored.includes("Q3"), false);
   assert.equal(await openName(key, stored), "Q3 plan.pdf");
+});
+
+test("a long name (over 400 sealed characters) is still sealed, stored whole and opened", async () => {
+  const key = await deriveDriveKey("correct horse battery", "ada@cumuluscloud.app", 1_000);
+  // 150 Cyrillic letters = 300 UTF-8 bytes: sealed, that is well over 400 base64url characters.
+  const name = `${"Д".repeat(150)}.pdf`;
+  const stored = await sealName(key, name);
+  assert.ok(stored.length > 400, `sealed length ${stored.length}`);
+  assert.equal(isSealedName(stored), true);
+  // The console keeps the sealed label whole instead of cutting it to 180 characters.
+  assert.equal(acceptDisplayName(stored), stored);
+  assert.equal(await openName(key, stored), name);
 });
 
 test("preview class, search, and deferred account controls stay explicit", () => {

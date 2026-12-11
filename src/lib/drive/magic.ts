@@ -1,3 +1,5 @@
+import { isSealedName } from "./seal.ts";
+
 const ALLOWED = [
   "image/jpeg",
   "image/png",
@@ -83,12 +85,10 @@ function wellFormed(text: string): string {
 
 const MAX_NAME = 180;
 
-const SEALED_NAME = /^cmls1\.[A-Za-z0-9_-]{16,400}$/;
-
 /** A client-sealed label is stored as opaque text. Plain labels are still cleaned. */
 export function acceptDisplayName(raw: string | null): string {
   const trimmed = (raw ?? "").trim();
-  if (SEALED_NAME.test(trimmed)) return trimmed;
+  if (isSealedName(trimmed)) return trimmed;
   return sanitizeDisplayName(trimmed);
 }
 
