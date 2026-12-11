@@ -172,3 +172,23 @@ test("share revoke only looks up ids shaped like the shares both servers mint", 
     assert.equal(isShareId(bad), false, String(bad));
   }
 });
+
+test("the Node server reads upload metadata headers exactly as the Edge Function does", async () => {
+  const { uploadMeta: node } = await import("../src/parity.mjs");
+  const cases = [
+    {},
+    { "content-type": "Image/PNG; charset=binary", "x-cumulus-preview-class": "image", "x-cumulus-sealed-name": "v1:abc_DEF-123==", "x-cumulus-keep-version": "1" },
+    { "content-type": "text/html\r\nx: y", "x-cumulus-preview-class": "exe", "x-cumulus-sealed-name": "<script>" },
+    { "x-cumulus-sealed-name": "a".repeat(2049) },
+    { "x-cumulus-preview-class": " PDF ", "x-cumulus-keep-version": "TRUE" },
+    { "x-cumulus-keep-version": "yes", "content-type": `a/${"b".repeat(80)}` },
+    { "x-cumulus-preview-class": "__proto__", "content-type": "" },
+  ];
+  for (const entry of cases) {
+    // Node's IncomingMessage headers are a plain object with lower-case names.
+    const plain = Object.fromEntries(Object.entries(entry).map(([k, v]) => [k.toLowerCase(), v]));
+    assert.deepEqual(node(plain), uploadMeta(headers(entry)), JSON.stringify(entry));
+  }
+  // A repeated header arrives as an array on Node: the first value is read.
+  assert.equal(node({ "x-cumulus-preview-class": ["image", "pdf"] }).previewClass, "image");
+});
