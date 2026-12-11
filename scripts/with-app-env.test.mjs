@@ -12,6 +12,8 @@ import {
   projectRoot,
   readAppEnv,
   resolveExecutable,
+  cmdLine,
+  spawnViaCmd,
 } from "./with-app-env.mjs";
 
 const execFileAsync = promisify(execFile);
@@ -157,4 +159,25 @@ test("the CLI still runs when invoked through a symlinked path", { skip: !HAS_SH
     PRINT_FLAG,
   ]);
   assert.equal(stdout, "false");
+});
+
+test("cmdLine quotes the shim path and wraps the line for cmd /s", () => {
+  assert.equal(
+    cmdLine("C:\\Program Files\\nodejs\\npx.cmd", ["vite", "dev", "--host", "0.0.0.0"]),
+    '""C:\\Program Files\\nodejs\\npx.cmd" vite dev --host 0.0.0.0"',
+  );
+  assert.equal(cmdLine("C:\\x\\a.cmd", ["two words", 'say "hi"']), '""C:\\x\\a.cmd" "two words" "say ""hi""""');
+});
+
+test("a batch shim under a directory with spaces runs, with its arguments", { skip: process.platform !== "win32" }, async () => {
+  const dir = join(mkdtempSync(join(tmpdir(), "app env ")), "Program Files");
+  mkdirSync(dir);
+  const shim = join(dir, "echo-args.cmd");
+  writeFileSync(shim, "@echo off\r\necho [%1][%2]\r\n");
+  const child = spawnViaCmd(shim, ["plain", "two words"], { stdio: ["ignore", "pipe", "pipe"] });
+  let out = "";
+  child.stdout.on("data", (chunk) => (out += chunk));
+  const code = await new Promise((resolve) => child.on("exit", resolve));
+  assert.equal(code, 0);
+  assert.equal(out.trim(), '[plain]["two words"]');
 });

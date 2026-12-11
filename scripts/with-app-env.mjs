@@ -132,13 +132,32 @@ export function resolveExecutable(command, env = process.env) {
   return { file: command, viaCmd: false };
 }
 
+/** An argument as cmd.exe should see it: plain tokens bare, anything else double-quoted. */
+function cmdArg(arg) {
+  const text = String(arg);
+  return /^[\w\-./:=@\\+,]+$/.test(text) ? text : `"${text.replace(/"/g, '""')}"`;
+}
+
+/**
+ * The `/c` command line for a batch shim: the shim path is always quoted and the
+ * whole line is wrapped once more, because `/s` strips exactly the first and
+ * last quote. Without the outer pair a shim under `C:\Program Files\...` ran as
+ * `C:\Program` ("'C:\Program' is not recognized").
+ */
+export function cmdLine(file, args) {
+  return `"${[`"${file}"`, ...args.map(cmdArg)].join(" ")}"`;
+}
+
 /**
  * Spawn a resolved Windows batch shim through `cmd.exe` — Node >= 20.12
- * refuses direct `.cmd`/`.bat` spawns (EINVAL). `/d /s /c` mirrors how npm
- * runs its own shims.
+ * refuses direct `.cmd`/`.bat` spawns (EINVAL). `/d /s /c "<line>"` mirrors how
+ * npm runs its own shims; the line is passed verbatim so Node adds no quoting.
  */
 export function spawnViaCmd(file, args, options) {
-  return spawn("cmd.exe", ["/d", "/s", "/c", file, ...args], options);
+  return spawn("cmd.exe", ["/d", "/s", "/c", cmdLine(file, args)], {
+    ...options,
+    windowsVerbatimArguments: true,
+  });
 }
 
 /**
