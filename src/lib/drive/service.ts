@@ -243,7 +243,7 @@ const OBJECT_COLUMNS = `id, owner_user_id, byte_size, media_type, sha256, displa
  * 404 unless `folderId` is a folder this user owns that is not in the trash, directly or through
  * a trashed folder above it (a file put there would be hidden at once).
  */
-async function assertOwnLiveFolder(tx: Queryable, folderId: string, userId: string) {
+export async function assertOwnLiveFolder(tx: Queryable, folderId: string, userId: string) {
   const folder = await tx.query(
     `select f.id from drive_folder f
      where f.id = $1 and f.owner_user_id = $2 and f.trashed_at is null and ${FOLDER_NO_TRASHED_ANCESTOR}`,

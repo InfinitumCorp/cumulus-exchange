@@ -366,6 +366,11 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
     assert.equal(refused.status, 400, `${JSON.stringify(body)} -> ${await refused.clone().text()}`);
     assert.equal(((await refused.json()) as { error: string }).error, "bad_field");
   }
+  // A folder or file that is not the uploader's own live one is refused at begin, not after every part.
+  for (const target of [{ folderId: randomUUID() }, { versionOf: randomUUID() }]) {
+    const wrongTarget = await opsAsA({ op: "upload-begin", mediaType: "text/plain", displayName: "t.txt", totalBytes: 4, partSize: 4, idempotencyKey: randomUUID(), ...target });
+    assert.equal(wrongTarget.status, 404, `${JSON.stringify(target)} -> ${await wrongTarget.clone().text()}`);
+  }
   assert.equal(upload.partsExpected, 2);
   for (const [index, part] of ["hello-", "chunks"].entries()) {
     const written = await ops.driveOps(

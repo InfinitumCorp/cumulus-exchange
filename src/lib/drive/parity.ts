@@ -10,6 +10,7 @@ import { isPreviewClass, type PreviewClass } from "@/lib/drive/preview-class";
 import { accountSecurityStatus } from "@/lib/drive/account-security";
 import { syncDesign } from "@/lib/drive/sync-design";
 import {
+  assertOwnLiveFolder,
   createShare,
   deleteObject,
   readObject,
@@ -465,6 +466,17 @@ export async function beginUpload(input: {
   if (prior) {
     if (prior.status === "aborted") throw new DriveError(409, "upload_aborted");
     return { uploadId: prior.id, partsExpected: prior.parts_expected };
+  }
+  // The folder and the file being versioned are checked now, as completion will: a wrong target
+  // used to be found only after every part was sent, leaving an upload that could never complete
+  // holding one of the 16 open slots until it was reaped a day later.
+  if (input.folderId) await assertOwnLiveFolder(pg, input.folderId, input.userId);
+  if (input.versionOf) {
+    const prior = await pg.query(
+      "select id from drive_object where id = $1 and owner_user_id = $2 and status = 'stored' and trashed_at is null",
+      [input.versionOf, input.userId],
+    );
+    if (prior.rows.length === 0) throw new DriveError(404, "not_found");
   }
   await reapStaleUploads(pg, input.userId);
   const open = await pg.query<{ n: number | string }>(
