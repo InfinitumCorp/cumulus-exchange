@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { settlePayout } from "./lifecycle.ts";
 import { parsePersisted } from "./persisted.ts";
+import { seedBooks } from "./seed.ts";
 
 const good = {
   datasets: [],
@@ -21,9 +23,26 @@ describe("saved Exchange books", () => {
     assert.deepEqual(parsePersisted(JSON.stringify({ ...good, walletUsd: 12, platformUsd: 3 })), good);
   });
 
-  it("keeps records inside the lists", () => {
-    const books = { ...good, datasets: [{ id: "d1" }], audit: [{ id: "a1" }] };
+  it("keeps the records the Exchange itself writes", () => {
+    let books = seedBooks();
+    const payout = books.payouts[0];
+    assert.ok(payout, "seed has a sale to settle");
+    books = settlePayout(books, { actorCid: payout.cid, saleId: payout.saleId, at: "2026-11-08T00:00:00.000Z" });
+    for (const key of ["datasets", "consents", "licenses", "sales", "tokens", "payouts", "ledger", "audit"] as const) {
+      assert.ok(books[key].length > 0, `${key} is exercised`);
+    }
     assert.deepEqual(parsePersisted(JSON.stringify(books)), books);
+  });
+
+  it("refuses records missing a field the views read without a guard", () => {
+    const books = seedBooks();
+    const [dataset, ...rest] = books.datasets;
+    const { columns: _columns, ...noColumns } = dataset;
+    assert.equal(parsePersisted(JSON.stringify({ ...books, datasets: [noColumns, ...rest] })), null);
+    const [consent] = books.consents;
+    assert.equal(parsePersisted(JSON.stringify({ ...books, consents: [{ ...consent, decisions: null }] })), null);
+    assert.equal(parsePersisted(JSON.stringify({ ...books, datasets: [{ ...dataset, topics: [] }] })), null);
+    assert.equal(parsePersisted(JSON.stringify({ ...books, licenses: [{ ...books.licenses[0], amountCents: "1" }] })), null);
   });
 
   it("refuses snapshots the views would crash on", () => {
