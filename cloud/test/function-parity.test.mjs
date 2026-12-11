@@ -13,7 +13,7 @@ test("list views map to PostgREST filters, and unknown views show active files",
   assert.equal(viewFilter("active"), "&trashed_at=is.null");
   assert.equal(viewFilter("trash"), "&trashed_at=not.is.null");
   assert.equal(viewFilter("starred"), "&trashed_at=is.null&starred=is.true");
-  assert.equal(viewFilter("photos"), "&trashed_at=is.null&preview_class=eq.image");
+  assert.equal(viewFilter("photos"), "&trashed_at=is.null&or=(preview_class.eq.image,content_type.like.image/*)");
   assert.equal(viewFilter("&select=*"), "&trashed_at=is.null");
 });
 
