@@ -63,3 +63,20 @@ test("an Edge Function share download is counted only after the file is read and
   // Reading first means a storage fault or checksum failure (500) never spends a one-time link.
   assert.ok(read >= 0 && read > fn.lastIndexOf("async function", count), "the share handler reads the file before counting");
 });
+
+test("Edge Function restore-version never leaves a file with no row", async () => {
+  const fn = await readFile(new URL("supabase/functions/drive/index.ts", root), "utf8");
+  const start = fn.indexOf('if (call.op === "restore-version")');
+  const end = fn.indexOf('await activity(principal, owner.id, "version"', start);
+  assert.ok(start >= 0 && end > start, "restore-version is in the function");
+  const body = fn.slice(start, end);
+  const archive = body.indexOf('"/versions", {');
+  const swap = body.indexOf('method: "PATCH"');
+  const dropRestored = body.indexOf("version.id)}`, { method: \"DELETE\" }");
+  // Archive the live generation, then swap, then drop the restored row: a failure part way
+  // leaves a duplicate reference at worst (the old order deleted the row before the swap).
+  assert.ok(archive >= 0 && swap > archive && dropRestored > swap, "archive -> swap -> drop restored row");
+  // The swap only applies to the generation that was read, so a concurrent upload is not overwritten.
+  assert.match(body, /&blob_id=eq\.\$\{encodeURIComponent\(current\.blob_id\)\}/);
+  assert.match(body, /409, "Conflict"/);
+});

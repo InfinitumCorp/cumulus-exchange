@@ -560,11 +560,15 @@ async function parity(principal: Principal, req: Request, url: URL) {
     const version = found?.[0];
     if (!version) throw new ApiError(404, "NoSuchVersion", "Version not found");
     const current = rows[0];
+    // No transaction over REST, so the order is chosen so that a failure part way leaves at worst
+    // a duplicate reference, never a file with no row: archive the live generation, swap the
+    // object only if it is still that generation, and drop the restored version row last.
+    const archivedId = `ver_${hex(crypto.getRandomValues(new Uint8Array(8)))}`;
     await rest(principal.db.token, principal.db.key, "/versions", {
       method: "POST",
       headers: { prefer: "return=minimal" },
       body: JSON.stringify({
-        id: `ver_${hex(crypto.getRandomValues(new Uint8Array(8)))}`,
+        id: archivedId,
         tenant_id: owner.id,
         bucket: call.bucket,
         object_key: call.key,
@@ -577,10 +581,9 @@ async function parity(principal: Principal, req: Request, url: URL) {
         created_at: current.created_at,
       }),
     });
-    await rest(principal.db.token, principal.db.key, `/versions?id=eq.${encodeURIComponent(version.id)}`, { method: "DELETE" });
-    await rest(principal.db.token, principal.db.key, where, {
+    const swapped = await rest(principal.db.token, principal.db.key, `${where}&blob_id=eq.${encodeURIComponent(current.blob_id)}`, {
       method: "PATCH",
-      headers: { prefer: "return=minimal" },
+      headers: { prefer: "return=representation" },
       body: JSON.stringify({
         size_bytes: Number(version.size_bytes),
         blob_id: version.blob_id,
@@ -592,6 +595,12 @@ async function parity(principal: Principal, req: Request, url: URL) {
         trashed_at: null,
       }),
     });
+    if (!Array.isArray(swapped) || swapped.length === 0) {
+      // An upload or delete changed the file since it was read: undo the archive and let the caller retry.
+      await rest(principal.db.token, principal.db.key, `/versions?id=eq.${archivedId}`, { method: "DELETE" }).catch(() => undefined);
+      throw new ApiError(409, "Conflict", "The file changed while restoring; try again");
+    }
+    await rest(principal.db.token, principal.db.key, `/versions?id=eq.${encodeURIComponent(version.id)}`, { method: "DELETE" });
     await activity(principal, owner.id, "version", call.key);
     return json(200, { ok: true });
   }
