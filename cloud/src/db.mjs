@@ -150,7 +150,7 @@ function openSqlite(sqlitePath) {
     }
   }
   const locked = chainLock();
-  const query = (sql, params = []) => {
+  const run = (sql, params = []) => {
     const ordered = [];
     const text = sql.replace(/\$(\d+)/g, (_, index) => {
       ordered.push(params[Number(index) - 1]);
@@ -161,11 +161,14 @@ function openSqlite(sqlitePath) {
     statement.run(...ordered);
     return [];
   };
+  // One connection: a plain query that ran while a transaction body was awaiting would execute
+  // inside that BEGIN and be undone by its rollback. Plain queries wait their turn; the body uses run.
+  const query = (sql, params = []) => locked(() => run(sql, params));
   const transaction = (fn) =>
     locked(async () => {
       db.exec("begin");
       try {
-        const result = await fn(query);
+        const result = await fn(run);
         db.exec("commit");
         return result;
       } catch (error) {
