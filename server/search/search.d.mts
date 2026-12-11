@@ -40,7 +40,14 @@ export declare function robotsAllows(rules: Pick<RobotsRules, "allow" | "disallo
 export declare function robotsPatternMatches(path: string, pattern: string): boolean;
 export declare function robotsPath(url: string): string;
 export declare function escapeRobotsPattern(value: string): string;
-export declare function createCrawler(options?: { fetch?: typeof fetch; timeoutMs?: number; robots?: boolean; userAgent?: string }): (url: string, options?: { signal?: AbortSignal }) => Promise<CrawledPage | null>;
+export declare function createCrawler(options?: {
+  fetch?: typeof fetch;
+  timeoutMs?: number;
+  robots?: boolean;
+  userAgent?: string;
+  /** Addresses for a hostname (null: not checked). Defaults to Node DNS when `fetch` is not injected. */
+  resolve?: ((hostname: string) => Promise<string[] | null>) | null;
+}): (url: string, options?: { signal?: AbortSignal }) => Promise<CrawledPage | null>;
 export declare function searxngEngine(options: { url: string; fetch?: typeof fetch; timeoutMs?: number }): SearchEngine;
 export declare function yandexEngine(options: { apiKey: string; folderId: string; fetch?: typeof fetch; timeoutMs?: number }): SearchEngine;
 export declare function braveEngine(options: { apiKey: string; fetch?: typeof fetch; timeoutMs?: number }): SearchEngine;
@@ -54,7 +61,7 @@ export interface Search {
   ask(query: string, options?: { context?: string; language?: string; signal?: AbortSignal }): Promise<SearchAnswer>;
   handleMention(text: string, options?: { context?: string; language?: string; signal?: AbortSignal }): Promise<SearchAnswer | null>;
 }
-export declare function createSearch(options: { engines: SearchEngine[]; chat?: Chat | null; crawl?: (url: string, o?: { signal?: AbortSignal }) => Promise<CrawledPage | null>; fetch?: typeof fetch; maxSources?: number; readPages?: number }): Search;
+export declare function createSearch(options: { engines: SearchEngine[]; chat?: Chat | null; crawl?: (url: string, o?: { signal?: AbortSignal }) => Promise<CrawledPage | null>; fetch?: typeof fetch; maxSources?: number; readPages?: number; /** One deadline for reading all pages of a search (default 12 s). */ readBudgetMs?: number }): Search;
 
 export type SearchRoutes = (request: Request, options?: { user?: string | null; context?: string }) => Promise<Response | null>;
 export declare function createSearchRoutes(options?: { search?: Search | null; prefix?: string; perMinute?: number }): SearchRoutes;

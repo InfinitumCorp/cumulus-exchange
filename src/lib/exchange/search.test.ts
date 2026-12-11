@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { searchAsText, searchFor } from "./search-core.ts";
 import { mentionIn } from "./mentions.ts";
-import { createCrawler, isPublicUrl } from "../../../server/search/search.mjs";
+import { createCrawler, createSearch, isPublicUrl } from "../../../server/search/search.mjs";
 
 const ENV = { BRAVE_SEARCH_API_KEY: "brave_key", OMNIROUTE_BASE_URL: "https://omni.test/v1" };
 const fetchImpl = (async (url: string) => {
@@ -82,6 +82,21 @@ describe("search crawler stays on the public internet", () => {
     assert.equal(await crawl("https://missing.example/"), null);
     assert.deepEqual(asked, []);
     assert.equal((await crawl("https://fine.example/"))?.title, "inside");
+  });
+
+  it("one search stops reading pages when its read budget is spent", async () => {
+    let aborted = 0;
+    const crawl = (url: string, { signal }: { signal?: AbortSignal } = {}) =>
+      url.includes("fast")
+        ? Promise.resolve({ url, title: "Fast", description: "", text: "fast page" })
+        : new Promise<null>((_, reject) => signal?.addEventListener("abort", () => { aborted++; reject(new Error("aborted")); }));
+    const engine = { name: "stub", search: async () => [{ title: "", url: "https://fast.example/", snippet: "" }, { title: "", url: "https://stuck.example/", snippet: "" }] };
+    const started = Date.now();
+    const out = await createSearch({ engines: [engine], crawl, readBudgetMs: 150 }).ask("anything");
+    assert.ok(Date.now() - started < 2_000, "the stuck page does not hold the search");
+    assert.equal(out.sources[0].title, "Fast");
+    assert.equal(out.sources[1].title, "stuck.example");
+    assert.equal(aborted, 1, "the stuck crawl is told to stop");
   });
 
   it("re-checks every page redirect hop", async () => {

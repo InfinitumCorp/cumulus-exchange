@@ -600,7 +600,7 @@ export function checkCitations(answer, count) {
  * @param {{ engines: Array<{ name: string, search: Function }>, chat?: Function | null, crawl?: Function, fetch?: typeof fetch,
  *           maxSources?: number, readPages?: number }} options
  */
-export function createSearch({ engines = [], chat = null, crawl, fetch: fetchImpl, maxSources = 6, readPages = 5 } = {}) {
+export function createSearch({ engines = [], chat = null, crawl, fetch: fetchImpl, maxSources = 6, readPages = 5, readBudgetMs = 12_000 } = {}) {
   if (!engines.length) throw new Error("Infinitum Search needs at least one search engine");
   const crawler = crawl ?? createCrawler({ fetch: fetchImpl });
 
@@ -616,6 +616,28 @@ export function createSearch({ engines = [], chat = null, crawl, fetch: fetchImp
     }
     if (failures.length === engines.length) throw new SearchError("Search engines are unavailable right now.", 502);
     return { engine: engines[0].name, results: [] };
+  }
+
+  /**
+   * Reads the pages in parallel under one deadline: each hop has its own timeouts, but redirects,
+   * robots.txt and slow bodies add up, so without a budget one search could hold the server for
+   * minutes. Pages not read by then count as unread (null); the sources are still returned.
+   */
+  async function readAll(urls, signal) {
+    const budget = new AbortController();
+    let expire;
+    const expired = new Promise((resolve) => {
+      expire = setTimeout(() => {
+        budget.abort(new DOMException("read budget spent", "TimeoutError"));
+        resolve(null);
+      }, readBudgetMs);
+    });
+    const both = signal && typeof AbortSignal.any === "function" ? AbortSignal.any([signal, budget.signal]) : budget.signal;
+    try {
+      return await Promise.all(urls.map((url) => Promise.race([crawler(url, { signal: both }).catch(() => null), expired])));
+    } finally {
+      clearTimeout(expire);
+    }
   }
 
   const api = {
@@ -639,7 +661,7 @@ export function createSearch({ engines = [], chat = null, crawl, fetch: fetchImp
         picked.push(r);
         if (picked.length >= maxSources) break;
       }
-      const pages = await Promise.all(picked.map((r, i) => (i < readPages ? crawler(r.url, { signal }).catch(() => null) : null)));
+      const pages = await readAll(picked.slice(0, readPages).map((r) => r.url), signal);
       const sources = picked.map((r, i) => ({
         n: i + 1,
         title: r.title || pages[i]?.title || new URL(r.url).hostname,
