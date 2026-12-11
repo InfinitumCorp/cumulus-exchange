@@ -285,7 +285,9 @@ async function placeObject(
        where owner_user_id = $1 and (id = $2 or version_group = $2)`,
       [input.userId, group],
     );
-    const folderId = input.folderId === undefined ? prior.folder_id : input.folderId;
+    // No folder named (undefined, or the null every upload route sends when the field is absent)
+    // keeps the file where it is; a new version used to drop to the root instead.
+    const folderId = input.folderId || prior.folder_id;
     // A folder named by the caller must be theirs and live, same as a first upload (below).
     if (input.folderId) await assertOwnLiveFolder(tx, input.folderId, input.userId);
     await tx.query(

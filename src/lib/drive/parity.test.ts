@@ -93,6 +93,13 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   );
   assert.equal(revised.status, 201, await revised.clone().text());
   const revision = (await revised.json()) as { id: string };
+  // A new version sent without a folder stays where the file is; it must not drop to the root.
+  const stillInside = await http.getObjects(authed(`http://localhost:8080/api/drive/objects?folder=${folderBody.id}`, cookieA));
+  assert.equal(
+    ((await stillInside.json()) as { objects: { id: string }[] }).objects.some((item) => item.id === revision.id),
+    true,
+    "the new version of cat.txt is still in Photos",
+  );
 
   // A new version cannot be filed into someone else's folder (or a folder that does not exist).
   const ownB = await http.postObject(
