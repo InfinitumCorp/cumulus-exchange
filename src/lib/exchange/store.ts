@@ -144,6 +144,21 @@ function books(): Persisted {
   return withMoney(seedBooks(), SESSION_CID);
 }
 
+let followingTabs = false;
+
+/**
+ * Every action writes the whole book snapshot. Without this, a second tab still holding the books it
+ * loaded would overwrite what the first tab saved (an accepted license, a settled payout) on its next
+ * action. When another tab saves, this tab reloads the saved books first. Installed once, on hydrate.
+ */
+function followOtherTabs(reload: () => void) {
+  if (followingTabs || typeof window.addEventListener !== "function") return;
+  followingTabs = true;
+  window.addEventListener("storage", (event: StorageEvent) => {
+    if (event.key === STORAGE_KEY && event.newValue) reload();
+  });
+}
+
 function persist(state: Persisted) {
   if (typeof window === "undefined") return;
   const snapshot: Persisted = {
@@ -402,6 +417,7 @@ export const useExchange = create<ExchangeState>((set, get) => ({
   },
   hydrate: () => {
     if (typeof window === "undefined") return;
+    followOtherTabs(() => get().hydrate());
     let raw: string | null = null;
     try {
       raw = window.localStorage.getItem(STORAGE_KEY);

@@ -154,3 +154,38 @@ describe("exchange store (node, no window)", () => {
     assert.equal(activeLicense([token()], "ds_y"), false);
   });
 });
+
+describe("exchange store across tabs", () => {
+  it("a save in another tab reloads this tab's books before its next action", () => {
+    const saved = new Map<string, string>();
+    const target = new EventTarget();
+    const fakeWindow = Object.assign(target, {
+      localStorage: {
+        getItem: (key: string) => saved.get(key) ?? null,
+        setItem: (key: string, value: string) => void saved.set(key, value),
+        removeItem: (key: string) => void saved.delete(key),
+      },
+    });
+    const globals = globalThis as { window?: unknown };
+    globals.window = fakeWindow;
+    try {
+      get().reset();
+      get().hydrate();
+      const key = [...saved.keys()].find((name) => name.startsWith("cumulus-exchange"));
+      assert.ok(key, "reset saved the books");
+      // Another tab settles: it writes books with a different platform balance.
+      const other = JSON.parse(saved.get(key)!) as { platformCents: number };
+      other.platformCents += 12_345;
+      const value = JSON.stringify(other);
+      saved.set(key, value);
+      const event = Object.assign(new Event("storage"), { key, newValue: value });
+      target.dispatchEvent(event);
+      assert.equal(get().platformCents, other.platformCents, "this tab picked up the other tab's books");
+      // Unrelated keys are ignored.
+      target.dispatchEvent(Object.assign(new Event("storage"), { key: "other", newValue: "{}" }));
+      assert.equal(get().platformCents, other.platformCents);
+    } finally {
+      delete globals.window;
+    }
+  });
+});
