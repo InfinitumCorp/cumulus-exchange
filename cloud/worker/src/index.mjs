@@ -250,11 +250,15 @@ async function proxy(request, env, url, path) {
     return json(502, { error: { code: "BadGateway", message: "Upstream redirect was refused" } }, corsHeaders(origin, allowlist));
   }
   const blocked = hopNames(upstream.headers);
+  // fetch hands back a compressed upstream body already decoded, and content-encoding is not passed
+  // on, so the upstream content-length (the compressed size) would cut the decoded body short.
+  const encoded = Boolean(upstream.headers.get("content-encoding")?.trim());
   const responseHeaders = new Headers();
   for (const [name, value] of upstream.headers) {
     const lower = name.toLowerCase();
     if (blocked.has(lower) || lower === "set-cookie" || lower.startsWith("access-control-")) continue;
     if (!RESPONSE_PASS.has(lower)) continue;
+    if (encoded && lower === "content-length") continue;
     responseHeaders.set(name, value);
   }
   // Proxied bytes are served from the console's own origin: never let the browser sniff them into HTML.

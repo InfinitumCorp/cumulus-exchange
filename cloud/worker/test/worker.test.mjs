@@ -255,6 +255,25 @@ test("proxied file responses keep nosniff and attachment disposition", async () 
   assert.equal(plain.headers.get("x-content-type-options"), "nosniff");
 });
 
+test("a compressed upstream response does not pass its compressed content-length on", async () => {
+  const app = env({
+    async fetch() {
+      // What fetch returns for a gzip response: body already decoded, original headers kept.
+      return new Response("{\"objects\":[]}", {
+        status: 200,
+        headers: { "content-type": "application/json", "content-encoding": "gzip", "content-length": "7" },
+      });
+    },
+  });
+  const response = await handleRequest(new Request("https://drive.cumuluscloud.app/v1/objects"), app);
+  assert.equal(response.headers.get("content-length"), null);
+  assert.equal(response.headers.get("content-encoding"), null);
+  assert.equal(await response.text(), '{"objects":[]}');
+  const plain = env({ async fetch() { return new Response("abc", { headers: { "content-length": "3" } }); } });
+  const kept = await handleRequest(new Request("https://drive.cumuluscloud.app/v1/objects/a"), plain);
+  assert.equal(kept.headers.get("content-length"), "3");
+});
+
 test("CORS preflight allows every request header the proxy forwards", async () => {
   const preflight = await handleRequest(
     new Request("https://drive.cumuluscloud.app/api/drive/v1/objects/a", {
