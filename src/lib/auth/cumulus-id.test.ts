@@ -11,6 +11,7 @@ import {
   cidConfig,
   cidEndpoints,
   cidUserInfo,
+  isClientIdTokenSignIn,
 } from "./cumulus-id.ts";
 import { verifyCidIdToken } from "./cumulus-id-token.server.ts";
 
@@ -86,6 +87,21 @@ describe("Cumulus://ID sign-in", () => {
     const unverified = cidUserInfo({ sub: "cid_3", email: "victim@cumuluscloud.app", email_verified: false });
     assert.equal(unverified.email, "cid_3@cumulus-id.invalid");
     assert.equal(unverified.emailVerified, false);
+    // No email_verified claim at all is unverified too, not verified.
+    const unclaimed = cidUserInfo({ sub: "cid_4", email: "victim@cumuluscloud.app" });
+    assert.equal(unclaimed.email, "cid_4@cumulus-id.invalid");
+    assert.equal(unclaimed.emailVerified, false);
+  });
+
+  it("refuses sign-in with a bare ID token (no state, PKCE or nonce)", () => {
+    const idToken = { token: "eyJ.x.y" };
+    assert.equal(isClientIdTokenSignIn("/sign-in/social", { provider: CUMULUS_ID_PROVIDER_ID, idToken }), true);
+    assert.equal(isClientIdTokenSignIn("/link-social", { provider: CUMULUS_ID_CREATE_PROVIDER_ID, idToken }), true);
+    // The redirect flow (no idToken) and other endpoints are untouched.
+    assert.equal(isClientIdTokenSignIn("/sign-in/social", { provider: CUMULUS_ID_PROVIDER_ID, callbackURL: "/" }), false);
+    assert.equal(isClientIdTokenSignIn("/sign-in/oauth2", { providerId: CUMULUS_ID_PROVIDER_ID, idToken }), false);
+    assert.equal(isClientIdTokenSignIn("/sign-in/social", undefined), false);
+    assert.equal(isClientIdTokenSignIn(undefined, { idToken }), false);
   });
 });
 

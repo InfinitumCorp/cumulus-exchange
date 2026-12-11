@@ -102,6 +102,25 @@ export type CidIdTokenClaims = {
   email_verified?: boolean;
 };
 
+/** Better Auth endpoints that accept a client-submitted `idToken` in the body. */
+export const ID_TOKEN_BODY_PATHS: readonly string[] = ["/sign-in/social", "/link-social"];
+
+/**
+ * Whether a request is the "sign in with a bare ID token" path. Better Auth's
+ * generic OAuth plugin gives every OIDC provider an ID token verifier, which also
+ * opens `POST /sign-in/social { provider, idToken: { token } }`: the token is
+ * checked for signature, iss, aud and exp, but the nonce only when the caller
+ * sends one, and there is no state or PKCE. A leaked or replayed Cumulus ID ID
+ * token (it also travels as `id_token_hint` on sign-out) would become a session
+ * here. Cumulus ID sign-in is the redirect flow only, so these are refused.
+ */
+export function isClientIdTokenSignIn(path: string | undefined, body: unknown): boolean {
+  if (!path || !ID_TOKEN_BODY_PATHS.includes(path)) return false;
+  if (!body || typeof body !== "object") return false;
+  const idToken = (body as { idToken?: unknown }).idToken;
+  return idToken !== undefined && idToken !== null;
+}
+
 /**
  * Better Auth user info for verified ID token claims. `sub` (the cid) is the
  * stable account id; the user is keyed by it, never by email or username.
@@ -112,7 +131,9 @@ export function cidUserInfo(claims: CidIdTokenClaims) {
   // the token marks unverified is never used: Cumulus://ID is a trusted provider for
   // account linking, so that address would link this sign-in to whoever owns it here
   // (and reach Drive grants sent to it). The person gets the per-cid placeholder.
-  const email = claims.email_verified === false ? "" : (claims.email ?? "").trim().toLowerCase();
+  // Only an explicit `email_verified: true` counts: a token without the claim is
+  // treated as unverified, not as verified.
+  const email = claims.email_verified === true ? (claims.email ?? "").trim().toLowerCase() : "";
   return {
     id: sub,
     sub,

@@ -28,13 +28,20 @@
  * `@/lib/auth/middleware`.
  */
 import { betterAuth } from "better-auth";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { bearer, genericOAuth } from "better-auth/plugins";
 import { tanstackStartCookies } from "better-auth/tanstack-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { randomBytes } from "node:crypto";
 import { createPgPool } from "../pg-pool";
 import { ensureDbReady, getPglite } from "../db";
-import { CID_SCOPES, cidConfig, cidEndpoints, cidUserInfo } from "./cumulus-id.ts";
+import {
+  CID_SCOPES,
+  cidConfig,
+  cidEndpoints,
+  cidUserInfo,
+  isClientIdTokenSignIn,
+} from "./cumulus-id.ts";
 import { verifyCidIdToken } from "./cumulus-id-token.server.ts";
 import { GATE_PROVIDER_ID, gateIdentitySessions } from "./gate-session.server";
 import { SIGN_IN_PROVIDERS } from "./providers";
@@ -221,6 +228,20 @@ function createAuth() {
         account_data: { name: "__Host-grok-auth.account_data" },
         dont_remember: { name: "__Host-grok-auth.dont_remember" },
       },
+    },
+
+    // Cumulus ID sign-in is the redirect flow (state + PKCE + nonce) only. The
+    // generic OAuth plugin also opens "sign in with a bare ID token" and does not
+    // pass `disableIdTokenSignIn` through, so that path is refused here.
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (isClientIdTokenSignIn(ctx.path, ctx.body)) {
+          throw new APIError("NOT_FOUND", {
+            code: "ID_TOKEN_NOT_SUPPORTED",
+            message: "ID token sign-in is not supported",
+          });
+        }
+      }),
     },
 
     plugins: [
