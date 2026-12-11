@@ -1,4 +1,6 @@
 import { randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { HttpError } from "./errors.mjs";
 import { LIMITS } from "./limits.mjs";
 import { authenticate, requirePurpose } from "./auth.mjs";
@@ -484,6 +486,22 @@ function objectPath(pathname) {
   };
 }
 
+/**
+ * Unix time (seconds) of the newest backup in `dir`, from the manifest backup.mjs writes last, or 0
+ * when no directory is configured or it holds no readable manifest.
+ * @param {string | undefined} dir
+ */
+export async function lastBackupSeconds(dir) {
+  if (!dir) return 0;
+  try {
+    const manifest = JSON.parse(await readFile(path.join(dir, "manifest.json"), "utf8"));
+    const ms = Date.parse(manifest?.createdAt);
+    return Number.isFinite(ms) && ms > 0 ? Math.floor(ms / 1000) : 0;
+  } catch {
+    return 0;
+  }
+}
+
 export function createHandler(drive, options) {
   const metrics = options.metrics;
   const allowlist = options.corsOrigins ?? [];
@@ -552,9 +570,11 @@ async function route(drive, options, req, res, url) {
     }
     const counts = await drive.db.counts();
     options.metrics?.set("cumulus_tenants", counts.tenants);
+    options.metrics?.set("cumulus_buckets", counts.buckets);
     options.metrics?.set("cumulus_objects", counts.objects);
     options.metrics?.set("cumulus_shares", counts.shares);
     options.metrics?.set("cumulus_bytes_stored", counts.bytes);
+    options.metrics?.set("cumulus_last_backup_timestamp_seconds", await lastBackupSeconds(options.backupDir));
     send(res, 200, options.metrics.render(), { "content-type": "text/plain; version=0.0.4" });
     return 200;
   }

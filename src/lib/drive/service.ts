@@ -481,7 +481,8 @@ export async function deleteObject(userId: string, objectId: string): Promise<vo
   const pg = await database();
   const claimed = await pg.transaction(async (tx) => {
     const found = await tx.query<ObjectRow>(
-      `select id, owner_user_id, byte_size, media_type, sha256, display_name, object_key, status, idempotency_key, created_at, stored_at
+      `select id, owner_user_id, byte_size, media_type, sha256, display_name, object_key, status, idempotency_key, created_at, stored_at,
+              version_group, is_current
        from drive_object where id = $1 and owner_user_id = $2 and status in ('pending', 'stored', 'deleting')
        for update`,
       [objectId, userId],
@@ -502,6 +503,22 @@ export async function deleteObject(userId: string, objectId: string): Promise<vo
   // delete (or recovering one that crashed mid-flight) refunds the same
   // counter the reservation was actually held in.
   await finishDelete(pg, claimed);
+  // Deleting the current version deletes the file. Its earlier versions are never listed on their own
+  // (listings show only is_current rows), so leaving them stored hid them from the owner while they
+  // kept counting against quota with no way to remove them. A non-current version deletes only itself.
+  if (claimed.is_current !== false && claimed.version_group) {
+    const rest = await pg.query<{ id: string }>(
+      `select id from drive_object
+       where owner_user_id = $1 and (id = $2 or version_group = $2) and id <> $3
+         and status in ('pending', 'stored', 'deleting')`,
+      [userId, claimed.version_group, claimed.id],
+    );
+    for (const other of rest.rows) {
+      await deleteObject(userId, other.id).catch((error: unknown) => {
+        if (!(error instanceof DriveError && error.status === 404)) throw error;
+      });
+    }
+  }
 }
 
 export async function createShare(input: {
@@ -686,7 +703,16 @@ export async function readShared(token: string, password?: string): Promise<{ me
     [row.share_id],
   );
   if (counted.rows.length === 0) throw new DriveError(403, "download_limit");
-  const bytes = await store.get(row.object_key);
+  let bytes: Uint8Array;
+  try {
+    bytes = await store.get(row.object_key);
+  } catch (error) {
+    // Nothing was delivered: give the download back, or a failed read spends a limited link.
+    await pg.query("update drive_share set download_count = greatest(download_count - 1, 0) where id = $1", [
+      row.share_id,
+    ]);
+    throw error;
+  }
   await audit(pg, row.owner_user_id, "share_download", row.id, row.share_id);
   return { meta: present(row), bytes };
 }

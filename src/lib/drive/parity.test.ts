@@ -375,8 +375,33 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
         JSON.stringify({ op: "upload-begin", mediaType: "text/plain", displayName: "x.txt", totalBytes: 10, partSize: 5, idempotencyKey: randomUUID() }),
       ),
     );
-  for (let i = 0; i < 16; i++) assert.equal((await beginAsB()).status, 201);
+  const openedByB: string[] = [];
+  for (let i = 0; i < 16; i++) {
+    const begun = await beginAsB();
+    assert.equal(begun.status, 201);
+    openedByB.push(((await begun.json()) as { uploadId: string }).uploadId);
+  }
   assert.equal((await beginAsB()).status, 429);
+  // Abandoned uploads are reaped: a day later B's next begin aborts them and removes their parts from disk.
+  const partByB = await ops.driveOps(
+    authed(
+      "http://localhost:8080/api/drive/ops",
+      cookieB,
+      "POST",
+      JSON.stringify({ op: "upload-part", uploadId: openedByB[0], partNumber: 1, bytesBase64: Buffer.from("abcde").toString("base64") }),
+    ),
+  );
+  assert.equal(partByB.status, 200, await partByB.clone().text());
+  const { getPglite } = await import("@/lib/db");
+  const pgStale = await getPglite();
+  const blobsWithPart = await blobCount();
+  await pgStale.query("update drive_upload set created_at = now() - interval '2 days' where id = any($1::text[])", [openedByB]);
+  assert.equal((await beginAsB()).status, 201, "a day later the abandoned uploads no longer block new ones");
+  const reaped = await pgStale.query<{ status: string }>("select status from drive_upload where id = any($1::text[])", [openedByB]);
+  assert.deepEqual([...new Set(reaped.rows.map((row) => row.status))], ["aborted"]);
+  const leftParts = await pgStale.query("select 1 from drive_upload_part where upload_id = any($1::text[])", [openedByB]);
+  assert.equal(leftParts.rows.length, 0);
+  assert.equal(await blobCount(), blobsWithPart - 1, "an abandoned upload's part must be removed from disk");
   const completed = await ops.driveOps(
     authed("http://localhost:8080/api/drive/ops", cookieA, "POST", JSON.stringify({ op: "upload-complete", uploadId: upload.uploadId })),
   );

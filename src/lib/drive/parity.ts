@@ -455,6 +455,7 @@ export async function beginUpload(input: {
     if (prior.status === "aborted") throw new DriveError(409, "upload_aborted");
     return { uploadId: prior.id, partsExpected: prior.parts_expected };
   }
+  await reapStaleUploads(pg, input.userId);
   const open = await pg.query<{ n: number | string }>(
     "select count(*) as n from drive_upload where owner_user_id = $1 and status = 'open' and created_at > now() - interval '1 day'",
     [input.userId],
@@ -480,6 +481,37 @@ export async function beginUpload(input: {
     ],
   );
   return { uploadId, partsExpected };
+}
+
+/**
+ * Abort this person's chunked uploads that were opened more than a day ago and never completed, and
+ * remove their parts. The open-upload cap only counts the last day, so without this every abandoned
+ * upload's parts stayed on disk (outside quota) for good and a new batch could be opened each day.
+ */
+export async function reapStaleUploads(pg: Queryable, userId: string): Promise<number> {
+  const stale = await pg.query<{ id: string }>(
+    "select id from drive_upload where owner_user_id = $1 and status = 'open' and created_at <= now() - interval '1 day'",
+    [userId],
+  );
+  if (stale.rows.length === 0) return 0;
+  const { store } = await blobStore();
+  let reaped = 0;
+  for (const { id } of stale.rows) {
+    // Claim first: a completeUpload that already moved it on is left alone.
+    const claimed = await pg.query<{ id: string }>(
+      "update drive_upload set status = 'aborted' where id = $1 and status = 'open' returning id",
+      [id],
+    );
+    if (claimed.rows.length === 0) continue;
+    const parts = await pg.query<{ object_key: string }>(
+      "select object_key from drive_upload_part where upload_id = $1",
+      [id],
+    );
+    for (const part of parts.rows) await store.remove(part.object_key).catch(() => undefined);
+    await pg.query("delete from drive_upload_part where upload_id = $1", [id]);
+    reaped += 1;
+  }
+  return reaped;
 }
 
 export async function writeUploadPart(input: {
@@ -643,7 +675,12 @@ export async function purgeOwned(userId: string, objectId: string): Promise<void
       "select id from drive_object where folder_id = any($1::text[]) and owner_user_id = $2 and status in ('pending', 'stored')",
       [folderIds, userId],
     );
-    for (const file of files.rows) await deleteObject(userId, file.id);
+    for (const file of files.rows) {
+      // Deleting a file's current version also deletes its other versions, which may be later in this list.
+      await deleteObject(userId, file.id).catch((error: unknown) => {
+        if (!(error instanceof DriveError && error.status === 404)) throw error;
+      });
+    }
     // deleteObject() soft-deletes file rows but keeps folder_id set, and
     // drive_grant holds a grant row that shares the folder_id, so the folders
     // themselves cannot be deleted until those references are unlinked.

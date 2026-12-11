@@ -83,6 +83,7 @@ Do not point these at the live project unless that swap has been explicitly appr
 - `CUMULUS_KEYCLOAK_ISSUER`, `CUMULUS_KEYCLOAK_AUDIENCE`, `CUMULUS_KEYCLOAK_JWKS_URL` (optional; derived from the ID host)
 - `CUMULUS_PUBLIC_BASE_URL` (optional; derived from the Drive host, `https://drive.cumuluscloud.app`)
 - `CUMULUS_CORS_ORIGINS` (optional exact origins; no wildcard)
+- `CUMULUS_BACKUP_DIR` (optional) — the `--dir` that backups are written to; `/metrics` then reports its manifest time as `cumulus_last_backup_timestamp_seconds` (0 when unset or missing)
 
 A CID string is not a credential. Callers need a JWT bound to a tenant, plus `x-cumulus-purpose` (`drive.read`, `drive.write`, or `drive.share`). Cumulus://ID mode (the default) requires an ES256 `at+jwt` access token for one of `CID_AUDIENCES` whose session `/userinfo` still accepts, and uses its `sub` as the tenant. Keycloak mode requires an RS256 token with an `exp` whose `cid` claim is present. The Edge Function requires an Auth token whose `sub` has a row in `cumulus.identities`. The Node Supabase verifier, which is not the Worker path, still requires `app_metadata.cid`.
 
