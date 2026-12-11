@@ -65,7 +65,7 @@ export function createCidVerifier(options: CidVerifierOptions): (token: string) 
   const now = options.now ?? (() => Date.now());
   const cache = new Map<string, { cid: string; until: number }>();
 
-  async function signedSubject(token: string): Promise<string> {
+  async function signedSubject(token: string): Promise<{ sub: string; expMs: number }> {
     let payload: Record<string, unknown>;
     try {
       ({ payload } = await jwtVerify(token, keys, {
@@ -82,7 +82,7 @@ export function createCidVerifier(options: CidVerifierOptions): (token: string) 
     if (typeof payload.sub !== "string" || !CID.test(payload.sub)) {
       throw new CidError(401, "InvalidToken", "CID claim is required");
     }
-    return payload.sub;
+    return { sub: payload.sub, expMs: Number(payload.exp) * 1000 };
   }
 
   async function liveSubject(token: string): Promise<string> {
@@ -113,9 +113,11 @@ export function createCidVerifier(options: CidVerifierOptions): (token: string) 
     if (!jwt && !OPAQUE.test(token)) throw new CidError(401, "InvalidToken", "Cumulus ID token was rejected");
     const signed = jwt ? await signedSubject(token) : null;
     const cid = await liveSubject(token);
-    if (signed && signed !== cid) throw new CidError(401, "InvalidToken", "Cumulus ID token was rejected");
+    if (signed && signed.sub !== cid) throw new CidError(401, "InvalidToken", "Cumulus ID token was rejected");
     if (cache.size > 5000) cache.clear();
-    cache.set(token, { cid, until: now() + cacheMs });
+    // Never trust a cached answer past the token's own expiry (same as cloud/src/auth.mjs).
+    const until = signed ? Math.min(now() + cacheMs, signed.expMs) : now() + cacheMs;
+    cache.set(token, { cid, until });
     return cid;
   };
 }

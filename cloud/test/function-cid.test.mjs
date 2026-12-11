@@ -91,3 +91,14 @@ test("console paths reach the function routes through the Worker", () => {
   assert.equal(functionPath("/functions/v1/drive/healthz"), "/healthz");
   assert.equal(functionPath("/drive"), "/");
 });
+
+test("a cached answer never outlives the token's own expiry", async () => {
+  let clock = Date.now();
+  const live = userinfo(200, { sub: CID });
+  const verify = verifier(live.fetchImpl, { now: () => clock, cacheMs: 30_000 });
+  const token = await sign({ exp: Math.floor(clock / 1000) + 5 });
+  assert.equal(await verify(token), CID);
+  clock += 10_000; // token expired 5 s ago, inside the 30 s cache window
+  await rejects(verify(token), 401);
+  assert.equal(live.calls.length, 1);
+});
