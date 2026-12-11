@@ -5,6 +5,7 @@ import { newObjectKey } from "@/lib/drive/blob-store";
 import { readDriveConfig } from "@/lib/drive/config";
 import { DriveError } from "@/lib/drive/errors";
 import { localBlobStore, prepareBlobRoot } from "@/lib/drive/local-blob";
+import { sealingBlobStore } from "@/lib/drive/inf512";
 import { acceptDisplayName } from "@/lib/drive/magic";
 import { isPreviewClass, type PreviewClass } from "@/lib/drive/preview-class";
 import { accountSecurityStatus } from "@/lib/drive/account-security";
@@ -416,7 +417,7 @@ export async function mailHandoff(input: {
 async function blobStore() {
   const config = await readDriveConfig();
   const root = await prepareBlobRoot(config.blobRoot);
-  return { config, store: localBlobStore(root) };
+  return { config, store: sealingBlobStore(localBlobStore(root)) };
 }
 
 /** Chunked uploads: cap rows per upload and unfinished uploads per person, so parts (not yet

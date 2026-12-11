@@ -20,12 +20,16 @@ export async function resolve(specifier, context, nextResolve) {
   if (
     (specifier.startsWith("./") || specifier.startsWith("../")) &&
     context.parentURL &&
-    context.parentURL.includes("/src/")
+    (context.parentURL.includes("/src/") || context.parentURL.includes("/third_party/"))
   ) {
-    const exact = new URL(specifier, context.parentURL);
-    if (existsSync(fileURLToPath(exact))) return nextResolve(exact.href, context);
-    for (const ext of [".ts", ".tsx", ".mjs", ".js"]) {
-      const withExt = new URL(`${specifier}${ext}`, context.parentURL);
+    const base = fileURLToPath(new URL(specifier, context.parentURL));
+    if (existsSync(base)) return nextResolve(pathToFileURL(base).href, context);
+    const candidates = [`${specifier}.ts`, `${specifier}.tsx`, `${specifier}.mjs`, `${specifier}.js`];
+    // Vendored TypeScript keeps compiled-style "./x.js" imports; map them back
+    // to the .ts source when only that exists.
+    if (specifier.endsWith(".js")) candidates.push(`${specifier.slice(0, -3)}.ts`);
+    for (const candidate of candidates) {
+      const withExt = new URL(candidate, context.parentURL);
       if (existsSync(fileURLToPath(withExt))) return nextResolve(withExt.href, context);
     }
   }
