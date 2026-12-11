@@ -219,7 +219,11 @@ async function proxy(request, env, url, path) {
   if (!allowlist || !base) {
     return json(503, { error: { code: "Config", message: "Drive proxy is not configured" } });
   }
-  if (origin && !allowlist.includes(origin)) {
+  // A browser sends Origin on its own same-origin PUT/POST/DELETE too. The console
+  // calls /api/drive/v1/* from whichever host serves it (cumuluscloud.app,
+  // exchange.cumuluscloud.app), and those are not CORS callers: refusing them
+  // broke upload, share and delete there. CORS headers stay allowlist-only.
+  if (origin && origin !== url.origin && !allowlist.includes(origin)) {
     return json(403, { error: { code: "OriginDenied", message: "Origin is not allowed" } }, { vary: "Origin" });
   }
   if (!METHODS.has(request.method)) {

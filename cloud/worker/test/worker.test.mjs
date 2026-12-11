@@ -313,3 +313,37 @@ test("every proxied response varies on Origin, with or without a CORS origin", a
   assert.equal(failed.status, 502);
   assert.equal(failed.headers.get("vary"), "Origin");
 });
+
+test("the console's own same-origin writes to /api/drive/v1 are proxied, not refused as cross-origin", async () => {
+  const seen = [];
+  const fetch = async (target, init) => {
+    seen.push([String(target), init.method]);
+    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+  };
+  for (const host of ["https://exchange.cumuluscloud.app", "https://cumuluscloud.app"]) {
+    for (const method of ["PUT", "POST", "DELETE"]) {
+      const response = await driveProxy(
+        new Request(`${host}/api/drive/v1/objects/drive/k1`, {
+          method,
+          headers: { origin: host },
+          body: method === "DELETE" ? undefined : "x",
+        }),
+        env({ fetch }),
+      );
+      assert.equal(response.status, 200, `${method} from ${host}`);
+      // Same-origin needs no CORS grant, and none is given.
+      assert.equal(response.headers.get("access-control-allow-origin"), null);
+    }
+  }
+  assert.equal(seen.length, 6);
+  // Another host is still refused.
+  const other = await driveProxy(
+    new Request("https://exchange.cumuluscloud.app/api/drive/v1/objects/drive/k1", {
+      method: "PUT",
+      headers: { origin: "https://cumuluscloud.app" },
+      body: "x",
+    }),
+    env({ fetch }),
+  );
+  assert.equal(other.status, 403);
+});
