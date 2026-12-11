@@ -279,36 +279,48 @@ async function putObject(principal: Principal, bucket: string, key: string, byte
   const now = new Date().toISOString();
   const ciphertextSha = await sha256(sealed.ciphertext);
   const plaintextSha = await sha256(bytes);
-  let retained = false;
+  // Bytes charged with note_retained_bytes (the objects quota trigger only counts inserts and
+  // deletes, so an in-place PATCH is accounted here), released again if the upload fails.
+  let retained = 0;
   let versionId: string | null = null;
   try {
-    if (previous && meta.keepVersion) {
-      const history = await rest(
-        principal.db.token,
-        principal.db.key,
-        `/versions?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=id`,
-      );
-      if ((history ?? []).length >= 20) throw new ApiError(409, "VersionLimit", "Version history is capped at 20");
-      await retainBytes(owner.id, bytes.byteLength);
-      retained = true;
-      versionId = `ver_${hex(crypto.getRandomValues(new Uint8Array(8)))}`;
-      await rest(principal.db.token, principal.db.key, "/versions", {
-        method: "POST",
-        headers: { prefer: "return=minimal" },
-        body: JSON.stringify({
-          id: versionId,
-          tenant_id: owner.id,
-          bucket,
-          object_key: key,
-          size_bytes: Number(previous.size_bytes),
-          blob_id: previous.blob_id,
-          sha256: previous.sha256,
-          plaintext_sha256: previous.plaintext_sha256,
-          content_type: previous.content_type,
-          envelope_json: previous.envelope_json,
-          created_at: previous.created_at,
-        }),
-      });
+    if (previous) {
+      // An overwrite updates the row in place, as the Node server does: share links, grants, the
+      // star and the folder stay with the file, and only the bytes and their metadata change.
+      if (meta.keepVersion) {
+        const history = await rest(
+          principal.db.token,
+          principal.db.key,
+          `/versions?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=id`,
+        );
+        if ((history ?? []).length >= 20) throw new ApiError(409, "VersionLimit", "Version history is capped at 20");
+      }
+      // Kept version: the old bytes stay on disk, so the new bytes are all extra. Plain overwrite:
+      // only the difference. A charge that does not fit is refused (403 QuotaExceeded) before
+      // anything changes, so a failed overwrite leaves the existing file as it was.
+      const delta = meta.keepVersion ? bytes.byteLength : bytes.byteLength - Number(previous.size_bytes);
+      await retainBytes(owner.id, delta);
+      retained = delta;
+      if (meta.keepVersion) {
+        versionId = `ver_${hex(crypto.getRandomValues(new Uint8Array(8)))}`;
+        await rest(principal.db.token, principal.db.key, "/versions", {
+          method: "POST",
+          headers: { prefer: "return=minimal" },
+          body: JSON.stringify({
+            id: versionId,
+            tenant_id: owner.id,
+            bucket,
+            object_key: key,
+            size_bytes: Number(previous.size_bytes),
+            blob_id: previous.blob_id,
+            sha256: previous.sha256,
+            plaintext_sha256: previous.plaintext_sha256,
+            content_type: previous.content_type,
+            envelope_json: previous.envelope_json,
+            created_at: previous.created_at,
+          }),
+        });
+      }
       const patch: Record<string, unknown> = {
         size_bytes: bytes.byteLength,
         blob_id: blobId,
@@ -328,14 +340,6 @@ async function putObject(principal: Principal, bucket: string, key: string, byte
         body: JSON.stringify(patch),
       });
     } else {
-      if (previous) {
-        // The old row is deleted before the new one is inserted (the quota trigger counts inserts
-        // and deletes). Refuse an overwrite that cannot fit before anything is deleted, so a failed
-        // overwrite does not destroy the existing file. The trigger still has the final word.
-        if (Number(owner.used_bytes) - Number(previous.size_bytes) + bytes.byteLength > Number(owner.max_bytes)) throw new ApiError(403, "QuotaExceeded", "Tenant quota exceeded");
-        await rest(principal.db.token, principal.db.key, `/shares?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}`, { method: "DELETE" });
-        await rest(principal.db.token, principal.db.key, where, { method: "DELETE" });
-      }
       await rest(principal.db.token, principal.db.key, "/objects", {
         method: "POST",
         headers: { prefer: "return=minimal" },
@@ -354,16 +358,17 @@ async function putObject(principal: Principal, bucket: string, key: string, byte
           created_at: now,
         }),
       });
-      if (previous) await s3("DELETE", `tenants/${owner.id}/${previous.blob_id}`).catch(() => undefined);
     }
   } catch (error) {
     if (versionId) {
       await rest(serviceKey, serviceKey, `/versions?id=eq.${encodeURIComponent(versionId)}`, { method: "DELETE" }).catch(() => undefined);
     }
-    if (retained) await retainBytes(owner.id, -bytes.byteLength).catch(() => undefined);
+    if (retained) await retainBytes(owner.id, -retained).catch(() => undefined);
     await s3("DELETE", objectKey).catch(() => undefined);
     throw error;
   }
+  // A plain overwrite no longer needs the old bytes; a kept version still points at them.
+  if (previous && !meta.keepVersion) await s3("DELETE", `tenants/${owner.id}/${previous.blob_id}`).catch(() => undefined);
   await activity(principal, owner.id, "upload", key);
   return { size: bytes.byteLength, sha256: plaintextSha };
 }
@@ -635,7 +640,8 @@ async function shared(req: Request, url: URL) {
   const shares = await rest(serviceKey, serviceKey, `/shares?id=eq.${encodeURIComponent(shareId)}&select=tenant_id,bucket,object_key,expires_at,revoked_at,password_hash,max_downloads,download_count`);
   const share = shares?.[0];
   if (!share || share.revoked_at || Date.parse(share.expires_at) !== exp * 1000) throw new ApiError(403, "AccessDenied", "Share link is not valid");
-  const supplied = url.searchParams.get("password") ?? req.headers.get("x-share-password") ?? "";
+  // An empty ?password= falls through to the header, as on the Node server (cloud/src/drive.mjs).
+  const supplied = url.searchParams.get("password") || req.headers.get("x-share-password") || "";
   if (share.password_hash) {
     const at = Date.now();
     try {
@@ -657,24 +663,34 @@ async function shared(req: Request, url: URL) {
   // A file in the trash stops serving its links; restoring it brings them back.
   // Checked before counting, so a refused request does not use up a download.
   if (!objects?.[0] || objects[0].trashed_at) throw new ApiError(404, "NoSuchKey", "Object not found");
-  const seen = Number(share.download_count ?? 0);
-  if (share.max_downloads != null) {
-    // Limited link: claim this download only if nobody else counted one since the read above, so
-    // concurrent requests cannot all pass a stale limit check.
-    const claimed = await rest(serviceKey, serviceKey, `/shares?id=eq.${encodeURIComponent(shareId)}&download_count=eq.${seen}`, {
+  await countShareDownload(shareId, Number(share.download_count ?? 0), share.max_downloads == null ? null : Number(share.max_downloads));
+  return await plaintextResponse(share.tenant_id, objects[0]);
+}
+
+/**
+ * Counts one download of a share link. Each count is a compare-and-set on the count just read, so
+ * concurrent downloads cannot all pass a stale limit check, and none of them is lost. When another
+ * download counted first, the count is read again and the claim retried: a busy link with room
+ * left is not refused, and an unlimited link still counts every download. 403 DownloadLimit once
+ * the limit is reached.
+ */
+async function countShareDownload(shareId: string, seen: number, max: number | null) {
+  const at = `/shares?id=eq.${encodeURIComponent(shareId)}`;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if (max != null && seen >= max) throw new ApiError(403, "DownloadLimit", "Share download limit was reached");
+    const claimed = await rest(serviceKey, serviceKey, `${at}&download_count=eq.${seen}`, {
       method: "PATCH",
       headers: { prefer: "return=representation" },
       body: JSON.stringify({ download_count: seen + 1 }),
     });
-    if (!Array.isArray(claimed) || claimed.length === 0) throw new ApiError(403, "DownloadLimit", "Share download limit was reached");
-  } else {
-    await rest(serviceKey, serviceKey, `/shares?id=eq.${encodeURIComponent(shareId)}`, {
-      method: "PATCH",
-      headers: { prefer: "return=minimal" },
-      body: JSON.stringify({ download_count: seen + 1 }),
-    });
+    if (Array.isArray(claimed) && claimed.length > 0) return;
+    const now = await rest(serviceKey, serviceKey, `${at}&select=download_count,revoked_at`);
+    if (!now?.[0] || now[0].revoked_at) throw new ApiError(403, "AccessDenied", "Share link is not valid");
+    seen = Number(now[0].download_count ?? 0);
   }
-  return await plaintextResponse(share.tenant_id, objects[0]);
+  // Still contended after several tries: a limited link refuses rather than over-serve; an
+  // unlimited one serves the file (the count is statistics only).
+  if (max != null) throw new ApiError(403, "DownloadLimit", "Share download limit was reached");
 }
 
 async function plaintextResponse(tenantId: string, row: { blob_id: string; envelope_json: string; content_type: string; sha256: string; plaintext_sha256: string }) {

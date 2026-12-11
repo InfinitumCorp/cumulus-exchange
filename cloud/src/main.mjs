@@ -6,6 +6,7 @@ import { LIMITS } from "./limits.mjs";
 import { loadConfig } from "./config.mjs";
 import { log } from "./log.mjs";
 import { prepareGeo } from "./geo.mjs";
+import { installShutdown } from "./shutdown.mjs";
 
 /**
  * Local process entry. Refuses the live Supabase project unless an explicit
@@ -92,3 +93,4 @@ server.listen(port, bind, () => {
     console.log(JSON.stringify({ msg: "cumulus-drive listening", bind, port, driver: env.CUMULUS_STORAGE_DRIVER || "filesystem", liveSupabase: false }));
   }
 });
+installShutdown(server, () => app.close(), { onLog: (msg, fields) => log("info", msg, fields) });

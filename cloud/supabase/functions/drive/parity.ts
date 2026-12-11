@@ -41,7 +41,9 @@ export function viewFilter(view: string | null): string {
     case "starred":
       return "&trashed_at=is.null&starred=is.true";
     case "photos":
-      return "&trashed_at=is.null&preview_class=eq.image";
+      // An image counts by its preview class or its content type, as on the Node server
+      // (cloud/src/db.mjs) and the console: an image uploaded without a preview class is still a photo.
+      return "&trashed_at=is.null&or=(preview_class.eq.image,content_type.like.image/*)";
     default:
       return "&trashed_at=is.null";
   }

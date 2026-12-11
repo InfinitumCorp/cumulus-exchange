@@ -3,7 +3,7 @@ import { HttpError } from "./errors.mjs";
 import { LIMITS } from "./limits.mjs";
 import { authenticate, requirePurpose } from "./auth.mjs";
 import { createEnvelope, sha256, signShare, verifyShare } from "./crypto.mjs";
-import { PARITY_READ_OPS, hashSharePassword, readGranted, runParity, sharePasswordMatches } from "./parity.mjs";
+import { PARITY_READ_OPS, hashSharePassword, readGranted, runParity, sharePasswordMatches, uploadMeta } from "./parity.mjs";
 import { log } from "./log.mjs";
 import { corsHeaders } from "./config.mjs";
 import { applyGeoHook, requestHint } from "../../src/lib/geo/hook.mjs";
@@ -696,21 +696,12 @@ async function route(drive, options, req, res, url) {
   if (req.method === "PUT" && located.key !== null) {
     requirePurpose(principal, purposeValue, "object.put");
     const plaintext = await readBody(req, drive.limits.maxFileBytes);
-    const contentType = req.headers["content-type"] || "application/octet-stream";
-    const sealedName = req.headers["x-cumulus-sealed-name"];
-    const previewClass = req.headers["x-cumulus-preview-class"];
-    const saved = await drive.putObject(
-      tenant,
-      located.bucket,
-      located.key,
-      plaintext,
-      Array.isArray(contentType) ? contentType[0] : contentType,
-      {
-        keepVersion: req.headers["x-cumulus-keep-version"] === "1",
-        sealedName: Array.isArray(sealedName) ? sealedName[0] : sealedName,
-        previewClass: Array.isArray(previewClass) ? previewClass[0] : previewClass,
-      },
-    );
+    const meta = uploadMeta(req.headers);
+    const saved = await drive.putObject(tenant, located.bucket, located.key, plaintext, meta.contentType, {
+      keepVersion: meta.keepVersion,
+      sealedName: meta.sealedName,
+      previewClass: meta.previewClass,
+    });
     sendJson(res, 200, saved);
     return 200;
   }

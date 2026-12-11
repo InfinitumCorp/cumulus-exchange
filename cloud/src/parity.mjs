@@ -27,6 +27,32 @@ export function sharePasswordMatches(password, stored) {
   return timingSafeEqual(expected, key);
 }
 
+const PREVIEW_CLASSES = ["image", "pdf", "text", "video", "note", "other"];
+const MEDIA = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$/;
+const SEALED = /^[A-Za-z0-9+/=_.:-]{1,2048}$/;
+
+function headerValue(headers, name) {
+  const value = typeof headers?.get === "function" ? headers.get(name) : headers?.[name];
+  return String((Array.isArray(value) ? value[0] : value) ?? "");
+}
+
+/**
+ * Content type, preview class, sealed name, and whether the previous bytes stay, read from the
+ * upload headers. Anything malformed is dropped, not stored. Same rules as the hosted function's
+ * uploadMeta (supabase/functions/drive/parity.ts): before this, the Node server stored any
+ * preview class, sealed name and content type it was sent, and only "1" kept the old version.
+ */
+export function uploadMeta(headers) {
+  const rawType = headerValue(headers, "content-type").split(";")[0].trim().toLowerCase();
+  const contentType = MEDIA.test(rawType) ? rawType : "application/octet-stream";
+  const rawClass = headerValue(headers, "x-cumulus-preview-class").trim().toLowerCase();
+  const previewClass = PREVIEW_CLASSES.includes(rawClass) ? rawClass : null;
+  const rawSealed = headerValue(headers, "x-cumulus-sealed-name").trim();
+  const sealedName = SEALED.test(rawSealed) ? rawSealed : null;
+  const keep = headerValue(headers, "x-cumulus-keep-version").trim().toLowerCase();
+  return { contentType, previewClass, sealedName, keepVersion: keep === "1" || keep === "true" };
+}
+
 async function activity(drive, tenantId, action, objectKey) {
   await drive.db.query(
     "insert into activity (id, tenant_id, action, object_key, at) values ($1, $2, $3, $4, $5)",

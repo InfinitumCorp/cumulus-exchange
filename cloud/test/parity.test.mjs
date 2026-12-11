@@ -360,3 +360,34 @@ test("activity uses the Supabase function's action names (upload, share, star, u
   const actions = JSON.parse(activity.body.toString("utf8")).events.map((e) => e.action);
   assert.deepEqual([...actions].sort(), ["delete", "share", "star", "unstar", "upload", "upload", "version"]);
 });
+
+test("cloud plane drops a malformed preview class, sealed name and content type instead of storing them", async (t) => {
+  const fx = await fixture(t, { projectBytes: 10_000, maxFileBytes: 1000, defaultTenantBytes: 10_000, defaultTenantObjects: 20 });
+  assert.equal((await createTenant(fx.port, fx.bootstrapToken, { name: "alpha", cid: "cid_alpha" })).status, 201);
+  const token = await tokenFor(fx.keys.privateKey, "cid_alpha", ["drive.read", "drive.write"]);
+  const put = (key, headers) =>
+    call(fx.port, {
+      method: "PUT",
+      path: `/v1/objects/drive/${key}`,
+      headers: { authorization: `Bearer ${token}`, "x-cumulus-purpose": "drive.write", ...headers },
+      body: Buffer.from("x"),
+    });
+  assert.equal((await put("bad.bin", { "content-type": `text/${"x".repeat(200)}`, "x-cumulus-preview-class": "exe", "x-cumulus-sealed-name": "<b>name</b>" })).status, 200);
+  assert.equal((await put("good.png", { "content-type": "Image/PNG; charset=binary", "x-cumulus-preview-class": "IMAGE", "x-cumulus-sealed-name": "v1:abc==" })).status, 200);
+  // "true" keeps the old version, as on the Edge Function (only "1" did before).
+  assert.equal((await put("good.png", { "content-type": "image/png", "x-cumulus-keep-version": "true" })).status, 200);
+  const listed = await call(fx.port, { path: "/v1/objects/drive", headers: { authorization: `Bearer ${token}`, "x-cumulus-purpose": "drive.read" } });
+  assert.equal(listed.status, 200, listed.body.toString("utf8"));
+  const byKey = Object.fromEntries(JSON.parse(listed.body.toString("utf8")).objects.map((o) => [o.object_key, o]));
+  assert.equal(byKey["bad.bin"].content_type, "application/octet-stream");
+  assert.equal(byKey["bad.bin"].preview_class, null);
+  assert.equal(byKey["bad.bin"].sealed_name, null);
+  assert.equal(byKey["good.png"].content_type, "image/png");
+  assert.equal(byKey["good.png"].preview_class, "image");
+  assert.equal(byKey["good.png"].sealed_name, "v1:abc==");
+  const versions = await call(fx.port, {
+    path: "/v1/parity?op=versions&bucket=drive&key=good.png",
+    headers: { authorization: `Bearer ${token}`, "x-cumulus-purpose": "drive.read" },
+  });
+  assert.equal(JSON.parse(versions.body.toString("utf8")).versions.length, 1);
+});
