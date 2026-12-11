@@ -81,6 +81,8 @@ const app = await createServer({
   },
   limits: LIMITS,
   geo,
+  // Where `node scripts/backup.mjs backup --dir` writes; /metrics reports its manifest's time.
+  backupDir: env.CUMULUS_BACKUP_DIR ? path.resolve(env.CUMULUS_BACKUP_DIR) : undefined,
 });
 
 const port = Number(env.CUMULUS_PORT || 8092);

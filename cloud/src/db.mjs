@@ -285,10 +285,13 @@ function repository(query, transaction, close, kind) {
     async counts() {
       const tenants = await query("select count(*) as n from tenants");
       const objects = await query("select count(*) as n from objects");
+      // A bucket exists while it holds an object (there is no bucket table); count each tenant's own.
+      const buckets = await query("select count(*) as n from (select distinct tenant_id, bucket from objects) b");
       const shares = await query("select count(*) as n from shares");
       const usage = await this.projectUsage();
       return {
         tenants: num(tenants[0]?.n),
+        buckets: num(buckets[0]?.n),
         objects: num(objects[0]?.n),
         shares: num(shares[0]?.n),
         bytes: usage.usedBytes,

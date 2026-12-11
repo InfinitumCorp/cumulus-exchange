@@ -1,7 +1,7 @@
 /**
- * Prometheus text exposition. Names here are the contract for
- * deploy/monitoring/alerts.yml. Gauges are filled by the server from the
- * on-disk catalog. Counters live in process memory and reset on restart.
+ * Prometheus text exposition. Names here are the contract for any alert
+ * rules. Gauges are filled by the server from the catalog (and, when
+ * CUMULUS_BACKUP_DIR is set, the backup manifest). Counters live in process memory and reset on restart.
  */
 
 export const GAUGE_NAMES = [
