@@ -357,3 +357,51 @@ test("traversal and missing purpose fail closed", async (t) => {
   });
   assert.equal(noPurpose.status, 403);
 });
+
+test("malformed JSON bodies and bad percent-encoding are 400s, not 500s", async (t) => {
+  const fx = await fixture(t, { projectBytes: 1000, maxFileBytes: 100, defaultTenantBytes: 1000, defaultTenantObjects: 10 });
+  await createTenant(fx.port, fx.bootstrapToken, { name: "delta", cid: "cid_delta" });
+  const token = await tokenFor(fx.keys.privateKey, "cid_delta", ["drive.read", "drive.write", "drive.share"]);
+  const share = (body) =>
+    call(fx.port, {
+      method: "POST",
+      path: "/v1/shares",
+      headers: { authorization: `Bearer ${token}`, "x-cumulus-purpose": "drive.share", "content-type": "application/json" },
+      body,
+    });
+  for (const body of ["{not json", "null", "[]", "7"]) {
+    assert.equal((await share(body)).status, 400, `share body ${body}`);
+  }
+  const tenant = await call(fx.port, {
+    method: "POST",
+    path: "/v1/tenants",
+    headers: { authorization: `Bearer ${fx.bootstrapToken}`, "content-type": "application/json" },
+    body: "{oops",
+  });
+  assert.equal(tenant.status, 400);
+  const badEscape = await call(fx.port, {
+    path: "/v1/objects/photos/%E0%A4%A",
+    headers: { authorization: `Bearer ${token}`, "x-cumulus-purpose": "drive.read" },
+  });
+  assert.equal(badEscape.status, 400);
+  const badRevoke = await call(fx.port, {
+    method: "DELETE",
+    path: "/v1/shares/%E0%A4%A",
+    headers: { authorization: `Bearer ${token}`, "x-cumulus-purpose": "drive.share" },
+  });
+  assert.equal(badRevoke.status, 400);
+});
+
+test("tenant name and cid must be JSON strings (an array or number is not coerced into a match)", async (t) => {
+  const fx = await fixture(t);
+  for (const body of [
+    { name: "epsilon", cid: ["cid_epsilon"] },
+    { name: ["epsilon"], cid: "cid_epsilon" },
+    { name: 12345, cid: "cid_epsilon" },
+  ]) {
+    const created = await createTenant(fx.port, fx.bootstrapToken, body);
+    assert.equal(created.status, 400, JSON.stringify(body));
+    assert.equal(created.json.error.code, "InvalidTenant");
+  }
+  assert.equal((await createTenant(fx.port, fx.bootstrapToken, { name: "epsilon", cid: "cid_epsilon" })).status, 201);
+});

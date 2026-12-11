@@ -17,15 +17,17 @@ export async function atomicWrite(file, data) {
   );
   const fh = await open(tmp, "w", 0o600);
   try {
-    await fh.writeFile(data);
-    await fh.sync();
-  } finally {
-    await fh.close();
-  }
-  try {
+    try {
+      await fh.writeFile(data);
+      await fh.sync();
+    } finally {
+      await fh.close();
+    }
     await rename(tmp, file);
   } catch (err) {
-    await rm(tmp, { force: true });
+    // A failed write (disk full, bad data) or rename must not leave a partial temp file behind:
+    // on a full disk every failed upload would otherwise strand its bytes in the blob directory.
+    await rm(tmp, { force: true }).catch(() => {});
     throw err;
   }
   try {

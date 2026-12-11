@@ -42,3 +42,16 @@ describe("@scalvs / @scalus in the Exchange catalog search", () => {
     assert.match(out.error ?? "", /Tell SCALVS what to do/);
   });
 });
+
+describe("@scalvs and @search when the upstream breaks", () => {
+  const boom = (async () => {
+    throw new TypeError("fetch failed");
+  }) as unknown as typeof fetch;
+  const notJson = (async () => new Response("<html>bad gateway</html>", { status: 200 })) as unknown as typeof fetch;
+  it("answers with an error instead of throwing", async () => {
+    for (const f of [boom, notJson]) {
+      const out = await askScalvsFor(ENV, { text: "@scalvs do it", user: "u_1" }, { fetch: f });
+      assert.equal(typeof out.error, "string");
+    }
+  });
+});

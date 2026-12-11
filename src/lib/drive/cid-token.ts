@@ -12,6 +12,7 @@ import { SIGN_IN_PROVIDERS } from "../auth/providers.ts";
  *
  * 404 unless the cloud Drive is configured, so another host keeps the
  * session-store Drive. 401 when nobody is signed in or no usable token is left.
+ * 403 for a request the browser marks as cross-site or same-site-but-cross-origin.
  * Only Cumulus ID accounts are considered. Responses are never cached.
  *
  * The Better Auth calls are passed in so this can be tested without a database.
@@ -40,6 +41,13 @@ export async function cidDriveToken(
 ): Promise<Response> {
   if (!deps.configured) {
     return json(404, { error: { code: "NotConfigured", message: "Cloud Drive is not configured here" } });
+  }
+  // The console fetches this from its own pages. A request a browser marks as coming from another
+  // site (or a sibling subdomain) never gets a bearer token, whatever cookies it carries; same rule
+  // as the other console Drive routes (src/lib/drive/http.ts), minus their top-level-download exception.
+  const site = request.headers.get("sec-fetch-site");
+  if (site && site !== "same-origin" && site !== "none") {
+    return json(403, { error: { code: "CrossSite", message: "Cross-site requests are refused" } });
   }
   const headers = request.headers;
   const session = await deps.api.getSession({ headers }).catch(() => null);

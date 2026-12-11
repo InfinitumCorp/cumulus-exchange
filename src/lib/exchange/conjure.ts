@@ -14,10 +14,15 @@ async function routes() {
 type ConjureReply = { mention?: boolean; text?: string; ticket?: string | null; prediction?: { status: string } | null; error?: string };
 
 async function call(request: Request, user: string): Promise<ConjureReply> {
-  const res = await (await routes())(request, { user });
-  if (!res) return { error: "Conjure is unavailable." };
-  const body = (await res.json()) as ConjureReply;
-  return res.ok ? body : { error: body.error || "Conjure is unavailable right now." };
+  try {
+    const res = await (await routes())(request, { user });
+    if (!res) return { error: "Conjure is unavailable." };
+    const body = (await res.json()) as ConjureReply;
+    return res.ok ? body : { error: body.error || "Conjure is unavailable right now." };
+  } catch {
+    // A thrown route or a reply that is not JSON is an outage, not a crash of the search box.
+    return { error: "Conjure is unavailable right now." };
+  }
 }
 
 export const startConjure = createServerFn({ method: "POST" })

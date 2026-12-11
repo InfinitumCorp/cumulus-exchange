@@ -20,7 +20,7 @@
  * `process.env`, which is why the merge has to happen before Vite starts.
  */
 import { spawn } from "node:child_process";
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { constants as osConstants } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -88,6 +88,60 @@ export function projectRoot() {
 }
 
 /**
+ * Resolve a bare command name the way a shell would, so `vite` finds
+ * `node_modules/.bin/vite` on POSIX and `vite.cmd` on Windows (where a
+ * non-shell spawn would otherwise fail with ENOENT).
+ *
+ * Windows also gets batch files through `cmd.exe`: since Node 20.12 a `.cmd`
+ * or `.bat` spawned without a shell raises EINVAL, so when resolution lands
+ * on one the caller must go via `spawnViaCmd`.
+ *
+ * Returns `{ file, viaCmd }`; a command that is already a path, or one nothing
+ * better than its bare name can be found for, comes back untouched — the
+ * caller's spawn then reports the original error verbatim.
+ */
+export function resolveExecutable(command, env = process.env) {
+  const isWindows = process.platform === "win32";
+  const looksLikePath = /[\\/]/.test(command) || /\.[a-z]+$/i.test(command);
+  if (!isWindows || looksLikePath || !command) {
+    return { file: command, viaCmd: false };
+  }
+
+  // PATHEXT order decides which sibling of a name wins, exactly like cmd does;
+  // the bare name itself is the last resort (e.g. POSIX-style shims).
+  const path = env.PATH ?? env.Path ?? "";
+  const exts = [
+    ...(env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean),
+    "",
+  ];
+  for (const dir of path.split(";")) {
+    if (!dir) continue;
+    for (const ext of exts) {
+      const candidate = join(dir, command + ext.toLowerCase());
+      try {
+        // statSync (not accessSync): only real files count as executables,
+        // and a directory named like the command must not shadow it.
+        if (statSync(candidate).isFile()) {
+          return { file: candidate, viaCmd: /\.(cmd|bat)$/i.test(candidate) };
+        }
+      } catch {
+        // Not in this directory; keep looking.
+      }
+    }
+  }
+  return { file: command, viaCmd: false };
+}
+
+/**
+ * Spawn a resolved Windows batch shim through `cmd.exe` — Node >= 20.12
+ * refuses direct `.cmd`/`.bat` spawns (EINVAL). `/d /s /c` mirrors how npm
+ * runs its own shims.
+ */
+export function spawnViaCmd(file, args, options) {
+  return spawn("cmd.exe", ["/d", "/s", "/c", file, ...args], options);
+}
+
+/**
  * Whether `moduleUrl` is the script node was asked to run.
  *
  * Both sides are resolved through symlinks: node realpaths `import.meta.url`
@@ -111,7 +165,10 @@ function main(argv) {
     process.exit(2);
   }
   const env = mergeAppEnv(readAppEnv(projectRoot()), process.env);
-  const child = spawn(command, args, { stdio: "inherit", env });
+  const { file, viaCmd } = resolveExecutable(command, env);
+  const child = viaCmd
+    ? spawnViaCmd(file, args, { stdio: "inherit", env })
+    : spawn(file, args, { stdio: "inherit", env });
   // The dev server is long-running and is stopped by signalling this wrapper.
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
     process.on(signal, () => child.kill(signal));

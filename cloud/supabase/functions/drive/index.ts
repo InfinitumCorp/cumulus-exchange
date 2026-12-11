@@ -2,7 +2,7 @@ import { createRemoteJWKSet, jwtVerify } from "npm:jose@6.2.9";
 import { CID, CidError, cidAudiences, cidIssuer, cidJwksUrl, createCidVerifier } from "./cid.ts";
 import { functionPath } from "./path.ts";
 import { newTenantRow } from "./tenant.ts";
-import { ParityError, SECURITY_REPORT, hashSharePassword, parseParity, sharePasswordMatches, uploadMeta, viewFilter, type UploadMeta } from "./parity.ts";
+import { ParityError, SECURITY_REPORT, isShareId, purposeAllows, hashSharePassword, parseParity, parseShareOptions, sharePasswordLimiter, sharePasswordMatches, uploadMeta, viewFilter, type UploadMeta } from "./parity.ts";
 
 /**
  * Cumulus Drive on Supabase Edge Functions.
@@ -22,12 +22,6 @@ const SUB = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BUCKET = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
 const FILE_CAP = 50_000_000;
 const STORAGE_BUCKET = "cumulus-drive";
-const PURPOSES = ["drive.read", "drive.write", "drive.share"];
-const ACTIONS: Record<string, string[]> = {
-  "drive.read": ["object.get", "usage.get", "parity.read"],
-  "drive.write": ["object.put", "object.delete", "usage.get", "parity.read", "parity.write"],
-  "drive.share": ["share.create", "object.get", "parity.read"],
-};
 
 class ApiError extends Error {
   status: number;
@@ -92,12 +86,16 @@ Deno.serve(async (req) => {
     if (req.method === "GET" && path === "/v1/shared") return await shared(req, url);
     const principal = await verify(req);
     if (req.method === "GET" && path === "/v1/usage") return json(200, await usage(principal));
-    if (req.method === "POST" && path === "/v1/shares") return json(201, await createShare(principal, await req.json()));
+    if (req.method === "POST" && path === "/v1/shares") return json(201, await createShare(principal, (await jsonObject(req)) as Parameters<typeof createShare>[1]));
+    if (req.method === "DELETE" && path.startsWith("/v1/shares/")) {
+      await revokeShare(principal, decodePart(path.slice("/v1/shares/".length)));
+      return new Response(null, { status: 204 });
+    }
     if (path === "/v1/parity") return await parity(principal, req, url);
     const located = objectPath(path);
     if (!located) return json(404, { error: { code: "NotFound", message: "Unknown route" } });
     if (req.method === "PUT" && located.key) {
-      return json(200, await putObject(principal, located.bucket, located.key, new Uint8Array(await req.arrayBuffer()), uploadMeta(req.headers)));
+      return json(200, await putObject(principal, located.bucket, located.key, await readCapped(req, FILE_CAP, () => new ApiError(413, "EntityTooLarge", "Object exceeds the per-file cap")), uploadMeta(req.headers)));
     }
     if (req.method === "GET" && located.key) return await download(principal, located.bucket, located.key);
     if (req.method === "GET" && !located.key) return json(200, await listObjects(principal, located.bucket, url.searchParams.get("view")));
@@ -118,16 +116,70 @@ function objectPath(path: string) {
   if (!path.startsWith(prefix)) return null;
   const rest = path.slice(prefix.length);
   const slash = rest.indexOf("/");
-  if (slash < 0) return { bucket: decodeURIComponent(rest), key: null };
-  return { bucket: decodeURIComponent(rest.slice(0, slash)), key: decodeURIComponent(rest.slice(slash + 1)) };
+  if (slash < 0) return { bucket: decodePart(rest), key: null };
+  return { bucket: decodePart(rest.slice(0, slash)), key: decodePart(rest.slice(slash + 1)) };
+}
+
+/** A malformed escape such as "%E0%A4%A" is the caller's mistake: 400, not a URIError 500. */
+function decodePart(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    throw new ApiError(400, "InvalidObjectName", "Path is not valid percent-encoding");
+  }
+}
+
+const JSON_CAP = 1_048_576;
+
+/**
+ * The request body, refused as soon as it passes `max` bytes (declared or streamed), so an
+ * oversized upload is a 413 before it is buffered in the function's memory.
+ */
+async function readCapped(req: Request, max: number, tooLarge: () => ApiError): Promise<Uint8Array> {
+  const declared = req.headers.get("content-length");
+  if (declared && /^\d+$/.test(declared) && Number(declared) > max) throw tooLarge();
+  if (!req.body) return new Uint8Array(0);
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => undefined);
+      throw tooLarge();
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    all.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return all;
+}
+
+/** A JSON object body; bad JSON, null, arrays and scalars are 400s (they used to surface as 500s). */
+async function jsonObject(req: Request): Promise<Record<string, unknown>> {
+  const bytes = await readCapped(req, JSON_CAP, () => new ApiError(413, "EntityTooLarge", "Body is too large"));
+  let value: unknown;
+  try {
+    value = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    throw new ApiError(400, "InvalidBody", "Body must be JSON");
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new ApiError(400, "InvalidBody", "Body must be a JSON object");
+  return value as Record<string, unknown>;
 }
 
 function assertBucket(bucket: string) {
-  if (!BUCKET.test(bucket) || bucket.includes("..")) throw new ApiError(400, "InvalidBucketName", "Bucket name is not allowed");
+  if (typeof bucket !== "string" || !BUCKET.test(bucket) || bucket.includes("..")) throw new ApiError(400, "InvalidBucketName", "Bucket name is not allowed");
 }
 
 function assertKey(key: string) {
-  if (!key || key.length > 1024 || key.includes("\0") || key.includes("\\") || key.startsWith("/")) {
+  if (typeof key !== "string" || !key || key.length > 1024 || key.includes("\0") || key.includes("\\") || key.startsWith("/")) {
     throw new ApiError(400, "InvalidObjectName", "Object key is not allowed");
   }
   if (key.split("/").some((part) => part === "" || part === "." || part === "..")) {
@@ -137,7 +189,7 @@ function assertKey(key: string) {
 
 function requirePurpose(principal: Principal, action: string) {
   if (!principal.purpose) throw new ApiError(403, "PurposeRequired", "x-cumulus-purpose is required");
-  if (!PURPOSES.includes(principal.purpose) || !(ACTIONS[principal.purpose] ?? []).includes(action)) {
+  if (!purposeAllows(principal.purpose, action)) {
     throw new ApiError(403, "AccessDenied", "Purpose does not allow this action");
   }
 }
@@ -162,7 +214,8 @@ async function verify(req: Request): Promise<Principal> {
   if (!jwks || !issuer || !anonKey) throw new ApiError(500, "Config", "Drive auth is not configured");
   let payload;
   try {
-    payload = (await jwtVerify(token, jwks, { issuer, algorithms: ["ES256", "RS256"] })).payload;
+    // requiredClaims exp, as the Node verifier: a token with no expiry would be valid forever.
+    payload = (await jwtVerify(token, jwks, { issuer, algorithms: ["ES256", "RS256"], requiredClaims: ["exp"] })).payload;
   } catch {
     throw new ApiError(401, "InvalidToken", "Supabase token was rejected");
   }
@@ -226,36 +279,48 @@ async function putObject(principal: Principal, bucket: string, key: string, byte
   const now = new Date().toISOString();
   const ciphertextSha = await sha256(sealed.ciphertext);
   const plaintextSha = await sha256(bytes);
-  let retained = false;
+  // Bytes charged with note_retained_bytes (the objects quota trigger only counts inserts and
+  // deletes, so an in-place PATCH is accounted here), released again if the upload fails.
+  let retained = 0;
   let versionId: string | null = null;
   try {
-    if (previous && meta.keepVersion) {
-      const history = await rest(
-        principal.db.token,
-        principal.db.key,
-        `/versions?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=id`,
-      );
-      if ((history ?? []).length >= 20) throw new ApiError(409, "VersionLimit", "Version history is capped at 20");
-      await retainBytes(owner.id, bytes.byteLength);
-      retained = true;
-      versionId = `ver_${hex(crypto.getRandomValues(new Uint8Array(8)))}`;
-      await rest(principal.db.token, principal.db.key, "/versions", {
-        method: "POST",
-        headers: { prefer: "return=minimal" },
-        body: JSON.stringify({
-          id: versionId,
-          tenant_id: owner.id,
-          bucket,
-          object_key: key,
-          size_bytes: Number(previous.size_bytes),
-          blob_id: previous.blob_id,
-          sha256: previous.sha256,
-          plaintext_sha256: previous.plaintext_sha256,
-          content_type: previous.content_type,
-          envelope_json: previous.envelope_json,
-          created_at: previous.created_at,
-        }),
-      });
+    if (previous) {
+      // An overwrite updates the row in place, as the Node server does: share links, grants, the
+      // star and the folder stay with the file, and only the bytes and their metadata change.
+      if (meta.keepVersion) {
+        const history = await rest(
+          principal.db.token,
+          principal.db.key,
+          `/versions?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=id`,
+        );
+        if ((history ?? []).length >= 20) throw new ApiError(409, "VersionLimit", "Version history is capped at 20");
+      }
+      // Kept version: the old bytes stay on disk, so the new bytes are all extra. Plain overwrite:
+      // only the difference. A charge that does not fit is refused (403 QuotaExceeded) before
+      // anything changes, so a failed overwrite leaves the existing file as it was.
+      const delta = meta.keepVersion ? bytes.byteLength : bytes.byteLength - Number(previous.size_bytes);
+      await retainBytes(owner.id, delta);
+      retained = delta;
+      if (meta.keepVersion) {
+        versionId = `ver_${hex(crypto.getRandomValues(new Uint8Array(8)))}`;
+        await rest(principal.db.token, principal.db.key, "/versions", {
+          method: "POST",
+          headers: { prefer: "return=minimal" },
+          body: JSON.stringify({
+            id: versionId,
+            tenant_id: owner.id,
+            bucket,
+            object_key: key,
+            size_bytes: Number(previous.size_bytes),
+            blob_id: previous.blob_id,
+            sha256: previous.sha256,
+            plaintext_sha256: previous.plaintext_sha256,
+            content_type: previous.content_type,
+            envelope_json: previous.envelope_json,
+            created_at: previous.created_at,
+          }),
+        });
+      }
       const patch: Record<string, unknown> = {
         size_bytes: bytes.byteLength,
         blob_id: blobId,
@@ -264,6 +329,8 @@ async function putObject(principal: Principal, bucket: string, key: string, byte
         content_type: meta.contentType,
         envelope_json: JSON.stringify(sealed.envelope),
         created_at: now,
+        // A new upload is live even when the file it replaces was in the trash.
+        trashed_at: null,
       };
       if (meta.previewClass) patch.preview_class = meta.previewClass;
       if (meta.sealedName) patch.sealed_name = meta.sealedName;
@@ -273,10 +340,6 @@ async function putObject(principal: Principal, bucket: string, key: string, byte
         body: JSON.stringify(patch),
       });
     } else {
-      if (previous) {
-        await rest(principal.db.token, principal.db.key, `/shares?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}`, { method: "DELETE" });
-        await rest(principal.db.token, principal.db.key, where, { method: "DELETE" });
-      }
       await rest(principal.db.token, principal.db.key, "/objects", {
         method: "POST",
         headers: { prefer: "return=minimal" },
@@ -295,16 +358,17 @@ async function putObject(principal: Principal, bucket: string, key: string, byte
           created_at: now,
         }),
       });
-      if (previous) await s3("DELETE", `tenants/${owner.id}/${previous.blob_id}`).catch(() => undefined);
     }
   } catch (error) {
     if (versionId) {
       await rest(serviceKey, serviceKey, `/versions?id=eq.${encodeURIComponent(versionId)}`, { method: "DELETE" }).catch(() => undefined);
     }
-    if (retained) await retainBytes(owner.id, -bytes.byteLength).catch(() => undefined);
+    if (retained) await retainBytes(owner.id, -retained).catch(() => undefined);
     await s3("DELETE", objectKey).catch(() => undefined);
     throw error;
   }
+  // A plain overwrite no longer needs the old bytes; a kept version still points at them.
+  if (previous && !meta.keepVersion) await s3("DELETE", `tenants/${owner.id}/${previous.blob_id}`).catch(() => undefined);
   await activity(principal, owner.id, "upload", key);
   return { size: bytes.byteLength, sha256: plaintextSha };
 }
@@ -316,25 +380,27 @@ async function download(principal: Principal, bucket: string, key: string) {
   const owner = await tenant(principal);
   const rows = await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=blob_id,envelope_json,content_type,sha256,plaintext_sha256`);
   if (rows?.[0]) return await plaintextResponse(owner.id, rows[0]);
-  const grants = await rest(
+  // One person can hold grants on the same bucket/key from several owners: serve the newest grant
+  // whose file is still live, not whichever came first (that owner may have trashed or removed it).
+  const grants = ((await rest(
     serviceKey,
     serviceKey,
-    `/grants?grantee_cid=eq.${encodeURIComponent(principal.cid)}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&revoked_at=is.null&select=tenant_id&limit=1`,
-  );
-  const grant = grants?.[0] as { tenant_id: string } | undefined;
-  if (!grant) throw new ApiError(404, "NoSuchKey", "Object not found");
-  const sharedRows = await rest(
-    serviceKey,
-    serviceKey,
-    `/objects?tenant_id=eq.${encodeURIComponent(grant.tenant_id)}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&trashed_at=is.null&select=blob_id,envelope_json,content_type,sha256,plaintext_sha256`,
-  );
-  if (!sharedRows?.[0]) throw new ApiError(404, "NoSuchKey", "Object not found");
-  return await plaintextResponse(grant.tenant_id, sharedRows[0]);
+    `/grants?grantee_cid=eq.${encodeURIComponent(principal.cid)}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&revoked_at=is.null&select=tenant_id&order=created_at.desc&limit=50`,
+  )) ?? []) as { tenant_id: string }[];
+  for (const tenantId of new Set(grants.map((grant) => grant.tenant_id))) {
+    const sharedRows = await rest(
+      serviceKey,
+      serviceKey,
+      `/objects?tenant_id=eq.${encodeURIComponent(tenantId)}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&trashed_at=is.null&select=blob_id,envelope_json,content_type,sha256,plaintext_sha256`,
+    );
+    if (sharedRows?.[0]) return await plaintextResponse(tenantId, sharedRows[0]);
+  }
+  throw new ApiError(404, "NoSuchKey", "Object not found");
 }
 
 /** One list view: active (default), trash, starred or photos (see parity.ts viewFilter). */
 async function listObjects(principal: Principal, bucket: string, view: string | null) {
-  requirePurpose(principal, "object.get");
+  requirePurpose(principal, "object.list");
   assertBucket(bucket);
   const owner = await tenant(principal);
   const rows = await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}${viewFilter(view)}&select=object_key,size_bytes,content_type,created_at,starred,trashed_at,preview_class,sealed_name&order=object_key.asc`);
@@ -371,22 +437,20 @@ async function createShare(principal: Principal, body: { bucket?: string; key?: 
   const key = body.key ?? "";
   assertBucket(bucket);
   assertKey(key);
-  if (!Number.isInteger(body.ttlSeconds) || (body.ttlSeconds ?? 0) < 1 || (body.ttlSeconds ?? 0) > 900) {
-    throw new ApiError(400, "InvalidTtl", "Share links expire in 1 to 900 seconds");
+  let options: ReturnType<typeof parseShareOptions>;
+  try {
+    options = parseShareOptions(body);
+  } catch (error) {
+    if (error instanceof ParityError) throw new ApiError(error.status, error.code, error.message);
+    throw error;
   }
-  const password = typeof body.password === "string" && body.password.length > 0 ? body.password : null;
-  if (password && (password.length < 4 || password.length > 128)) {
-    throw new ApiError(400, "InvalidPassword", "Share password is not valid");
-  }
-  const maxDownloads = body.maxDownloads == null ? null : Number(body.maxDownloads);
-  if (maxDownloads != null && (!Number.isInteger(maxDownloads) || maxDownloads < 1 || maxDownloads > 10000)) {
-    throw new ApiError(400, "InvalidLimit", "Download limit is not valid");
-  }
+  const { ttlSeconds, password, maxDownloads } = options;
   const owner = await tenant(principal);
-  const rows = await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=blob_id`);
-  if (!rows?.[0]) throw new ApiError(404, "NoSuchKey", "Object not found");
+  const rows = await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=blob_id,trashed_at`);
+  // A trashed file serves no links, so a new link for it would only ever 404: refuse it, as invites are.
+  if (!rows?.[0] || rows[0].trashed_at) throw new ApiError(404, "NoSuchKey", "Object not found");
   const id = `shr_${hex(crypto.getRandomValues(new Uint8Array(8)))}`;
-  const exp = Math.floor(Date.now() / 1000) + (body.ttlSeconds as number);
+  const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
   const passwordHash = password ? await hashSharePassword(password) : null;
   await rest(principal.db.token, principal.db.key, "/shares", {
     method: "POST",
@@ -415,16 +479,25 @@ async function createShare(principal: Principal, body: { bucket?: string; key?: 
   };
 }
 
+/** Revoke one of the caller's share links, as the Node server does: later opens of it fail. */
+async function revokeShare(principal: Principal, shareId: string) {
+  requirePurpose(principal, "share.revoke");
+  if (!isShareId(shareId)) throw new ApiError(404, "NoSuchShare", "Share not found");
+  const owner = await tenant(principal);
+  const rows = await rest(principal.db.token, principal.db.key, `/shares?id=eq.${encodeURIComponent(shareId)}&tenant_id=eq.${owner.id}`, {
+    method: "PATCH",
+    headers: { prefer: "return=representation" },
+    body: JSON.stringify({ revoked_at: new Date().toISOString() }),
+  });
+  if (!Array.isArray(rows) || rows.length === 0) throw new ApiError(404, "NoSuchShare", "Share not found");
+}
+
 /** Star, trash, restore, versions, activity and security for the console's cloud Drive. */
 async function parity(principal: Principal, req: Request, url: URL) {
   if (req.method !== "GET" && req.method !== "POST") throw new ApiError(405, "MethodNotAllowed", "Method is not allowed");
   let body: Record<string, unknown> | null = null;
   if (req.method === "POST") {
-    try {
-      body = await req.json();
-    } catch {
-      throw new ApiError(400, "InvalidBody", "Body must be JSON");
-    }
+    body = await jsonObject(req);
   }
   let call;
   try {
@@ -442,19 +515,27 @@ async function parity(principal: Principal, req: Request, url: URL) {
     return json(200, { events: events ?? [] });
   }
   if (call.op === "shared") {
-    const grants = await rest(serviceKey, serviceKey, `/grants?grantee_cid=eq.${encodeURIComponent(principal.cid)}&revoked_at=is.null&select=id,tenant_id,bucket,object_key,role&order=created_at.desc`);
-    return json(200, { grants: grants ?? [] });
+    const grants = ((await rest(serviceKey, serviceKey, `/grants?grantee_cid=eq.${encodeURIComponent(principal.cid)}&revoked_at=is.null&select=id,tenant_id,bucket,object_key,role&order=created_at.desc`)) ?? []) as { tenant_id: string; bucket: string; object_key: string }[];
+    // A file in its owner's trash is not shared while it is there, so it is not listed (or named).
+    const trashed = new Set<string>();
+    for (const tenantId of new Set(grants.map((g) => g.tenant_id))) {
+      const rows = await rest(serviceKey, serviceKey, `/objects?tenant_id=eq.${encodeURIComponent(tenantId)}&trashed_at=not.is.null&select=bucket,object_key`);
+      for (const row of rows ?? []) trashed.add(`${tenantId}\n${row.bucket}\n${row.object_key}`);
+    }
+    return json(200, { grants: grants.filter((g) => !trashed.has(`${g.tenant_id}\n${g.bucket}\n${g.object_key}`)) });
   }
   assertBucket(call.bucket);
   assertKey(call.key);
   const where = `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(call.bucket)}&object_key=eq.${encodeURIComponent(call.key)}`;
-  const rows = await rest(principal.db.token, principal.db.key, `${where}&select=object_key,size_bytes,blob_id,sha256,plaintext_sha256,content_type,envelope_json,created_at`);
+  const rows = await rest(principal.db.token, principal.db.key, `${where}&select=object_key,size_bytes,blob_id,sha256,plaintext_sha256,content_type,envelope_json,created_at,trashed_at`);
   if (!rows?.[0]) throw new ApiError(404, "NoSuchKey", "Object not found");
   if (call.op === "versions") {
     const versions = await rest(principal.db.token, principal.db.key, `/versions?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(call.bucket)}&object_key=eq.${encodeURIComponent(call.key)}&select=id,size_bytes,content_type,created_at&order=created_at.desc`);
     return json(200, { versions: versions ?? [] });
   }
   if (call.op === "invite") {
+    // A file in its owner's trash is not shared while it is there; invite after restoring it.
+    if (rows[0].trashed_at) throw new ApiError(404, "NoSuchKey", "Object not found");
     if (call.cid === principal.cid) throw new ApiError(400, "InvalidCid", "Cannot invite the owner");
     const id = `gr_${hex(crypto.getRandomValues(new Uint8Array(8)))}`;
     await rest(principal.db.token, principal.db.key, "/grants", {
@@ -545,6 +626,9 @@ async function retainBytes(tenantId: string, delta: number) {
   });
 }
 
+// Wrong share-password guesses, per isolate (see sharePasswordLimiter).
+const passwordGuesses = sharePasswordLimiter();
+
 async function shared(req: Request, url: URL) {
   const shareId = url.searchParams.get("shareId") ?? "";
   const exp = Number(url.searchParams.get("exp"));
@@ -556,22 +640,57 @@ async function shared(req: Request, url: URL) {
   const shares = await rest(serviceKey, serviceKey, `/shares?id=eq.${encodeURIComponent(shareId)}&select=tenant_id,bucket,object_key,expires_at,revoked_at,password_hash,max_downloads,download_count`);
   const share = shares?.[0];
   if (!share || share.revoked_at || Date.parse(share.expires_at) !== exp * 1000) throw new ApiError(403, "AccessDenied", "Share link is not valid");
-  const supplied = url.searchParams.get("password") ?? req.headers.get("x-share-password") ?? "";
-  if (share.password_hash && !(await sharePasswordMatches(supplied, share.password_hash))) {
-    throw new ApiError(401, "PasswordRequired", "Share password is required");
+  // An empty ?password= falls through to the header, as on the Node server (cloud/src/drive.mjs).
+  const supplied = url.searchParams.get("password") || req.headers.get("x-share-password") || "";
+  if (share.password_hash) {
+    const at = Date.now();
+    try {
+      // Counted before the slow PBKDF2 check, so parallel guesses cannot all slip past the lock.
+      passwordGuesses.begin(shareId, supplied, at);
+    } catch (error) {
+      if (error instanceof ParityError) throw new ApiError(error.status, error.code, error.message);
+      throw error;
+    }
+    if (!(await sharePasswordMatches(supplied, share.password_hash))) {
+      throw new ApiError(401, "PasswordRequired", "Share password is required");
+    }
+    passwordGuesses.succeeded(shareId);
   }
   if (share.max_downloads != null && Number(share.download_count) >= Number(share.max_downloads)) {
     throw new ApiError(403, "DownloadLimit", "Share download limit was reached");
   }
-  await rest(serviceKey, serviceKey, `/shares?id=eq.${encodeURIComponent(shareId)}`, {
-    method: "PATCH",
-    headers: { prefer: "return=minimal" },
-    body: JSON.stringify({ download_count: Number(share.download_count ?? 0) + 1 }),
-  });
   const objects = await rest(serviceKey, serviceKey, `/objects?tenant_id=eq.${share.tenant_id}&bucket=eq.${encodeURIComponent(share.bucket)}&object_key=eq.${encodeURIComponent(share.object_key)}&select=blob_id,envelope_json,content_type,sha256,plaintext_sha256,trashed_at`);
   // A file in the trash stops serving its links; restoring it brings them back.
+  // Checked before counting, so a refused request does not use up a download.
   if (!objects?.[0] || objects[0].trashed_at) throw new ApiError(404, "NoSuchKey", "Object not found");
+  await countShareDownload(shareId, Number(share.download_count ?? 0), share.max_downloads == null ? null : Number(share.max_downloads));
   return await plaintextResponse(share.tenant_id, objects[0]);
+}
+
+/**
+ * Counts one download of a share link. Each count is a compare-and-set on the count just read, so
+ * concurrent downloads cannot all pass a stale limit check, and none of them is lost. When another
+ * download counted first, the count is read again and the claim retried: a busy link with room
+ * left is not refused, and an unlimited link still counts every download. 403 DownloadLimit once
+ * the limit is reached.
+ */
+async function countShareDownload(shareId: string, seen: number, max: number | null) {
+  const at = `/shares?id=eq.${encodeURIComponent(shareId)}`;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if (max != null && seen >= max) throw new ApiError(403, "DownloadLimit", "Share download limit was reached");
+    const claimed = await rest(serviceKey, serviceKey, `${at}&download_count=eq.${seen}`, {
+      method: "PATCH",
+      headers: { prefer: "return=representation" },
+      body: JSON.stringify({ download_count: seen + 1 }),
+    });
+    if (Array.isArray(claimed) && claimed.length > 0) return;
+    const now = await rest(serviceKey, serviceKey, `${at}&select=download_count,revoked_at`);
+    if (!now?.[0] || now[0].revoked_at) throw new ApiError(403, "AccessDenied", "Share link is not valid");
+    seen = Number(now[0].download_count ?? 0);
+  }
+  // Still contended after several tries: a limited link refuses rather than over-serve; an
+  // unlimited one serves the file (the count is statistics only).
+  if (max != null) throw new ApiError(403, "DownloadLimit", "Share download limit was reached");
 }
 
 async function plaintextResponse(tenantId: string, row: { blob_id: string; envelope_json: string; content_type: string; sha256: string; plaintext_sha256: string }) {
@@ -580,7 +699,22 @@ async function plaintextResponse(tenantId: string, row: { blob_id: string; envel
   const envelope = JSON.parse(row.envelope_json);
   const plaintext = await open(ciphertext, envelope, `${tenantId}\n${row.blob_id}`);
   if ((await sha256(plaintext)) !== row.plaintext_sha256) throw new ApiError(500, "ChecksumMismatch", "Decrypted bytes failed the checksum");
-  return new Response(plaintext, { status: 200, headers: { "content-type": row.content_type } });
+  return new Response(plaintext, { status: 200, headers: fileHeaders(row.content_type) });
+}
+
+/**
+ * Headers for stored file bytes. The stored content type is whatever the uploader sent, and this
+ * API is proxied onto the console's own host, so only types that cannot run script are served
+ * inline; anything else (text/html, image/svg+xml, XML, JS) is a download, and nosniff stops the
+ * browser from guessing its way back to HTML. Same rule as cloud/src/drive.mjs fileHeaders.
+ */
+const INLINE_TYPES = /^(image\/(png|jpeg|gif|webp|avif)|application\/pdf|text\/plain|text\/csv|application\/json|video\/(mp4|webm)|audio\/(mpeg|ogg|wav|webm|mp4))$/;
+
+function fileHeaders(contentType: string): Record<string, string> {
+  const type = String(contentType || "").split(";")[0].trim().toLowerCase();
+  const headers: Record<string, string> = { "content-type": contentType || "application/octet-stream", "x-content-type-options": "nosniff" };
+  if (!INLINE_TYPES.test(type)) headers["content-disposition"] = "attachment";
+  return headers;
 }
 
 async function rest(token: string, apikey: string, path: string, init: RequestInit = {}) {

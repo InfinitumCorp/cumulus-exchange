@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { refusalReason } from "./drive-client.ts";
+import { driveHeaders, driveObjectUrl, previewShareHref, refusalReason } from "./drive-client.ts";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -22,4 +22,23 @@ test("unreadable or empty bodies fall back", async () => {
   assert.equal(await refusalReason(json(500, { error: { message: 7 } }), "fallback"), "fallback");
   assert.equal(await refusalReason(json(500, {}), "fallback"), "fallback");
   assert.equal(await refusalReason(new Response(null, { status: 403 }), "fallback"), "fallback");
+});
+
+test("object URLs encode bucket and key as single path segments", () => {
+  assert.equal(driveObjectUrl("drive"), "/api/drive/v1/objects/drive");
+  assert.equal(driveObjectUrl("drive", "a/b c?.txt"), "/api/drive/v1/objects/drive/a%2Fb%20c%3F.txt");
+  assert.equal(driveObjectUrl("x/../y", "../k"), "/api/drive/v1/objects/x%2F..%2Fy/..%2Fk");
+  assert.equal(driveObjectUrl("drive", ""), "/api/drive/v1/objects/drive/");
+});
+
+test("drive headers carry the bearer token and purpose", () => {
+  assert.deepEqual(driveHeaders("tok", "drive.share"), { authorization: "Bearer tok", "x-cumulus-purpose": "drive.share" });
+});
+
+test("share links are served through this app's Drive proxy", () => {
+  assert.equal(previewShareHref("https://cloud.cumuluscloud.app/v1/shared?t=abc"), "/api/drive/v1/shared?t=abc");
+  assert.equal(previewShareHref("/v1/shared?t=abc&p=1"), "/api/drive/v1/shared?t=abc&p=1");
+  // Anything else is left as given.
+  assert.equal(previewShareHref("https://cloud.cumuluscloud.app/v1/objects/x"), "https://cloud.cumuluscloud.app/v1/objects/x");
+  assert.equal(previewShareHref("/v1/shared/extra"), "/v1/shared/extra");
 });

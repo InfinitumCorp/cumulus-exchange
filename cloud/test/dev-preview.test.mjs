@@ -32,7 +32,7 @@ test("dev preview session can store a file and production has no dev-session rou
   const dir = await mkdtemp(path.join(tmpdir(), "cumulus-dev-"));
   const preview = await createDevPreview(dir);
   const { server, port } = await listen((req, res) => preview.middleware(req, res, () => {
-    res.writeHead(404);
+    res.writeHead(418);
     res.end();
   }));
   try {
@@ -58,7 +58,13 @@ test("dev preview session can store a file and production has no dev-session rou
     assert.equal(got.status, 200);
     assert.equal(got.body.toString("utf8"), "stored-in-drive");
     const missing = await request(port, "GET", "/v1/dev-session");
-    assert.equal(missing.status, 404);
+    assert.equal(missing.status, 418);
+    // The console's own Drive routes fall through to the app (the 418 fallback above), not the Node plane.
+    for (const route of ["/api/drive/objects?view=recent", "/api/drive/ops", "/api/drive/objects/abc/shares", "/api/drive/shares/s1", "/api/drive/shared", "/api/drive/v1x", "/api/drive/dev-sessionx"]) {
+      assert.equal((await request(port, "GET", route)).status, 418, route);
+    }
+    // No Cumulus ID token beside the preview, so the console falls back to dev-session.
+    assert.equal((await request(port, "GET", "/api/drive/cid-token")).status, 404);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await preview.close();

@@ -95,3 +95,40 @@ test("cid verifier rejects signed-out tokens and missing CIDs, and keeps bootstr
   assert.equal(bootstrap.kind, "bootstrap");
   assert.throws(() => createCidVerifier({ issuer: "http://id.example.test" }), /https/);
 });
+
+test("cid verifier does not serve a cached answer after the token expires", async () => {
+  const { jwks, sign } = await issuerKeys();
+  let clock = Date.now();
+  const verifier = createCidVerifier({
+    issuer: ISSUER,
+    jwks,
+    cacheMs: 60_000,
+    now: () => clock,
+    fetchImpl: async () => json(200, { sub: CID }),
+  });
+  const token = await sign({ exp: Math.floor(clock / 1000) + 5 });
+  assert.equal((await verifier(token)).cid, CID);
+  clock += 10_000; // past exp, still inside cacheMs
+  await assert.rejects(() => verifier(token), /rejected/);
+});
+
+test("an unset or short bootstrap token never authenticates", async () => {
+  const verifier = async () => {
+    throw new Error("verifier must not run");
+  };
+  for (const [token, bootstrapToken] of [
+    ["undefined", undefined],
+    ["null", null],
+    ["short", "short"],
+  ]) {
+    await assert.rejects(
+      authenticate({ headers: { authorization: `Bearer ${token}` } }, { verifier, bootstrapToken, allowBootstrap: true }),
+      (error) => error.status === 401,
+    );
+  }
+  const ok = await authenticate(
+    { headers: { authorization: "Bearer bootstrap-token-value" } },
+    { verifier, bootstrapToken: "bootstrap-token-value", allowBootstrap: true },
+  );
+  assert.equal(ok.kind, "bootstrap");
+});

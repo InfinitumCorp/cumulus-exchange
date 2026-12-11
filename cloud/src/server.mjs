@@ -62,6 +62,7 @@ export async function createServer(options) {
     now: options.now,
     corsOrigins: options.corsOrigins ?? config.corsOrigins,
     geo: options.geo ?? null,
+    backupDir: options.backupDir,
   });
   return {
     drive,

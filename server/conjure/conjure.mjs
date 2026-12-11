@@ -69,24 +69,43 @@ const sleep = (ms, signal) => new Promise((resolve, reject) => {
 });
 
 /**
- * @param {{ url: string, key: string, fetch?: typeof fetch, timeoutMs?: number, pollMs?: number }} options
+ * @param {{ url: string, key: string, fetch?: typeof fetch, timeoutMs?: number, pollMs?: number, callTimeoutMs?: number }} options
+ *   timeoutMs bounds a whole wait/predict; callTimeoutMs bounds each HTTP call to Conjure.
  */
-export function createConjure({ url, key, fetch: fetchImpl = globalThis.fetch, timeoutMs = 300_000, pollMs = 1500 } = {}) {
+export function createConjure({ url, key, fetch: fetchImpl = globalThis.fetch, timeoutMs = 300_000, pollMs = 1500, callTimeoutMs = 30_000 } = {}) {
   if (!url) throw new Error("createConjure: url is required (CONJURE_URL)");
   if (!key) throw new Error("createConjure: key is required (CONJURE_PRODUCT_KEY)");
   const base = String(url).replace(/\/+$/, "");
 
   async function call(method, path, body, signal) {
-    const res = await fetchImpl(`${base}${path}`, {
-      method,
-      headers: { authorization: `Bearer ${key}`, accept: "application/json", ...(body ? { "content-type": "application/json" } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
-      signal,
-    });
-    const text = await res.text();
+    // A host that accepts the connection and then stalls must not hold the caller forever, and a
+    // network failure is Conjure being unreachable (502/504), not a crash in this server.
+    const timer = new AbortController();
+    const clock = setTimeout(() => timer.abort(new DOMException("timed out", "TimeoutError")), callTimeoutMs);
+    const both = signal && typeof AbortSignal.any === "function" ? AbortSignal.any([signal, timer.signal]) : (signal ?? timer.signal);
+    let res;
+    let text;
+    try {
+      res = await fetchImpl(`${base}${path}`, {
+        method,
+        headers: { authorization: `Bearer ${key}`, accept: "application/json", ...(body ? { "content-type": "application/json" } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+        signal: both,
+      });
+      text = await res.text();
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      if (timer.signal.aborted) throw new ConjureApiError("Conjure took too long to answer", 504, null);
+      throw new ConjureApiError("Couldn't reach Conjure", 502, null);
+    } finally {
+      clearTimeout(clock);
+    }
     let data;
     try { data = text ? JSON.parse(text) : null; } catch { data = { error: text }; }
-    if (!res.ok) throw new ConjureApiError(data?.error || `Conjure API ${res.status}`, res.status, data);
+    if (!res.ok) {
+      const message = typeof data?.error === "string" && data.error.trim() ? data.error.slice(0, 500) : `Conjure API ${res.status}`;
+      throw new ConjureApiError(message, res.status, data);
+    }
     return data;
   }
 
@@ -163,6 +182,37 @@ function sameText(a, b) {
 
 const reply = (status, data) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
+/** Max request body for the route (text 32k + context 30k chars, as UTF-8, with room to spare). */
+const MAX_BODY_BYTES = 256 * 1024;
+
+/**
+ * The JSON body, counted in bytes while streaming so an oversized (or chunked) body is refused
+ * before it is buffered. Returns "too_large", or null for bad JSON.
+ */
+async function readJsonBody(request, max = MAX_BODY_BYTES) {
+  const declared = request.headers.get("content-length");
+  if (declared && /^\d+$/.test(declared) && Number(declared) > max) return "too_large";
+  if (!request.body) return null;
+  const reader = request.body.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > max) { await reader.cancel().catch(() => {}); return "too_large"; }
+      chunks.push(value);
+    }
+    const all = new Uint8Array(size);
+    let at = 0;
+    for (const c of chunks) { all.set(c, at); at += c.byteLength; }
+    return JSON.parse(new TextDecoder().decode(all));
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Standard @conjure routes for any product, on web-standard Request/Response
  * (Cloudflare Workers, Hono via c.req.raw, Deno, Bun; Node via toWebRequest below).
@@ -185,7 +235,8 @@ export function createConjureRoutes({ conjure, secret, prefix = "/api/conjure", 
     try {
       if (request.method === "POST" && url.pathname === prefix) {
         if (!/^application\/json\b/i.test(request.headers.get("content-type") || "")) return reply(415, { error: "send JSON" });
-        const body = await request.json().catch(() => null);
+        const body = await readJsonBody(request);
+        if (body === "too_large") return reply(413, { error: "request is too large" });
         if (!body || typeof body.text !== "string" || body.text.length > 32000) return reply(400, { error: "text is required" });
         const context = [typeof body.context === "string" ? body.context : "", extraContext || ""].filter(Boolean).join("\n\n").slice(0, 30000);
         const source = typeof body.source === "string" ? body.source.slice(0, 60) : defaultSource;

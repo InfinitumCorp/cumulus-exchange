@@ -26,6 +26,9 @@ if (!databaseUrl) {
   process.exit(0);
 }
 
+/** Session advisory-lock key for this migrator (any fixed bigint; "cxmigrat" in ASCII). */
+const MIGRATION_LOCK = "7167599106434687348";
+
 const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "..", "migrations");
 
 async function main() {
@@ -45,6 +48,9 @@ async function main() {
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 1 });
   const client = await pool.connect();
   try {
+    // Two deploys building at once must not both apply the same file: the second waits here,
+    // then reads the applied list the first one left. Released with the session at pool.end().
+    await client.query("SELECT pg_advisory_lock($1)", [MIGRATION_LOCK]);
     await client.query(
       "CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())",
     );

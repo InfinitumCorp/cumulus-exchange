@@ -151,19 +151,35 @@ async function gatePost(
     headers,
     body: JSON.stringify(body),
     redirect: "manual",
+    // A gate that never answers must not hold the caller's request open forever.
+    signal: AbortSignal.timeout(GATE_TIMEOUT_MS),
   });
 
   let json: GateJson = {};
   const text = await res.text();
   if (text) {
     try {
-      json = JSON.parse(text) as GateJson;
+      const parsed: unknown = JSON.parse(text);
+      // `null`, arrays and scalars are valid JSON but no gate envelope; reading
+      // fields off them would throw (null) or silently pass as an empty success.
+      json =
+        parsed && typeof parsed === "object" && !Array.isArray(parsed)
+          ? (parsed as GateJson)
+          : {
+              ok: false,
+              errorMessage: `gate non-object JSON response (HTTP ${res.status})`,
+            };
     } catch {
       json = {
         ok: false,
         errorMessage: `gate non-JSON response (HTTP ${res.status}): ${text.slice(0, 200)}`,
       };
     }
+  }
+  // Callers (and classifyCallToolError) treat errorMessage as a string.
+  if (json.errorMessage !== undefined && typeof json.errorMessage !== "string") {
+    json = { ...json };
+    delete json.errorMessage;
   }
 
   return { status: res.status, json };
@@ -189,6 +205,9 @@ function gateSigninUrl(ctx: InboundContext): string | undefined {
     return undefined;
   }
 }
+
+/** Upper bound for one gate call; connector tools answer well inside this. */
+const GATE_TIMEOUT_MS = 30_000;
 
 const PENDING_TOKEN_MISSING =
   "the preview has not received the connector token yet; it arrives once " +
@@ -401,6 +420,10 @@ export async function callTool(
     }
     if (json.errorMessage && json.ok === false) {
       return fail(json.errorMessage);
+    }
+    // redirect: "manual" hands back the 3xx itself; it carries no tool result.
+    if (status >= 300 && status < 400) {
+      return fail(json.errorMessage ?? `HTTP ${status}`);
     }
     if (status >= 400 && json.ok !== true) {
       return fail(json.errorMessage ?? `HTTP ${status}`);

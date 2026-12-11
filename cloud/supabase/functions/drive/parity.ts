@@ -8,6 +8,27 @@
 
 import { CID } from "./cid.ts";
 
+/**
+ * What each Drive purpose may do; the same map as the Node server
+ * (cloud/src/auth.mjs PURPOSE_ACTIONS). A drive.write token can read what it
+ * writes there, so it can here too.
+ */
+export const PURPOSE_ACTIONS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  "drive.read": Object.freeze(["object.get", "object.list", "usage.get", "parity.read"]),
+  "drive.write": Object.freeze(["object.get", "object.list", "object.put", "object.delete", "usage.get", "parity.read", "parity.write"]),
+  "drive.share": Object.freeze(["share.create", "share.revoke", "object.get", "object.list", "parity.read"]),
+});
+
+/** True when the purpose is a known Drive purpose whose map lists the action ("__proto__" and friends are not purposes). */
+export function purposeAllows(purpose: unknown, action: string): boolean {
+  return typeof purpose === "string" && Object.hasOwn(PURPOSE_ACTIONS, purpose) && PURPOSE_ACTIONS[purpose].includes(action);
+}
+
+/** Share ids this function and the Node server mint: "shr_" plus a short token. Anything else names no share. */
+export function isShareId(value: unknown): value is string {
+  return typeof value === "string" && /^shr_[A-Za-z0-9_-]{1,64}$/.test(value);
+}
+
 export const PREVIEW_CLASSES = ["image", "pdf", "text", "video", "note", "other"];
 export const VIEWS = ["active", "trash", "starred", "photos"];
 const VERSION_ID = /^ver_[a-f0-9]{16}$/;
@@ -20,7 +41,9 @@ export function viewFilter(view: string | null): string {
     case "starred":
       return "&trashed_at=is.null&starred=is.true";
     case "photos":
-      return "&trashed_at=is.null&preview_class=eq.image";
+      // An image counts by its preview class or its content type, as on the Node server
+      // (cloud/src/db.mjs) and the console: an image uploaded without a preview class is still a photo.
+      return "&trashed_at=is.null&or=(preview_class.eq.image,content_type.like.image/*)";
     default:
       return "&trashed_at=is.null";
   }
@@ -61,6 +84,80 @@ export class ParityError extends Error {
     this.status = status;
     this.code = code;
   }
+}
+
+/**
+ * Wrong share-password guesses per link, in this isolate (same rule as the Node servers): after
+ * 10 wrong guesses inside 15 minutes the link answers 429 until the window ends. Only wrong
+ * guesses count; asking without a password is how a viewer learns one is needed.
+ */
+export function sharePasswordLimiter(maxFailures = 10, windowMs = 15 * 60 * 1000, maxEntries = 10_000) {
+  const failures = new Map<string, { count: number; until: number }>();
+  return {
+    /** Throws 429 TooManyAttempts while the link is locked. */
+    check(shareId: string, at: number) {
+      const tries = failures.get(shareId);
+      if (tries && tries.until > at && tries.count >= maxFailures) {
+        throw new ParityError(429, "TooManyAttempts", "Too many wrong passwords; try again later");
+      }
+    },
+    failed(shareId: string, supplied: string, at: number) {
+      if (!supplied) return;
+      const tries = failures.get(shareId);
+      if (tries && tries.until > at) {
+        tries.count += 1;
+        return;
+      }
+      if (failures.size >= maxEntries) {
+        for (const [id, entry] of failures) if (entry.until <= at) failures.delete(id);
+      }
+      failures.set(shareId, { count: 1, until: at + windowMs });
+    },
+    /**
+     * Check the lock and count this guess as wrong in one synchronous step, before the slow (async)
+     * hash comparison. Counting only after the comparison let a burst of parallel guesses all pass
+     * `check` before any of them was recorded. A right guess then clears the count (`succeeded`).
+     */
+    begin(shareId: string, supplied: string, at: number) {
+      this.check(shareId, at);
+      this.failed(shareId, supplied, at);
+    },
+    succeeded(shareId: string) {
+      failures.delete(shareId);
+    },
+    get size() {
+      return failures.size;
+    },
+  };
+}
+
+/**
+ * Share-link options from a POST /v1/shares body, with the Node server's rules: ttl 1..900 s;
+ * a password, when given, is a 4..128 character string (any other truthy value is refused rather
+ * than dropped, which would hand out an unprotected link); maxDownloads, when given, is an
+ * integer 1..10000 (strings and booleans are refused, not coerced).
+ */
+export function parseShareOptions(body: { ttlSeconds?: unknown; password?: unknown; maxDownloads?: unknown }): {
+  ttlSeconds: number;
+  password: string | null;
+  maxDownloads: number | null;
+} {
+  const ttlSeconds = body.ttlSeconds;
+  if (typeof ttlSeconds !== "number" || !Number.isInteger(ttlSeconds) || ttlSeconds < 1 || ttlSeconds > 900) {
+    throw new ParityError(400, "InvalidTtl", "Share links expire in 1 to 900 seconds");
+  }
+  if (body.password && typeof body.password !== "string") {
+    throw new ParityError(400, "InvalidPassword", "Share password is not valid");
+  }
+  const password = typeof body.password === "string" && body.password.length > 0 ? body.password : null;
+  if (password && (password.length < 4 || password.length > 128)) {
+    throw new ParityError(400, "InvalidPassword", "Share password is not valid");
+  }
+  const maxDownloads = body.maxDownloads ?? null;
+  if (maxDownloads != null && (typeof maxDownloads !== "number" || !Number.isInteger(maxDownloads) || maxDownloads < 1 || maxDownloads > 10000)) {
+    throw new ParityError(400, "InvalidLimit", "Download limit is not valid");
+  }
+  return { ttlSeconds, password, maxDownloads };
 }
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");

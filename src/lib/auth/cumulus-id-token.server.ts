@@ -44,7 +44,10 @@ export async function verifyCidIdToken(
   if (options.nonce !== undefined && payload.nonce !== options.nonce) {
     throw new Error("Cumulus ID token nonce does not match this sign-in");
   }
-  if (Array.isArray(payload.aud) && payload.aud.length > 1 && payload.azp !== config.clientId) {
+  // OIDC Core 3.1.3.7: with several audiences `azp` must name this client, and
+  // whenever `azp` is present it must be this client's id.
+  const multiAudience = Array.isArray(payload.aud) && payload.aud.length > 1;
+  if ((multiAudience || payload.azp !== undefined) && payload.azp !== config.clientId) {
     throw new Error("Cumulus ID token was issued to another client");
   }
   const sub = str(payload.sub);

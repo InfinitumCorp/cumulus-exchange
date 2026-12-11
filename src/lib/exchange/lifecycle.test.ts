@@ -23,10 +23,11 @@ import {
   SESSION_CID,
   splitHolds,
   splitRevenueCents,
+  termExpiry,
   type Dataset,
 } from "./model.ts";
 import { seedBooks } from "./seed.ts";
-import { decodeSse, drift, encodeSse, positionOf } from "./stream.ts";
+import { createPreviewFeed, decodeSse, drift, encodeSse, positionOf } from "./stream.ts";
 import { driveHeaders, driveObjectUrl, previewShareHref } from "./drive-client.ts";
 
 function sample(owner = "cid_alex"): Dataset {
@@ -69,6 +70,12 @@ describe("revenue split", () => {
     const penny = splitRevenueCents(1);
     assert.equal(penny.ownerCents + penny.platformCents, 1);
     assert.equal(dollarsToCents(80.5), 8050);
+    assert.equal(dollarsToCents(1.005), 101);
+    assert.equal(dollarsToCents(8.575), 858);
+    assert.equal(dollarsToCents(0.285), 29);
+    assert.equal(dollarsToCents(19.99), 1999);
+    assert.equal(dollarsToCents(0), 0);
+    assert.equal(dollarsToCents(1e-7), 0);
     assert.throws(() => splitRevenueCents(1.5), /safe integer/);
     assert.throws(() => splitRevenueCents(-1), /safe integer/);
   });
@@ -114,6 +121,13 @@ describe("consent", () => {
       at: "2026-11-02T00:00:01.000Z",
     });
     assert.equal(again.audit.length, books.audit.length);
+  });
+
+  it("a prototype-named cid cannot offer or take a license for free", () => {
+    const books = recordExistingListing(emptyBooks(), sample());
+    for (const actorCid of ["__proto__", "constructor", "toString"]) {
+      assert.throws(() => offerLicense(books, { actorCid, datasetId: "ds_unit", at: "2026-11-03T00:00:00.000Z" }));
+    }
   });
 
   it("revoking the last scope burns an accepted CDAT and records the trail", () => {
@@ -180,8 +194,12 @@ describe("tenant isolation", () => {
       licenseId: offer.id,
       at: "2026-11-04T02:00:00.000Z",
     });
-    assert.equal(readRows(books, "cid_harbor", "ds_unit").length, 2);
-    assert.throws(() => readRows(books, "cid_kepler", "ds_unit"), TenantIsolationError);
+    const soon = Date.parse("2026-11-04T03:00:00.000Z");
+    assert.equal(readRows(books, "cid_harbor", "ds_unit", soon).length, 2);
+    assert.throws(() => readRows(books, "cid_kepler", "ds_unit", soon), TenantIsolationError);
+    // Once the CDAT term has run out the licensee reads nothing.
+    const expired = Date.parse(books.tokens[0]?.expiresAt ?? "") + 1;
+    assert.throws(() => readRows(books, "cid_harbor", "ds_unit", expired), TenantIsolationError);
     const saleId = books.sales[0]?.id ?? "";
     assert.throws(
       () => settlePayout(books, { actorCid: "cid_harbor", saleId, at: "2026-11-04T03:00:00.000Z" }),
@@ -339,6 +357,25 @@ describe("seed chain and catalog stream", () => {
     assert.deepEqual(decodeSse(encodeSse(tick)), tick);
     assert.equal(decodeSse("event: asset\n\n"), null);
   });
+
+  it("keeps preview assets near their listing however long the feed runs", (t) => {
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    const feed = createPreviewFeed(seedBooks().datasets, 1000);
+    const start = new Map(feed.snapshot().map((fix) => [fix.id, fix]));
+    let ticks = 0;
+    feed.subscribe(() => {
+      ticks += 1;
+    });
+    feed.start();
+    t.mock.timers.tick(1000 * 800);
+    feed.stop();
+    assert.equal(ticks, 800);
+    for (const fix of feed.snapshot()) {
+      const origin = start.get(fix.id)!;
+      assert.ok(Math.abs(fix.lat - origin.lat) <= 0.0400001, `${fix.id} lat drifted ${fix.lat - origin.lat}`);
+      assert.ok(Math.abs(fix.lon - origin.lon) <= 0.0400001, `${fix.id} lon drifted ${fix.lon - origin.lon}`);
+    }
+  });
 });
 
 describe("drive client", () => {
@@ -353,5 +390,29 @@ describe("drive client", () => {
       previewShareHref("https://cloud.cumuluscloud.app/v1/shared?shareId=shr_1&exp=1&sig=abc"),
       "/api/drive/v1/shared?shareId=shr_1&exp=1&sig=abc",
     );
+  });
+});
+
+describe("license term expiry", () => {
+  const from = "2026-01-01T00:00:00.000Z";
+  const days = (iso: string) => Math.round((Date.parse(iso) - Date.parse(from)) / 86_400_000);
+  it("reads years, days and months in short and long form", () => {
+    assert.equal(days(termExpiry("CDAT-research-1y", from)), 365);
+    assert.equal(days(termExpiry("2 years", from)), 730);
+    assert.equal(days(termExpiry("90d", from)), 90);
+    assert.equal(days(termExpiry("90 days", from)), 90);
+    assert.equal(days(termExpiry("6 months", from)), 181);
+    assert.equal(termExpiry("12 months", from), termExpiry("1 year", from));
+  });
+  it("reads decimal terms and keeps zero or huge terms sane", () => {
+    assert.equal(termExpiry("1.5 years", from), "2027-07-01T00:00:00.000Z");
+    assert.equal(termExpiry("0.5 years", from), "2026-07-01T00:00:00.000Z");
+    assert.equal(days(termExpiry("0 days", from)), 365);
+    assert.equal(termExpiry("99999999 years", from), "2126-01-01T00:00:00.000Z");
+    assert.equal(termExpiry("1 month", "2026-01-31T00:00:00.000Z"), "2026-02-28T00:00:00.000Z");
+    assert.throws(() => termExpiry("1 year", "not a time"), RangeError);
+  });
+  it("falls back to one year when no term is given", () => {
+    assert.equal(days(termExpiry("CDAT-commercial", from)), 365);
   });
 });

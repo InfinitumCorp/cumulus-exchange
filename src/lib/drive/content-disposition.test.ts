@@ -1,0 +1,64 @@
+import assert from "node:assert/strict";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+
+process.env.CUMULUS_BLOB_ROOT = await mkdtemp(path.join(tmpdir(), "cumulus-blob-cd-"));
+process.env.CUMULUS_PGLITE_DIR = await mkdtemp(path.join(tmpdir(), "cumulus-pg-cd-"));
+process.env.BETTER_AUTH_SECRET ??= "drive-content-disposition-secret-32c";
+delete process.env.DATABASE_URL;
+delete process.env.VERCEL;
+
+const { contentDisposition, readJsonObject } = await import("@/lib/drive/http");
+
+/** Every header value must be ISO-8859-1 bytes; `new Headers` throws otherwise. */
+function assertHeaderSafe(value: string): void {
+  assert.doesNotThrow(() => new Headers({ "content-disposition": value }));
+  assert.match(value, /^[\x20-\x7e]*$/);
+}
+
+test("plain ASCII names get a quoted filename only", () => {
+  assert.equal(contentDisposition("report.pdf"), 'attachment; filename="report.pdf"');
+});
+
+test("quotes, backslashes and line breaks cannot break out of the quoted filename", () => {
+  for (const name of ['a"b.txt', "a\\b.txt", "a\r\nSet-Cookie: x=1.txt"]) {
+    const value = contentDisposition(name);
+    assertHeaderSafe(value);
+    const quoted = /filename="([^"]*)"/.exec(value)?.[1] ?? "";
+    assert.doesNotMatch(quoted, /["\\\r\n]/);
+    assert.doesNotMatch(value, /\r|\n/);
+  }
+});
+
+test("non-ASCII names keep an ASCII fallback and the real name in filename*", () => {
+  const value = contentDisposition("отчёт.txt");
+  assertHeaderSafe(value);
+  assert.match(value, /^attachment; filename="_+\.txt"; filename\*=UTF-8''/);
+  const encoded = value.split("filename*=UTF-8''")[1] ?? "";
+  assert.equal(decodeURIComponent(encoded), "отчёт.txt");
+});
+
+test("RFC 5987 attr-chars: ' ( ) * are percent-encoded in filename*", () => {
+  const value = contentDisposition("é's (copy)*.txt");
+  assertHeaderSafe(value);
+  const encoded = value.split("filename*=UTF-8''")[1] ?? "";
+  assert.doesNotMatch(encoded, /['()*]/);
+  assert.equal(decodeURIComponent(encoded), "é's (copy)*.txt");
+});
+
+test("emoji and bidi controls stay header-safe", () => {
+  for (const name of ["😀.png", "evil‮txt.exe", "\uD800lone.txt"]) assertHeaderSafe(contentDisposition(name));
+});
+
+test("readJsonObject: empty body is {}, non-objects and bad JSON are 400", async () => {
+  const req = (body?: string) => new Request("http://localhost/x", { method: "POST", body });
+  assert.deepEqual(await readJsonObject(req(), 1024), {});
+  assert.deepEqual(await readJsonObject(req(""), 1024), {});
+  for (const body of ["null", "[]", "3", '"s"', "{", "true"]) {
+    await assert.rejects(readJsonObject(req(body), 1024), (err: { status?: number }) => err.status === 400, body);
+  }
+  const declared = new Request("http://localhost/x", { method: "POST", body: "{}", headers: { "content-length": "99999" } });
+  await assert.rejects(readJsonObject(declared, 1024), (err: { status?: number }) => err.status === 413);
+});

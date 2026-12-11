@@ -285,10 +285,13 @@ function repository(query, transaction, close, kind) {
     async counts() {
       const tenants = await query("select count(*) as n from tenants");
       const objects = await query("select count(*) as n from objects");
+      // A bucket exists while it holds an object (there is no bucket table); count each tenant's own.
+      const buckets = await query("select count(*) as n from (select distinct tenant_id, bucket from objects) b");
       const shares = await query("select count(*) as n from shares");
       const usage = await this.projectUsage();
       return {
         tenants: num(tenants[0]?.n),
+        buckets: num(buckets[0]?.n),
         objects: num(objects[0]?.n),
         shares: num(shares[0]?.n),
         bytes: usage.usedBytes,
@@ -299,6 +302,11 @@ function repository(query, transaction, close, kind) {
         tenants: (await query("select * from tenants order by id")).map(tenantRow),
         objects: (await query("select * from objects order by blob_id")).map(objectRow),
         shares: await query("select * from shares order by id"),
+        // Version blobs are live ciphertext too, and grants/activity are user data: a backup without
+        // them silently loses every kept version and every "shared with me" grant on restore.
+        versions: (await query("select * from versions order by id")).map(objectRow),
+        grants: await query("select * from grants order by id"),
+        activity: await query("select * from activity order by id"),
       };
     },
     async isEmpty() {

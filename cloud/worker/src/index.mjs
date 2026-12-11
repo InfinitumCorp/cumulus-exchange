@@ -41,6 +41,7 @@ const RESPONSE_PASS = new Set([
   "etag",
   "accept-ranges",
   "content-length",
+  "x-content-type-options",
 ]);
 const METHODS = new Set(["GET", "HEAD", "PUT", "POST", "DELETE", "OPTIONS"]);
 
@@ -169,12 +170,16 @@ function json(status, body, extra) {
 }
 
 function corsHeaders(origin, allowlist) {
-  if (!origin || !allowlist.includes(origin)) return {};
+  // The CORS headers depend on Origin, so every proxied response varies on it:
+  // a browser or CDN cache must not replay a same-origin (no CORS) response to
+  // a cross-origin caller, or one origin's response to another.
+  if (!origin || !allowlist.includes(origin)) return { vary: "Origin" };
   return {
     "access-control-allow-origin": origin,
     vary: "Origin",
     "access-control-allow-methods": "GET, PUT, POST, DELETE, OPTIONS",
-    "access-control-allow-headers": "authorization, content-type, x-cumulus-purpose, x-cumulus-tenant",
+    // Every request header the proxy forwards, so a cross-origin caller can send what the function reads.
+    "access-control-allow-headers": FORWARD.join(", "),
     "access-control-max-age": "600",
   };
 }
@@ -215,7 +220,7 @@ async function proxy(request, env, url, path) {
     return json(503, { error: { code: "Config", message: "Drive proxy is not configured" } });
   }
   if (origin && !allowlist.includes(origin)) {
-    return json(403, { error: { code: "OriginDenied", message: "Origin is not allowed" } });
+    return json(403, { error: { code: "OriginDenied", message: "Origin is not allowed" } }, { vary: "Origin" });
   }
   if (!METHODS.has(request.method)) {
     return json(405, { error: { code: "MethodNotAllowed", message: "Method is not allowed" } }, corsHeaders(origin, allowlist));
@@ -252,6 +257,8 @@ async function proxy(request, env, url, path) {
     if (!RESPONSE_PASS.has(lower)) continue;
     responseHeaders.set(name, value);
   }
+  // Proxied bytes are served from the console's own origin: never let the browser sniff them into HTML.
+  responseHeaders.set("x-content-type-options", "nosniff");
   applyCors(responseHeaders, origin, allowlist);
   return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
 }
