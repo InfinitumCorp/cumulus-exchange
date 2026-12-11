@@ -52,7 +52,10 @@ describe("exchange preview stream", () => {
     const off = feed.subscribe((t) => ticks.push(t));
     feed.start();
     feed.start(); // idempotent: one timer
-    await new Promise((r) => setTimeout(r, 120));
+    // Wait for the ticks, not a fixed 120 ms: a loaded machine can fire a 5 ms timer only twice in 120 ms.
+    for (const deadline = Date.now() + 2000; ticks.length < 3 && Date.now() < deadline; ) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
     feed.stop();
     off();
     const count = ticks.length;
