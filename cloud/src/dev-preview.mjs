@@ -63,11 +63,21 @@ export async function createDevPreview(dir) {
     token,
     middleware(req, res, next) {
       const url = req.url || "/";
-      if (!url.startsWith("/api/drive")) {
+      const pathname = url.split("?")[0];
+      // The preview owns only the cloud plane (/api/drive/v1/*) and the bearer it mints. The
+      // console's own Drive routes (/api/drive/objects, /ops, /shares, /shared) belong to the app
+      // and must reach it: forwarding them here turned them into 404s from the Node plane.
+      if (pathname === "/api/drive/cid-token") {
+        // No Cumulus ID token beside the preview: the console falls back to dev-session.
+        res.writeHead(404, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+        res.end(JSON.stringify({ error: "not_found" }));
+        return;
+      }
+      if (pathname !== "/api/drive/dev-session" && pathname !== "/api/drive/v1" && !pathname.startsWith("/api/drive/v1/")) {
         next();
         return;
       }
-      if (url.startsWith("/api/drive/dev-session")) {
+      if (pathname === "/api/drive/dev-session") {
         token()
           .then((accessToken) => {
             const body = JSON.stringify({ token: accessToken, cid: DEMO_CID });
@@ -84,7 +94,7 @@ export async function createDevPreview(dir) {
           });
         return;
       }
-      req.url = url.slice("/api/drive".length) || "/";
+      req.url = url.slice("/api/drive".length);
       Promise.resolve(app.handle(req, res)).catch((error) => {
         if (!res.headersSent) {
           res.writeHead(500, { "content-type": "text/plain" });
