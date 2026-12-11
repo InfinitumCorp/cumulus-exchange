@@ -102,15 +102,22 @@ export async function runParity(drive, tenant, payload) {
     };
   }
   if (op === "restore-version") {
-    const rows = await drive.db.query(
-      "select * from versions where id = $1 and tenant_id = $2 and bucket = $3 and object_key = $4",
-      [payload.versionId, tenant.id, bucket, key],
-    );
-    const version = rows[0];
-    if (!version) throw new HttpError(404, "NoSuchVersion", "Version not found");
-    const current = await drive.db.getObject(tenant.id, bucket, key);
-    if (!current) throw new HttpError(404, "NoSuchKey", "Object not found");
+    // Read under the transaction lock: a delete or overwrite landing between an unlocked read and
+    // the write would leave a version row pointing at a deleted blob (and answer 200).
     await drive.db.transaction(async (q) => {
+      const version = (
+        await q("select * from versions where id = $1 and tenant_id = $2 and bucket = $3 and object_key = $4", [
+          payload.versionId,
+          tenant.id,
+          bucket,
+          key,
+        ])
+      )[0];
+      if (!version) throw new HttpError(404, "NoSuchVersion", "Version not found");
+      const current = (
+        await q("select * from objects where tenant_id = $1 and bucket = $2 and object_key = $3", [tenant.id, bucket, key])
+      )[0];
+      if (!current) throw new HttpError(404, "NoSuchKey", "Object not found");
       await q(
         `insert into versions (id, tenant_id, bucket, object_key, size_bytes, blob_id, sha256, plaintext_sha256, content_type, envelope_json, created_at)
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
