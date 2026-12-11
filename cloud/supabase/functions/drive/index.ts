@@ -663,24 +663,34 @@ async function shared(req: Request, url: URL) {
   // A file in the trash stops serving its links; restoring it brings them back.
   // Checked before counting, so a refused request does not use up a download.
   if (!objects?.[0] || objects[0].trashed_at) throw new ApiError(404, "NoSuchKey", "Object not found");
-  const seen = Number(share.download_count ?? 0);
-  if (share.max_downloads != null) {
-    // Limited link: claim this download only if nobody else counted one since the read above, so
-    // concurrent requests cannot all pass a stale limit check.
-    const claimed = await rest(serviceKey, serviceKey, `/shares?id=eq.${encodeURIComponent(shareId)}&download_count=eq.${seen}`, {
+  await countShareDownload(shareId, Number(share.download_count ?? 0), share.max_downloads == null ? null : Number(share.max_downloads));
+  return await plaintextResponse(share.tenant_id, objects[0]);
+}
+
+/**
+ * Counts one download of a share link. Each count is a compare-and-set on the count just read, so
+ * concurrent downloads cannot all pass a stale limit check, and none of them is lost. When another
+ * download counted first, the count is read again and the claim retried: a busy link with room
+ * left is not refused, and an unlimited link still counts every download. 403 DownloadLimit once
+ * the limit is reached.
+ */
+async function countShareDownload(shareId: string, seen: number, max: number | null) {
+  const at = `/shares?id=eq.${encodeURIComponent(shareId)}`;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if (max != null && seen >= max) throw new ApiError(403, "DownloadLimit", "Share download limit was reached");
+    const claimed = await rest(serviceKey, serviceKey, `${at}&download_count=eq.${seen}`, {
       method: "PATCH",
       headers: { prefer: "return=representation" },
       body: JSON.stringify({ download_count: seen + 1 }),
     });
-    if (!Array.isArray(claimed) || claimed.length === 0) throw new ApiError(403, "DownloadLimit", "Share download limit was reached");
-  } else {
-    await rest(serviceKey, serviceKey, `/shares?id=eq.${encodeURIComponent(shareId)}`, {
-      method: "PATCH",
-      headers: { prefer: "return=minimal" },
-      body: JSON.stringify({ download_count: seen + 1 }),
-    });
+    if (Array.isArray(claimed) && claimed.length > 0) return;
+    const now = await rest(serviceKey, serviceKey, `${at}&select=download_count,revoked_at`);
+    if (!now?.[0] || now[0].revoked_at) throw new ApiError(403, "AccessDenied", "Share link is not valid");
+    seen = Number(now[0].download_count ?? 0);
   }
-  return await plaintextResponse(share.tenant_id, objects[0]);
+  // Still contended after several tries: a limited link refuses rather than over-serve; an
+  // unlimited one serves the file (the count is statistics only).
+  if (max != null) throw new ApiError(403, "DownloadLimit", "Share download limit was reached");
 }
 
 async function plaintextResponse(tenantId: string, row: { blob_id: string; envelope_json: string; content_type: string; sha256: string; plaintext_sha256: string }) {

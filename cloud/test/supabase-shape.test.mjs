@@ -39,3 +39,19 @@ test("an overwrite on the Edge Function updates the row in place and keeps its s
   assert.match(body, /bytes\.byteLength - Number\(previous\.size_bytes\)/);
   assert.match(body, /retainBytes\(owner\.id, -retained\)/);
 });
+
+test("share downloads on the Edge Function are counted with a retried compare-and-set", async () => {
+  const fn = await readFile(new URL("supabase/functions/drive/index.ts", root), "utf8");
+  const start = fn.indexOf("async function countShareDownload(");
+  const end = fn.indexOf("\nasync function ", start + 1);
+  assert.ok(start >= 0 && end > start, "countShareDownload is in the function");
+  const body = fn.slice(start, end);
+  // Every count (limited or not) is conditional on the count just read, so concurrent downloads
+  // neither pass a stale limit nor overwrite each other's increment.
+  assert.match(body, /download_count=eq\.\$\{seen\}/);
+  assert.equal(/method: "PATCH"[\s\S]*method: "PATCH"/.test(body), false, "one PATCH path only");
+  assert.match(body, /for \(let attempt = 0; attempt < \d+; attempt\+\+\)/);
+  assert.match(body, /revoked_at/);
+  // The shared() handler goes through it.
+  assert.match(fn, /await countShareDownload\(shareId,/);
+});
