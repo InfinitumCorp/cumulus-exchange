@@ -70,8 +70,18 @@ export function magicMatches(mediaType: AllowedType, bytes: Uint8Array): boolean
 
 function isForbiddenNameChar(char: string): boolean {
   const code = char.codePointAt(0) ?? 0;
-  return code <= 31 || code === 127 || char === "\\" || char === "/";
+  // Bidi embeddings/overrides/isolates and marks: "invoice‮fdp.exe" shows as "invoiceexe.pdf".
+  const bidi =
+    (code >= 0x202a && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069) || code === 0x200e || code === 0x200f;
+  return code <= 31 || code === 127 || bidi || char === "\\" || char === "/";
 }
+
+/** Lone UTF-16 surrogates become U+FFFD: they cannot be encoded (encodeURIComponent throws). */
+function wellFormed(text: string): string {
+  return text.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "�");
+}
+
+const MAX_NAME = 180;
 
 const SEALED_NAME = /^cmls1\.[A-Za-z0-9_-]{16,400}$/;
 
@@ -85,9 +95,11 @@ export function acceptDisplayName(raw: string | null): string {
 /** Private display label. Never used as a filesystem path. */
 export function sanitizeDisplayName(raw: string | null): string {
   let cleaned = "";
-  for (const char of raw ?? "") {
+  for (const char of wellFormed(raw ?? "")) {
     if (!isForbiddenNameChar(char)) cleaned += char;
   }
-  cleaned = cleaned.replace(/\.\./g, "").trim().slice(0, 180);
+  cleaned = cleaned.replace(/\.\./g, "").trim().slice(0, MAX_NAME);
+  // The cut must not split a surrogate pair: half an emoji made every download of the file a 500.
+  if (/[\uD800-\uDBFF]$/.test(cleaned)) cleaned = cleaned.slice(0, -1).trimEnd();
   return cleaned.length > 0 ? cleaned : "file";
 }

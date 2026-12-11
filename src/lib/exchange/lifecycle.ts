@@ -64,6 +64,17 @@ export class LifecycleError extends Error {
   }
 }
 
+/**
+ * A tenant's preview balance in cents. Only the wallet's own keys count: a cid like
+ * `__proto__` or `toString` would otherwise read an inherited object, compare as
+ * NaN and pass the "balance is short" check (a free license).
+ */
+function walletCents(wallets: Record<string, number>, cid: string): number {
+  const cents = Object.hasOwn(wallets, cid) ? wallets[cid] : 0;
+  if (!Number.isSafeInteger(cents)) throw new LifecycleError("Preview wallet balance is not a whole number of cents");
+  return cents;
+}
+
 export function emptyBooks(): Books {
   return {
     datasets: [],
@@ -146,7 +157,8 @@ export function recordRejectedTransfer(
   };
 }
 
-export function readRows(books: Books, actorCid: string, datasetId: string): SampleRow[] {
+/** Rows the actor may read at `now` (ms; defaults to the wall clock): owners always, licensees while their CDAT is live. */
+export function readRows(books: Books, actorCid: string, datasetId: string, now = Date.now()): SampleRow[] {
   const dataset = requireDataset(books, datasetId);
   if (dataset.ownerCid === actorCid) return dataset.rows.map((row) => ({ ...row }));
   const licensed = books.tokens.some(
@@ -155,7 +167,7 @@ export function readRows(books: Books, actorCid: string, datasetId: string): Sam
       token.licensee === actorCid &&
       token.soulbound === true &&
       token.transferable === false &&
-      isActiveToken(token),
+      isActiveToken(token, now),
   );
   if (!licensed) throw new TenantIsolationError(actorCid, dataset.ownerCid);
   return dataset.rows.map((row) => ({ ...row }));
@@ -255,7 +267,7 @@ export function publishDataset(
     sizeEstimate: rows.length * 1200,
     privacyLevel: "aggregated",
     licenseTerms: input.licenseTerms,
-    priceUsd: input.priceUsd,
+    priceUsd: cents / 100, // the price as charged, so listing and charge always agree
     revSharePct: REV_SHARE,
     status: "listed",
     createdAt: input.at,
@@ -271,6 +283,7 @@ export function offerLicense(
   books: Books,
   input: { actorCid: string; datasetId: string; at: string; amountCents?: number },
 ): Books {
+  assertPreviewTenant(input.actorCid);
   const dataset = requireDataset(books, input.datasetId);
   if (dataset.status !== "listed") throw new LifecycleError("Only a listed dataset can be offered");
   if (input.actorCid === dataset.ownerCid) {
@@ -340,7 +353,7 @@ export function acceptLicense(
       throw new LifecycleError(`Scope ${scope} is not granted`);
     }
   }
-  const balance = books.wallets[license.licenseeCid] ?? 0;
+  const balance = walletCents(books.wallets, license.licenseeCid);
   if (balance < license.amountCents) throw new LifecycleError("Licensee preview balance is short");
   const parts = splitRevenueCents(license.amountCents, dataset.revSharePct);
   if (parts.ownerCents !== license.ownerCents || parts.platformCents !== license.platformCents) {
@@ -456,7 +469,7 @@ export function revokeLicense(
     if (payout && !payout.paid && license.saleId) {
       wallets = {
         ...wallets,
-        [license.licenseeCid]: (wallets[license.licenseeCid] ?? 0) + license.amountCents,
+        [license.licenseeCid]: walletCents(wallets, license.licenseeCid) + license.amountCents,
       };
       platformCents -= license.platformCents;
       if (platformCents < 0) throw new LifecycleError("Platform preview balance cannot go negative");
@@ -597,7 +610,7 @@ export function settlePayout(
     ...books,
     wallets: {
       ...books.wallets,
-      [payout.cid]: (books.wallets[payout.cid] ?? 0) + payout.amountCents,
+      [payout.cid]: walletCents(books.wallets, payout.cid) + payout.amountCents,
     },
     payouts: books.payouts.map((item) =>
       item.saleId === input.saleId ? { ...item, paid: true, paidAt: input.at } : item,

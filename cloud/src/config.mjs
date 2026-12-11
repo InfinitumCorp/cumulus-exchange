@@ -93,7 +93,9 @@ export function corsHeaders(requestOrigin, allowlist) {
     "access-control-allow-origin": requestOrigin,
     vary: "Origin",
     "access-control-allow-methods": "GET, PUT, POST, DELETE, OPTIONS",
-    "access-control-allow-headers": "authorization, content-type, x-cumulus-purpose, x-cumulus-tenant",
+    // Every request header the API reads, so a cross-origin caller passes the preflight.
+    "access-control-allow-headers":
+      "authorization, content-type, accept, x-cumulus-purpose, x-cumulus-tenant, x-cumulus-keep-version, x-cumulus-preview-class, x-cumulus-sealed-name, x-share-password",
     "access-control-max-age": "600",
   };
 }

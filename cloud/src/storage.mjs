@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import {
@@ -13,6 +14,13 @@ import { assertLoopbackEndpoint, assertNotLiveSupabase } from "./guard.mjs";
 
 const TENANT_ID = /^[A-Za-z0-9_-]{1,80}$/;
 const BLOB_ID = /^[a-f0-9]{32}$/;
+
+/**
+ * A fresh blob id for each readiness probe: concurrent probes (an orchestrator and a load
+ * balancer checking /readyz at once) sharing one id deleted each other's blob mid-check and
+ * reported the store as down.
+ */
+const probeBlobId = () => randomBytes(16).toString("hex");
 
 function assertIds(tenantId, blobId) {
   if (!TENANT_ID.test(tenantId)) throw new Error("Unsafe tenant id");
@@ -45,11 +53,15 @@ export function createFilesystemDriver(root) {
       await rm(location(tenantId, blobId), { force: true });
     },
     async probe() {
-      const blobId = "aa".padEnd(32, "0");
+      const blobId = probeBlobId();
       await this.put("probe", blobId, Buffer.from("probe"));
-      const got = await this.get("probe", blobId);
-      await this.delete("probe", blobId);
-      return got.toString() === "probe";
+      try {
+        const got = await this.get("probe", blobId);
+        return got.toString() === "probe";
+      } finally {
+        // A probe that fails its read still removes its blob, so failed checks leave nothing behind.
+        await this.delete("probe", blobId);
+      }
     },
   };
 }
@@ -116,11 +128,15 @@ export function createS3Driver(options) {
     },
     async probe() {
       await this.ensureBucket();
-      const blobId = "bb".padEnd(32, "0");
+      const blobId = probeBlobId();
       await this.put("probe", blobId, Buffer.from("probe"));
-      const got = await this.get("probe", blobId);
-      await this.delete("probe", blobId);
-      return got.toString() === "probe";
+      try {
+        const got = await this.get("probe", blobId);
+        return got.toString() === "probe";
+      } finally {
+        // A probe that fails its read still removes its blob, so failed checks leave nothing behind.
+        await this.delete("probe", blobId);
+      }
     },
   };
 }

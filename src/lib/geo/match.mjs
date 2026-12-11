@@ -236,7 +236,8 @@ function parseV6(text) {
   const tail = halves.length === 2 ? parseSide(halves[1] ?? "") : [];
   if (!tail) return null;
   if (halves.length === 1 && head.length !== 8) return null;
-  if (halves.length === 2 && head.length + tail.length > 8) return null;
+  // "::" stands for at least one zero group (RFC 4291), so 8 explicit groups plus "::" is malformed.
+  if (halves.length === 2 && head.length + tail.length > 7) return null;
   const missing = halves.length === 2 ? 8 - head.length - tail.length : 0;
   const groups = [...head, ...Array(missing).fill(0), ...tail];
   if (groups.length !== 8) return null;

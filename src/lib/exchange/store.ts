@@ -38,6 +38,7 @@ import {
   type RegionId,
   type SampleRow,
 } from "@/lib/exchange/model";
+import { parsePersisted } from "@/lib/exchange/persisted";
 import { seedBooks } from "@/lib/exchange/seed";
 import { readGeoRouting, writeGeoRouting } from "@/lib/geo/preference";
 
@@ -160,8 +161,14 @@ function persist(state: Persisted) {
     platformUsd: state.platformUsd,
     nextOnchainId: state.nextOnchainId,
   };
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+  } catch {
+    // Storage full or blocked (private browsing): the action still applies for this
+    // visit; it just is not kept across reloads.
+  }
 }
+
 
 function noticeOf(error: unknown): string {
   return error instanceof Error ? error.message : "That action was refused.";
@@ -395,22 +402,28 @@ export const useExchange = create<ExchangeState>((set, get) => ({
   },
   hydrate: () => {
     if (typeof window === "undefined") return;
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return;
+    let raw: string | null = null;
     try {
-      const parsed = JSON.parse(raw) as Persisted;
-      if (!Array.isArray(parsed.datasets) || !Array.isArray(parsed.ledger) || !Array.isArray(parsed.licenses)) {
-        return;
-      }
-      const actorCid = get().actorCid;
-      set({
-        ...parsed,
-        walletUsd: (parsed.wallets?.[actorCid] ?? 0) / 100,
-        platformUsd: parsed.platformCents / 100,
-      });
+      raw = window.localStorage.getItem(STORAGE_KEY);
     } catch {
-      window.localStorage.removeItem(STORAGE_KEY);
+      return; // storage blocked: keep the seeded books
     }
+    if (!raw) return;
+    const parsed = parsePersisted(raw);
+    if (!parsed) {
+      try {
+        window.localStorage.removeItem(STORAGE_KEY);
+      } catch {
+        // nothing to clean up if storage is blocked
+      }
+      return;
+    }
+    const actorCid = get().actorCid;
+    set({
+      ...parsed,
+      walletUsd: (parsed.wallets[actorCid] ?? 0) / 100,
+      platformUsd: parsed.platformCents / 100,
+    });
   },
 }));
 

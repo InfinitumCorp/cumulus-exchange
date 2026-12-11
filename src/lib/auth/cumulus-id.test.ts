@@ -82,6 +82,10 @@ describe("Cumulus://ID sign-in", () => {
       name: "alex",
     });
     assert.equal(cidUserInfo({ sub: "cid_2" }).emailVerified, false);
+    // An address the token marks unverified must not reach account linking by email.
+    const unverified = cidUserInfo({ sub: "cid_3", email: "victim@cumuluscloud.app", email_verified: false });
+    assert.equal(unverified.email, "cid_3@cumulus-id.invalid");
+    assert.equal(unverified.emailVerified, false);
   });
 });
 
@@ -104,6 +108,13 @@ describe("Cumulus://ID ID token", () => {
     await assert.rejects(verifyCidIdToken(config, await sign({}, { exp: "-1m" }), { keys }));
     await assert.rejects(verifyCidIdToken(config, await sign({}, { typ: "at+jwt" }), { keys }), /access token/);
     await assert.rejects(verifyCidIdToken(config, await sign({}, { aud: ["cumulus-cloud", "scalvs"] }), { keys }), /another client/);
+    await assert.rejects(verifyCidIdToken(config, await sign({ azp: "scalvs" }), { keys }), /another client/);
+    await assert.rejects(verifyCidIdToken(config, await sign({ azp: 7 }), { keys }), /another client/);
+    assert.equal((await verifyCidIdToken(config, await sign({ azp: "cumulus-cloud" }), { keys })).sub, "cid_7c1e");
+    assert.equal(
+      (await verifyCidIdToken(config, await sign({ azp: "cumulus-cloud" }, { aud: ["cumulus-cloud", "scalvs"] }), { keys })).sub,
+      "cid_7c1e",
+    );
     const other = await signer();
     await assert.rejects(verifyCidIdToken(config, await other.sign({}), { keys }));
   });

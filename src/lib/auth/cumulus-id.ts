@@ -108,13 +108,16 @@ export type CidIdTokenClaims = {
  */
 export function cidUserInfo(claims: CidIdTokenClaims) {
   const sub = claims.sub;
-  const email = (claims.email ?? "").trim().toLowerCase();
+  // Cumulus://ID reports the person's verified @cumuluscloud.app address. An address
+  // the token marks unverified is never used: Cumulus://ID is a trusted provider for
+  // account linking, so that address would link this sign-in to whoever owns it here
+  // (and reach Drive grants sent to it). The person gets the per-cid placeholder.
+  const email = claims.email_verified === false ? "" : (claims.email ?? "").trim().toLowerCase();
   return {
     id: sub,
     sub,
-    // Cumulus://ID always reports the person's verified @cumuluscloud.app address.
     email: email || `${sub}@cumulus-id.invalid`,
-    emailVerified: Boolean(email) && claims.email_verified !== false,
+    emailVerified: Boolean(email),
     name: claims.name || claims.preferred_username || claims.username || claims.handle || "Cumulus",
   };
 }

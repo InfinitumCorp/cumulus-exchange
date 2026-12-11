@@ -27,12 +27,41 @@ export function sharePasswordMatches(password, stored) {
   return timingSafeEqual(expected, key);
 }
 
+const PREVIEW_CLASSES = ["image", "pdf", "text", "video", "note", "other"];
+const MEDIA = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$/;
+const SEALED = /^[A-Za-z0-9+/=_.:-]{1,2048}$/;
+
+function headerValue(headers, name) {
+  const value = typeof headers?.get === "function" ? headers.get(name) : headers?.[name];
+  return String((Array.isArray(value) ? value[0] : value) ?? "");
+}
+
+/**
+ * Content type, preview class, sealed name, and whether the previous bytes stay, read from the
+ * upload headers. Anything malformed is dropped, not stored. Same rules as the hosted function's
+ * uploadMeta (supabase/functions/drive/parity.ts): before this, the Node server stored any
+ * preview class, sealed name and content type it was sent, and only "1" kept the old version.
+ */
+export function uploadMeta(headers) {
+  const rawType = headerValue(headers, "content-type").split(";")[0].trim().toLowerCase();
+  const contentType = MEDIA.test(rawType) ? rawType : "application/octet-stream";
+  const rawClass = headerValue(headers, "x-cumulus-preview-class").trim().toLowerCase();
+  const previewClass = PREVIEW_CLASSES.includes(rawClass) ? rawClass : null;
+  const rawSealed = headerValue(headers, "x-cumulus-sealed-name").trim();
+  const sealedName = SEALED.test(rawSealed) ? rawSealed : null;
+  const keep = headerValue(headers, "x-cumulus-keep-version").trim().toLowerCase();
+  return { contentType, previewClass, sealedName, keepVersion: keep === "1" || keep === "true" };
+}
+
 async function activity(drive, tenantId, action, objectKey) {
   await drive.db.query(
     "insert into activity (id, tenant_id, action, object_key, at) values ($1, $2, $3, $4, $5)",
     [`act_${randomBytes(8).toString("hex")}`, tenantId, action, objectKey ?? null, new Date().toISOString()],
   );
 }
+
+/** Parity operations that only read. Every other operation changes data and must be a POST with parity.write. */
+export const PARITY_READ_OPS = new Set(["versions", "shared", "activity", "security"]);
 
 /**
  * Extra Drive operations that sit beside the existing object API.
@@ -45,10 +74,12 @@ export async function runParity(drive, tenant, payload) {
   if (op === "trash" || op === "restore" || op === "star") {
     const row = await drive.db.getObject(tenant.id, bucket, key);
     if (!row) throw new HttpError(404, "NoSuchKey", "Object not found");
+    const starred = [true, 1, "1", "true"].includes(payload.starred);
     if (op === "star") {
       await drive.db.query(
         "update objects set starred = $4 where tenant_id = $1 and bucket = $2 and object_key = $3",
-        [tenant.id, bucket, key, payload.starred ? 1 : 0],
+        // Same rule as the Supabase function: only true/1/"1"/"true" star ("false" is not truthy here).
+        [tenant.id, bucket, key, starred ? 1 : 0],
       );
     } else {
       await drive.db.query(
@@ -56,7 +87,8 @@ export async function runParity(drive, tenant, payload) {
         [tenant.id, bucket, key, op === "trash" ? new Date().toISOString() : null],
       );
     }
-    await activity(drive, tenant.id, op, key);
+    // Same action names as the Supabase function: unstarring is "unstar", not "star".
+    await activity(drive, tenant.id, op === "star" ? (starred ? "star" : "unstar") : op, key);
     return { status: 200, body: { ok: true } };
   }
   if (op === "versions") {
@@ -112,8 +144,11 @@ export async function runParity(drive, tenant, payload) {
           key,
         ],
       );
+      // The restored generation is the live object now. Keeping its version row would point two rows
+      // at one blob (a later overwrite deleted it under the version) and count its bytes twice.
+      await q("delete from versions where id = $1 and tenant_id = $2", [version.id, tenant.id]);
     });
-    await activity(drive, tenant.id, "restore-version", key);
+    await activity(drive, tenant.id, "version", key);
     return { status: 200, body: { ok: true } };
   }
   if (op === "invite") {
@@ -124,7 +159,8 @@ export async function runParity(drive, tenant, payload) {
       throw new HttpError(400, "InvalidCid", "Cumulus://ID is not valid");
     }
     const row = await drive.db.getObject(tenant.id, bucket, key);
-    if (!row) throw new HttpError(404, "NoSuchKey", "Object not found");
+    // A file in its owner's trash is not shared while it is there; invite after restoring it.
+    if (!row || row.trashed_at) throw new HttpError(404, "NoSuchKey", "Object not found");
     if (payload.cid === tenant.cid) throw new HttpError(400, "InvalidCid", "Cannot invite the owner");
     const id = `gr_${randomBytes(8).toString("hex")}`;
     await drive.db.query(
@@ -137,8 +173,11 @@ export async function runParity(drive, tenant, payload) {
   }
   if (op === "shared") {
     const rows = await drive.db.query(
-      `select id, tenant_id, bucket, object_key, role from grants
-       where grantee_cid = $1 and revoked_at is null order by created_at desc`,
+      // A file in its owner's trash is not shared while it is there, so it is not listed (or named).
+      `select g.id, g.tenant_id, g.bucket, g.object_key, g.role from grants g
+       join objects o on o.tenant_id = g.tenant_id and o.bucket = g.bucket and o.object_key = g.object_key
+       where g.grantee_cid = $1 and g.revoked_at is null and o.trashed_at is null
+       order by g.created_at desc`,
       [tenant.cid],
     );
     return { status: 200, body: { grants: rows } };
@@ -168,12 +207,22 @@ export async function runParity(drive, tenant, payload) {
 }
 
 export async function readGranted(drive, cid, bucket, key) {
+  // One person can hold grants on the same bucket/key from several owners. Serve the newest grant
+  // whose file is still live, rather than whichever row came first (that one may be trashed or gone).
   const rows = await drive.db.query(
     `select tenant_id, role from grants
-     where grantee_cid = $1 and bucket = $2 and object_key = $3 and revoked_at is null`,
+     where grantee_cid = $1 and bucket = $2 and object_key = $3 and revoked_at is null
+     order by created_at desc`,
     [cid, bucket, key],
   );
-  const grant = rows[0];
-  if (!grant) return null;
-  return drive.readObject(grant.tenant_id, bucket, key);
+  const seen = new Set();
+  for (const grant of rows) {
+    if (seen.has(grant.tenant_id)) continue;
+    seen.add(grant.tenant_id);
+    // A file the owner has put in the trash is not shared while it is there.
+    const row = await drive.db.getObject(grant.tenant_id, bucket, key);
+    if (!row || row.trashed_at) continue;
+    return drive.readObject(grant.tenant_id, bucket, key);
+  }
+  return null;
 }

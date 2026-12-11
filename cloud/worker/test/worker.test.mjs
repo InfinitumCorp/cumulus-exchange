@@ -231,3 +231,66 @@ test("wrangler.toml deploys the console build as cumulus-cloud with no account, 
   const html = await readFile(new URL("../assets/index.html", import.meta.url), "utf8");
   assert.match(html, /Cumulus/);
 });
+
+test("proxied file responses keep nosniff and attachment disposition", async () => {
+  const app = env({
+    async fetch() {
+      return new Response("<script>alert(1)</script>", {
+        status: 200,
+        headers: {
+          "content-type": "text/html",
+          "content-disposition": "attachment",
+          "x-content-type-options": "nosniff",
+        },
+      });
+    },
+  });
+  const response = await handleRequest(new Request("https://drive.cumuluscloud.app/v1/objects/a.html"), app);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-disposition"), "attachment");
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  // Set even when the function omits it: every proxied byte lands on the console's origin.
+  const bare = env({ async fetch() { return new Response("{}", { headers: { "content-type": "application/json" } }); } });
+  const plain = await handleRequest(new Request("https://drive.cumuluscloud.app/api/drive/v1/usage"), bare);
+  assert.equal(plain.headers.get("x-content-type-options"), "nosniff");
+});
+
+test("CORS preflight allows every request header the proxy forwards", async () => {
+  const preflight = await handleRequest(
+    new Request("https://drive.cumuluscloud.app/api/drive/v1/objects/a", {
+      method: "OPTIONS",
+      headers: { origin: "https://mail.cumuluscloud.app" },
+    }),
+    env(),
+  );
+  assert.equal(preflight.status, 204);
+  const allowed = String(preflight.headers.get("access-control-allow-headers")).split(",").map((s) => s.trim());
+  for (const name of ["authorization", "content-type", "accept", "x-cumulus-purpose", "x-cumulus-tenant", "x-cumulus-keep-version", "x-cumulus-preview-class", "x-cumulus-sealed-name", "x-share-password"]) {
+    assert.ok(allowed.includes(name), `preflight must allow ${name}`);
+  }
+});
+
+test("every proxied response varies on Origin, with or without a CORS origin", async () => {
+  const fetch = async () => new Response("{}", { status: 200, headers: { "content-type": "application/json", vary: "Accept" } });
+  const sameOrigin = await driveProxy(new Request("https://drive.cumuluscloud.app/v1/usage"), env({ fetch }));
+  assert.equal(sameOrigin.headers.get("vary"), "Origin");
+  assert.equal(sameOrigin.headers.get("access-control-allow-origin"), null);
+  const cross = await driveProxy(
+    new Request("https://drive.cumuluscloud.app/v1/usage", { headers: { origin: "https://id.cumuluscloud.app" } }),
+    env({ fetch }),
+  );
+  assert.equal(cross.headers.get("vary"), "Origin");
+  assert.equal(cross.headers.get("access-control-allow-origin"), "https://id.cumuluscloud.app");
+  const denied = await driveProxy(
+    new Request("https://drive.cumuluscloud.app/v1/usage", { headers: { origin: "https://evil.example" } }),
+    env({ fetch }),
+  );
+  assert.equal(denied.status, 403);
+  assert.equal(denied.headers.get("vary"), "Origin");
+  const failed = await driveProxy(
+    new Request("https://drive.cumuluscloud.app/v1/usage"),
+    env({ fetch: async () => { throw new Error("down"); } }),
+  );
+  assert.equal(failed.status, 502);
+  assert.equal(failed.headers.get("vary"), "Origin");
+});

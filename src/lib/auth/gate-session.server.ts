@@ -13,7 +13,10 @@ import {
   gateIdentityUserInfo,
   sessionBoundToGateIdentity,
 } from "./gate-identity.server";
-import { GATE_SESSION_MARKER_COOKIE } from "./gate-session-marker";
+import {
+  cookieHeaderHas,
+  GATE_SESSION_MARKER_COOKIE,
+} from "./gate-session-marker";
 
 export const GATE_PROVIDER_ID = "grok-gate";
 const GATE_ACCOUNT_ISSUER = "https://grok.com";
@@ -59,8 +62,9 @@ async function emitSessionCookie(
     sessionTokenName,
   )?.value;
   if (!sessionValue) {
+    // Cookie names only: the header can carry other signed cookie values, which must not reach logs.
     console.error(`${LOG} signed Set-Cookie missing session token value`, {
-      cookiePreview: signedCookie.slice(0, 120),
+      cookieNames: [...parseSetCookieHeader(signedCookie).keys()],
     });
     return null;
   }
@@ -186,7 +190,7 @@ async function clearGateMarkerIfPresent(
   inbound: Headers,
 ): Promise<void> {
   const cookieHeader = inbound.get("cookie") ?? "";
-  if (!cookieHeader.includes(`${GATE_SESSION_MARKER_COOKIE}=`)) return;
+  if (!cookieHeaderHas(cookieHeader, GATE_SESSION_MARKER_COOKIE)) return;
   await writeGateMarkerCookie(ctx, true);
 }
 
@@ -236,7 +240,7 @@ export function gateIdentitySessions() {
 
             const sessionCookieName = ctx.context.authCookies.sessionToken.name;
             const cookieHeader = inbound.get("cookie") ?? "";
-            if (cookieHeader.includes(`${sessionCookieName}=`)) {
+            if (cookieHeaderHas(cookieHeader, sessionCookieName)) {
               const existing = await getSessionFromCtx(ctx).catch((err) => {
                 console.error(`${LOG} getSessionFromCtx failed`, err);
                 return null;

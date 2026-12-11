@@ -72,8 +72,11 @@ test("filesystem Drive persists, isolates tenants, and enforces quota", async ()
   const { assertObjectKey } = await import("@/lib/drive/blob-store");
   const {
     closeDrive,
+    createShare,
     deleteObject,
+    listObjects,
     quotaFor,
+    readShared,
     reconcileDrive,
     uploadObject,
   } = await import("@/lib/drive/service");
@@ -234,7 +237,15 @@ test("filesystem Drive persists, isolates tenants, and enforces quota", async ()
   const after = await quotaFor(userA);
   assert.equal(after.bytesStored + after.bytesReserved, before.bytesStored + before.bytesReserved + 800);
 
-  const held = after.bytesReserved;
+  // A file whose next version will fail to store (below).
+  const kept = await uploadObject({
+    userId: userA,
+    bytes: new TextEncoder().encode("v1"),
+    mediaType: "text/plain",
+    displayName: "kept.txt",
+    idempotencyKey: randomUUID(),
+  });
+  const held = (await quotaFor(userA)).bytesReserved;
   // Block the next store.put() in a cross-platform way: a read-only directory
   // only blocks writes on POSIX, but a regular file sitting where the blob
   // store's temp directory (.tmp) goes makes mkdir(..., {recursive}) throw on
@@ -253,10 +264,65 @@ test("filesystem Drive persists, isolates tenants, and enforces quota", async ()
     () => "stored",
     (err: Error) => err.message,
   );
+  // A new version that fails to store must leave the earlier version current (listed), not hide the file.
+  const failedVersion = await uploadObject({
+    userId: userA,
+    bytes: new TextEncoder().encode("v2"),
+    mediaType: "text/plain",
+    displayName: "kept.txt",
+    idempotencyKey: randomUUID(),
+    versionOf: kept.id,
+  }).then(
+    () => "stored",
+    (err: Error) => err.message,
+  );
   await rm(tmpPath);
   assert.equal(failed, "store_failed");
+  assert.equal(failedVersion, "store_failed");
+  const keptListed = (await listObjects(userA)).find((item) => item.id === kept.id);
+  assert.equal(keptListed?.isCurrent, true, "the earlier version must stay current after a failed new version");
   const released = await quotaFor(userA);
   assert.equal(released.bytesReserved, held);
+
+  // Deleting a file (its current version) deletes every version: earlier versions are never listed
+  // on their own, so leaving them stored hid them while they kept counting against quota.
+  const beforeVersions = (await quotaFor(userA)).bytesStored;
+  const v2 = await uploadObject({
+    userId: userA,
+    bytes: new TextEncoder().encode("v2-ok"),
+    mediaType: "text/plain",
+    displayName: "kept.txt",
+    idempotencyKey: randomUUID(),
+    versionOf: kept.id,
+  });
+  assert.equal((await quotaFor(userA)).bytesStored, beforeVersions + 5);
+  await deleteObject(userA, v2.id);
+  const groupLeft = await pg.query<{ id: string }>(
+    "select id from drive_object where (id = $1 or version_group = $1) and status in ('pending', 'stored', 'deleting')",
+    [kept.id],
+  );
+  assert.deepEqual(groupLeft.rows, [], "every version of a deleted file must be deleted");
+  assert.equal((await listObjects(userA)).some((item) => item.id === kept.id || item.id === v2.id), false);
+  assert.equal((await quotaFor(userA)).bytesStored, beforeVersions - 2, "both versions' bytes are released");
+
+  // A limited share link whose read fails after counting gives the download back.
+  const sharedFile = await uploadObject({
+    userId: userA,
+    bytes: new TextEncoder().encode("once"),
+    mediaType: "text/plain",
+    displayName: "once.txt",
+    idempotencyKey: randomUUID(),
+  });
+  const once = await createShare({ userId: userA, objectId: sharedFile.id, consent: true, expiresInSeconds: 600, maxDownloads: 1 });
+  const sharedKey = await pg.query<{ object_key: string }>("select object_key from drive_object where id = $1", [sharedFile.id]);
+  const sharedPath = path.join(blobRoot, ...sharedKey.rows[0].object_key.split("/"));
+  const sharedBytes = await readFile(sharedPath);
+  await rm(sharedPath);
+  await assert.rejects(readShared(once.token));
+  await writeFile(sharedPath, sharedBytes);
+  const delivered = await readShared(once.token);
+  assert.equal(new TextDecoder().decode(delivered.bytes), "once", "the failed read must not spend the only download");
+  await assert.rejects(readShared(once.token), /download_limit/);
 
   const orphanKey = randomUUID();
   await uploadObject({

@@ -316,10 +316,12 @@ export function dollarsToCents(amountUsd: number): number {
   if (!Number.isFinite(amountUsd) || amountUsd < 0) {
     throw new Error("amount must be a non-negative number of dollars");
   }
-  const text = amountUsd.toFixed(2);
-  const [whole, frac] = text.split(".");
-  if (whole === undefined || frac === undefined) throw new Error("amount could not be converted");
-  return Number(whole) * 100 + Number(frac);
+  // Round the amount as typed (its shortest decimal form), half up: toFixed(2) works
+  // on the binary value, so 1.005 (stored as 1.00499...) became 100 cents, not 101.
+  const text = String(amountUsd);
+  const cents = text.includes("e") ? Math.round(amountUsd * 100) : Math.round(Number(`${text}e2`));
+  if (!Number.isSafeInteger(cents)) throw new Error("amount could not be converted");
+  return cents;
 }
 
 export function moneyCents(cents: number): string {
@@ -387,16 +389,33 @@ export function firmamentPreviewAppend(
   return appendEntry(ledger, type, at, summary);
 }
 
+/** Longest license term the preview ledger issues. */
+const MAX_TERM_MONTHS = 100 * 12;
+
 export function termExpiry(terms: string, fromIso: string): string {
-  const match = terms.match(/(\d+)\s*(y|d)\b/i);
+  // "1y", "2 years", "1.5 years", "90d", "90 days", "6mo", "6 months". Anything else
+  // (or a zero term) is one year; terms past 100 years are capped at 100 years.
+  // Months and years are calendar months and years, so "12 months" equals "1 year".
   const start = Date.parse(fromIso);
-  const day = 24 * 60 * 60 * 1000;
-  const span = !match
-    ? 365 * day
-    : match[2].toLowerCase() === "d"
-      ? Number(match[1]) * day
-      : Number(match[1]) * 365 * day;
-  return new Date(start + span).toISOString();
+  if (!Number.isFinite(start)) throw new RangeError(`License start is not a valid time: ${fromIso}`);
+  const match = terms.match(/(?<![\d.])(\d+(?:\.\d+)?)\s*(y(?:ears?|rs?)?|d(?:ays?)?|mo(?:nths?)?)\b/i);
+  const amount = match ? Number(match[1]) : 0;
+  const unit = match ? match[2].toLowerCase() : "";
+  const end = new Date(start);
+  if (amount > 0 && unit.startsWith("d")) {
+    const days = Math.min(Math.round(amount), Math.round(MAX_TERM_MONTHS * 30.44));
+    end.setUTCDate(end.getUTCDate() + Math.max(days, 1));
+    return end.toISOString();
+  }
+  const months = amount > 0 ? Math.min(unit.startsWith("m") ? amount : amount * 12, MAX_TERM_MONTHS) : 12;
+  const whole = Math.floor(months);
+  const startDay = end.getUTCDate();
+  end.setUTCMonth(end.getUTCMonth() + whole);
+  // Jan 31 + 1 month is the last day of February, not March 3.
+  if (end.getUTCDate() !== startDay) end.setUTCDate(0);
+  const extraDays = Math.round((months - whole) * 30);
+  if (extraDays > 0) end.setUTCDate(end.getUTCDate() + extraDays);
+  return end.toISOString();
 }
 
 export function isActiveToken(token: CdatToken, now = Date.now()): boolean {
@@ -450,8 +469,40 @@ export function suggestPrice(datasets: Dataset[], product: ProductId, fallback: 
 export function filterRows(rows: SampleRow[], expression: string): SampleRow[] {
   const text = expression.trim();
   if (!text) return rows;
-  const clauses = text.split(/\s+and\s+/i);
+  const clauses = splitClauses(text);
   return rows.filter((row) => clauses.every((clause) => matchClause(row, clause.trim())));
+}
+
+/** Split on " and " outside quotes, so `title contains "rock and roll"` stays one clause. */
+function splitClauses(text: string): string[] {
+  const clauses: string[] = [];
+  let start = 0;
+  let quote = "";
+  const joinerAt = /\s+and\s+/iy;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === quote) quote = "";
+      continue;
+    }
+    const prev = i > 0 ? text[i - 1] : " ";
+    // A quote opens a value only after a space or operator, so O'Brien is not a quote.
+    if ((ch === '"' || ch === "'") && /[\s=<>!]/.test(prev)) {
+      quote = ch;
+      continue;
+    }
+    // Test only at the start of a whitespace run (keeps long runs linear).
+    if (!/\s/.test(ch) || /\s/.test(prev)) continue;
+    joinerAt.lastIndex = i;
+    const joiner = joinerAt.exec(text);
+    if (joiner && i > start) {
+      clauses.push(text.slice(start, i));
+      i += joiner[0].length - 1;
+      start = i + 1;
+    }
+  }
+  clauses.push(text.slice(start));
+  return clauses;
 }
 
 function matchClause(row: SampleRow, clause: string): boolean {
@@ -483,8 +534,10 @@ export function rollup(rows: SampleRow[], field: string) {
     const key = String(row[field] ?? "—");
     const current = groups.get(key) ?? { count: 0, sum: 0, numeric: true };
     current.count += 1;
-    const asNumber = typeof row[field] === "number" ? row[field] : Number(row[field]);
-    if (typeof asNumber === "number" && Number.isFinite(asNumber)) current.sum += asNumber;
+    const raw = row[field];
+    // A blank string is not the number 0 (Number("") === 0), and a missing field is not numeric.
+    const asNumber = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() ? Number(raw) : NaN;
+    if (Number.isFinite(asNumber)) current.sum += asNumber;
     else current.numeric = false;
     groups.set(key, current);
   }
@@ -517,7 +570,7 @@ export function enclaveReceipt(datasetId: string, expression: string, count: num
   return previewHash("enclave", `${datasetId}|${expression}|${count}`);
 }
 
-export function canRead(dataset: Dataset, tokens: CdatToken[], cid: string): boolean {
+export function canRead(dataset: Dataset, tokens: CdatToken[], cid: string, now = Date.now()): boolean {
   if (dataset.ownerCid === cid) return true;
   return tokens.some(
     (token) =>
@@ -525,6 +578,6 @@ export function canRead(dataset: Dataset, tokens: CdatToken[], cid: string): boo
       token.licensee === cid &&
       token.soulbound === true &&
       token.transferable === false &&
-      isActiveToken(token),
+      isActiveToken(token, now),
   );
 }
