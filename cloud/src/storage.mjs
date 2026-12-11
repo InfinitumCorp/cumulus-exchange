@@ -55,9 +55,13 @@ export function createFilesystemDriver(root) {
     async probe() {
       const blobId = probeBlobId();
       await this.put("probe", blobId, Buffer.from("probe"));
-      const got = await this.get("probe", blobId);
-      await this.delete("probe", blobId);
-      return got.toString() === "probe";
+      try {
+        const got = await this.get("probe", blobId);
+        return got.toString() === "probe";
+      } finally {
+        // A probe that fails its read still removes its blob, so failed checks leave nothing behind.
+        await this.delete("probe", blobId);
+      }
     },
   };
 }
@@ -126,9 +130,13 @@ export function createS3Driver(options) {
       await this.ensureBucket();
       const blobId = probeBlobId();
       await this.put("probe", blobId, Buffer.from("probe"));
-      const got = await this.get("probe", blobId);
-      await this.delete("probe", blobId);
-      return got.toString() === "probe";
+      try {
+        const got = await this.get("probe", blobId);
+        return got.toString() === "probe";
+      } finally {
+        // A probe that fails its read still removes its blob, so failed checks leave nothing behind.
+        await this.delete("probe", blobId);
+      }
     },
   };
 }
