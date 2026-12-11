@@ -370,7 +370,16 @@ export function createDrive(options) {
       [share.id],
     );
     if (!claimed[0]) throw new HttpError(403, "DownloadLimit", "Share download limit was reached");
-    return readObject(share.tenant_id, share.bucket, share.object_key);
+    try {
+      return await readObject(share.tenant_id, share.bucket, share.object_key);
+    } catch (error) {
+      // Nothing was served: give the claimed download back, so a storage fault does not spend
+      // a one-time link (same rule as the console's readShared).
+      await db
+        .query("update shares set download_count = download_count - 1 where id = $1 and download_count > 0", [share.id])
+        .catch(() => undefined);
+      throw error;
+    }
   }
 
   return {
