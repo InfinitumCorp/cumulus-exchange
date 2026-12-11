@@ -401,6 +401,13 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   );
   assert.equal(resent.status, 200, await resent.clone().text());
   assert.equal(await blobCount(), filesBefore, "replaced part must be removed from disk");
+  // The same part sent twice at once: one replaces the other and only one blob stays on disk.
+  await Promise.all(
+    ["HELLO-", "HELLO-"].map((part) =>
+      opsAsA({ op: "upload-part", uploadId: upload.uploadId, partNumber: 1, bytesBase64: Buffer.from(part).toString("base64") }),
+    ),
+  );
+  assert.equal(await blobCount(), filesBefore, "concurrent resends of one part must leave one blob");
   // Unfinished uploads per person are capped (B starts fresh): 16 open, the 17th is refused.
   const beginAsB = () =>
     ops.driveOps(

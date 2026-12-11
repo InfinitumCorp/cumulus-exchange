@@ -558,23 +558,33 @@ export async function writeUploadPart(input: {
   const { store } = await blobStore();
   const partId = randomUUID();
   const objectKey = newObjectKey(input.userId, partId);
-  // A resent part replaces the earlier bytes; remember them so they are not left on disk.
-  const previous = await pg.query<{ object_key: string }>(
-    "select object_key from drive_upload_part where upload_id = $1 and part_number = $2",
-    [input.uploadId, input.partNumber],
-  );
   await store.put(objectKey, input.bytes);
+  // One transaction re-checks the upload is still open, reads the part being replaced and swaps it in.
+  // Read before the blob write, two resends of one part each saw "no earlier part" and the loser's
+  // blob stayed on disk forever; a part landing after the upload was reaped was never removed either.
+  let replaced: string | undefined;
   try {
-    await pg.query(
-      `insert into drive_upload_part (upload_id, part_number, byte_size, object_key) values ($1, $2, $3, $4)
-       on conflict (upload_id, part_number) do update set byte_size = excluded.byte_size, object_key = excluded.object_key`,
-      [input.uploadId, input.partNumber, input.bytes.byteLength, objectKey],
-    );
+    replaced = await pg.transaction(async (tx) => {
+      const live = await tx.query<{ status: string }>(
+        "select status from drive_upload where id = $1 and owner_user_id = $2 for update",
+        [input.uploadId, input.userId],
+      );
+      if (live.rows[0]?.status !== "open") throw new DriveError(404, "not_found");
+      const previous = await tx.query<{ object_key: string }>(
+        "select object_key from drive_upload_part where upload_id = $1 and part_number = $2",
+        [input.uploadId, input.partNumber],
+      );
+      await tx.query(
+        `insert into drive_upload_part (upload_id, part_number, byte_size, object_key) values ($1, $2, $3, $4)
+         on conflict (upload_id, part_number) do update set byte_size = excluded.byte_size, object_key = excluded.object_key`,
+        [input.uploadId, input.partNumber, input.bytes.byteLength, objectKey],
+      );
+      return previous.rows[0]?.object_key;
+    });
   } catch (err) {
     await store.remove(objectKey).catch(() => undefined);
     throw err;
   }
-  const replaced = previous.rows[0]?.object_key;
   if (replaced && replaced !== objectKey) await store.remove(replaced).catch(() => undefined);
   await audit(input.userId, "upload_part", null);
 }
