@@ -92,3 +92,23 @@ test("no usable token on any account: 401 SignInAgain", async () => {
     assert.equal(res.body.error.code, "SignInAgain");
   }
 });
+
+test("a cross-site or sibling-subdomain request gets 403 and Better Auth is never asked", async () => {
+  for (const site of ["cross-site", "same-site"]) {
+    const deps = api({ getSession: async () => { throw new Error("must not be called"); } });
+    const req = new Request("https://cloud.cumuluscloud.app/api/drive/cid-token", {
+      headers: { cookie: "session=1", "sec-fetch-site": site, "sec-fetch-mode": "navigate" },
+    });
+    const res = await read(await cidDriveToken(req, { api: deps, configured: true }));
+    assert.equal(res.status, 403, site);
+    assert.equal(res.body.error.code, "CrossSite");
+    assert.equal(res.cache, "no-store");
+    assert.equal(deps.calls.length, 0);
+  }
+  for (const site of ["same-origin", "none"]) {
+    const req = new Request("https://cloud.cumuluscloud.app/api/drive/cid-token", { headers: { cookie: "session=1", "sec-fetch-site": site } });
+    const res = await read(await cidDriveToken(req, { api: api(), configured: true }));
+    assert.equal(res.status, 200, site);
+    assert.equal(res.body.token, "tok-acc1");
+  }
+});
