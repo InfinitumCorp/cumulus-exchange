@@ -392,8 +392,7 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
     ),
   );
   assert.equal(partByB.status, 200, await partByB.clone().text());
-  const { getPglite } = await import("@/lib/db");
-  const pgStale = await getPglite();
+  const pgStale = pglite;
   const blobsWithPart = await blobCount();
   await pgStale.query("update drive_upload set created_at = now() - interval '2 days' where id = any($1::text[])", [openedByB]);
   assert.equal((await beginAsB()).status, 201, "a day later the abandoned uploads no longer block new ones");
