@@ -100,6 +100,17 @@ function CloudDriveView() {
   const [showNote, setShowNote] = useState(false);
   const [folderName, setFolderName] = useState("");
 
+  // The current token, view and key for code that resumes after an await: an action's
+  // reload must list the view the person is on NOW (not the one they clicked from),
+  // and each file of a long folder upload must use the renewed token, not an expired one.
+  const live = useRef({ token, view, key });
+  live.current = { token, view, key };
+  const previewRef = useRef<Preview | null>(null);
+  const previewGeneration = useRef(0);
+  useEffect(() => () => {
+    if (previewRef.current) URL.revokeObjectURL(previewRef.current.url);
+  }, []);
+
   // Only the newest listing may land: switching views quickly must not let a slower,
   // older response overwrite the view the person is now looking at.
   const loadGeneration = useRef(0);
@@ -177,7 +188,13 @@ function CloudDriveView() {
     setNotice("New uploads are sealed on this device before they leave it.");
   }
 
+  async function reload(keepNotice = false) {
+    const now = live.current;
+    if (now.token) await load(now.token, now.view, now.key, keepNotice);
+  }
+
   async function upload(file: File | undefined, folder = prefix) {
+    const token = live.current.token;
     if (!file || !token) return;
     setNotice(`Uploading ${file.name}.`);
     // A file that went away or cannot be read is a refused upload, not a stuck notice.
@@ -210,10 +227,11 @@ function CloudDriveView() {
       return;
     }
     setNotice(response.ok ? `${file.name} is stored.` : "That upload was refused.");
-    if (response.ok) await load(token, view, key, true);
+    if (response.ok) await reload(true);
   }
 
   async function downloadBytes(objectKey: string, name = "", previewClass: string | null = null) {
+    const token = live.current.token;
     if (!token) return null;
     // Offline or a dropped body: a failed download, not an unhandled rejection.
     const response = await fetch(driveObjectUrl(DRIVE_BUCKET, objectKey), { headers: driveHeaders(token, "drive.read") }).catch(() => null);
@@ -224,6 +242,8 @@ function CloudDriveView() {
     // Sealed: the declared type, or the full CMLS v1 header (a plain file that merely
     // starts with "CM" is not sealed). A file that will not open is a failed download.
     const sealed = type === SEAL_MEDIA_TYPE || (bytes.length > 4 && bytes[0] === 0x43 && bytes[1] === 0x4d && bytes[2] === 0x4c && bytes[3] === 0x53 && bytes[4] === 1);
+    // Sealed but no Drive key on this device: the bytes are ciphertext, not the file.
+    if (sealed && !key) return null;
     if (key && sealed) {
       try {
         // The server only saw the sealed type: take the opened type from the name so
@@ -246,18 +266,24 @@ function CloudDriveView() {
   }
 
   async function openPreview(object: Listed) {
+    // Only the newest preview request lands, and the URL it replaces is always revoked.
+    const generation = ++previewGeneration.current;
     const file = await downloadBytes(object.object_key, object.label, object.preview_class ?? null);
+    if (generation !== previewGeneration.current) return;
     if (!file) {
       setNotice("Preview failed.");
       return;
     }
-    if (preview) URL.revokeObjectURL(preview.url);
+    if (previewRef.current) URL.revokeObjectURL(previewRef.current.url);
     const kind = object.preview_class || previewClassFor(file.type, object.label);
     const text = kind === "text" || kind === "note" ? new TextDecoder().decode(file.bytes) : "";
-    setPreview({ name: object.label, url: URL.createObjectURL(new Blob([toArrayBuffer(file.bytes)], { type: file.type })), kind, text });
+    const next = { name: object.label, url: URL.createObjectURL(new Blob([toArrayBuffer(file.bytes)], { type: file.type })), kind, text };
+    previewRef.current = next;
+    setPreview(next);
   }
 
   async function share(objectKey: string) {
+    const token = live.current.token;
     if (!token) return;
     // Number("abc") is NaN, which JSON turns into null: the server would read that as
     // "no limit" and issue an unlimited link. Refuse anything but a positive whole number.
@@ -295,6 +321,7 @@ function CloudDriveView() {
   }
 
   async function parity(op: string, fields: Record<string, unknown>, purpose: "drive.read" | "drive.write" = "drive.write") {
+    const token = live.current.token;
     if (!token) return null;
     const response = await fetch(`${DRIVE_API}/v1/parity`, {
       method: "POST",
@@ -314,6 +341,7 @@ function CloudDriveView() {
   }
 
   async function showActivity() {
+    const token = live.current.token;
     if (!token) return;
     const read = async (op: string) => {
       const response = await fetch(`${DRIVE_API}/v1/parity?op=${op}`, { headers: driveHeaders(token, "drive.read") }).catch(() => null);
@@ -443,8 +471,8 @@ function CloudDriveView() {
                   <button className="btn" type="button" onClick={() => void download(object)}>Download</button>
                   <button className="btn" type="button" onClick={() => void openPreview(object)}>Preview</button>
                   <button className="btn" type="button" onClick={() => void share(object.object_key)}>Share</button>
-                  <button className="btn" type="button" onClick={() => { void (async () => { if (await parity("star", { key: object.object_key, starred: object.starred ? 0 : 1 }) && token) await load(token, view, key); })(); }}>Star</button>
-                  <button className="btn" type="button" onClick={() => { void (async () => { if (await parity(view === "trash" ? "restore" : "trash", { key: object.object_key }) && token) await load(token, view, key); })(); }}>{view === "trash" ? "Restore" : "Trash"}</button>
+                  <button className="btn" type="button" onClick={() => { void (async () => { if (await parity("star", { key: object.object_key, starred: object.starred ? 0 : 1 })) await reload(); })(); }}>Star</button>
+                  <button className="btn" type="button" onClick={() => { void (async () => { if (await parity(view === "trash" ? "restore" : "trash", { key: object.object_key })) await reload(); })(); }}>{view === "trash" ? "Restore" : "Trash"}</button>
                   <button className="btn" type="button" onClick={() => void parity("invite", { key: object.object_key, cid: invite, role: "viewer" })}>Invite</button>
                   <button className="btn" type="button" onClick={() => { void share(object.object_key); setNotice("Mail delivery is deferred. The share link is the handoff."); }}>Mail</button>
                   <button className="btn" type="button" onClick={async () => {
@@ -454,10 +482,11 @@ function CloudDriveView() {
                     setNotice(count ? `${count} earlier version${count === 1 ? "" : "s"}.` : "No earlier version.");
                   }}>History</button>
                   <button className="btn" type="button" onClick={async () => {
-                    if (!token) return;
-                    const response = await fetch(driveObjectUrl(DRIVE_BUCKET, object.object_key), { method: "DELETE", headers: driveHeaders(token, "drive.write") }).catch(() => null);
+                    const access = live.current.token;
+                    if (!access) return;
+                    const response = await fetch(driveObjectUrl(DRIVE_BUCKET, object.object_key), { method: "DELETE", headers: driveHeaders(access, "drive.write") }).catch(() => null);
                     setNotice(response?.ok ? `${object.label} was deleted.` : "Delete failed.");
-                    if (response?.ok) await load(token, view, key, true);
+                    if (response?.ok) await reload(true);
                   }}>Delete</button>
                 </div>
               </td>
@@ -829,5 +858,6 @@ function saveBlob(bytes: Uint8Array, filename: string, type: string) {
   link.href = url;
   link.download = filename;
   link.click();
-  URL.revokeObjectURL(url);
+  // Revoking in the same tick can cancel the download in some browsers.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
