@@ -635,7 +635,8 @@ async function shared(req: Request, url: URL) {
   const shares = await rest(serviceKey, serviceKey, `/shares?id=eq.${encodeURIComponent(shareId)}&select=tenant_id,bucket,object_key,expires_at,revoked_at,password_hash,max_downloads,download_count`);
   const share = shares?.[0];
   if (!share || share.revoked_at || Date.parse(share.expires_at) !== exp * 1000) throw new ApiError(403, "AccessDenied", "Share link is not valid");
-  const supplied = url.searchParams.get("password") ?? req.headers.get("x-share-password") ?? "";
+  // An empty ?password= falls through to the header, as on the Node server (cloud/src/drive.mjs).
+  const supplied = url.searchParams.get("password") || req.headers.get("x-share-password") || "";
   if (share.password_hash) {
     const at = Date.now();
     try {
