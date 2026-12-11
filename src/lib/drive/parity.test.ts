@@ -560,7 +560,16 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
   }
 
   // Revoke a second session of A: B cannot touch it, a blank id is rejected, A can.
-  await testSessionCookie(auth, emailA, "Cara");
+  const secondCookie = await testSessionCookie(auth, emailA, "Cara");
+  // The second device also holds the signed session_data cache cookie /get-session hands out.
+  const gotSession = await auth.handler(new Request("http://localhost:8080/api/auth/get-session", { headers: { cookie: secondCookie } }));
+  const cacheCookie = gotSession.headers
+    .getSetCookie()
+    .map((line) => line.split(";")[0])
+    .find((pair) => pair.includes("session_data="));
+  assert.ok(cacheCookie, "get-session issues the session_data cache cookie");
+  const secondDevice = `${secondCookie}; ${cacheCookie}`;
+  assert.equal((await ops.driveOps(authed("http://localhost:8080/api/drive/ops?op=sessions", secondDevice))).status, 200);
   const beforeRevoke = (await (
     await ops.driveOps(authed("http://localhost:8080/api/drive/ops?op=sessions", cookieA))
   ).json()) as { sessions: { id: string; current: boolean }[] };
@@ -577,6 +586,9 @@ test("folders, trash, versions, shares, grants, chunks, and sealed files", async
     await ops.driveOps(authed("http://localhost:8080/api/drive/ops?op=sessions", cookieA))
   ).json()) as { sessions: { id: string }[] };
   assert.equal(afterRevoke.sessions.some((s) => s.id === other.id), false);
+  // Revoked means revoked now: the cached session_data cookie must not keep the device in for 5 minutes.
+  const revokedDevice = await ops.driveOps(authed("http://localhost:8080/api/drive/ops?op=sessions", secondDevice));
+  assert.equal(revokedDevice.status, 401, "a revoked session is refused even with a fresh session_data cookie");
 
   const audit = await ops.driveOps(authed("http://localhost:8080/api/drive/ops?op=audit", cookieA));
   const events = ((await audit.json()) as { events: { action: string }[] }).events;

@@ -18,7 +18,7 @@ import { SIGN_IN_PROVIDERS } from "../auth/providers.ts";
  * The Better Auth calls are passed in so this can be tested without a database.
  */
 export type CidTokenApi = {
-  getSession(input: { headers: Headers }): Promise<unknown>;
+  getSession(input: { headers: Headers; query?: { disableCookieCache?: boolean } }): Promise<unknown>;
   listUserAccounts(input: { headers: Headers }): Promise<ReadonlyArray<{ id: string; providerId: string }>>;
   getAccessToken(input: {
     body: { accountId: string };
@@ -50,7 +50,9 @@ export async function cidDriveToken(
     return json(403, { error: { code: "CrossSite", message: "Cross-site requests are refused" } });
   }
   const headers = request.headers;
-  const session = await deps.api.getSession({ headers }).catch(() => null);
+  // The session row itself, not the 5-minute session_data cookie cache: a session revoked from
+  // another device must not keep receiving the Cumulus ID bearer until the cache runs out.
+  const session = await deps.api.getSession({ headers, query: { disableCookieCache: true } }).catch(() => null);
   if (!session) return json(401, { error: { code: "SignInRequired", message: "Sign in with Cumulus ID" } });
 
   const accounts = await deps.api.listUserAccounts({ headers }).catch(() => []);

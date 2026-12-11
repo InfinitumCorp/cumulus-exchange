@@ -65,7 +65,9 @@ export async function getSessionUser(
     headers = new Headers(request.headers);
     headers.set("Authorization", `Bearer ${bearerToken}`);
   }
-  const session = await auth.api.getSession({ headers });
+  // The session row, not the 5-minute session_data cookie cache: a revoked session (Drive's
+  // revoke-session, sign-out elsewhere) must not keep calling server functions until the cache expires.
+  const session = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
   if (!session?.user) return null;
   return { id: session.user.id, email: session.user.email ?? null };
 }

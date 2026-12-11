@@ -94,7 +94,9 @@ function assertRequest(request: Request): void {
 async function userId(request: Request): Promise<string> {
   assertRequest(request);
   if (!authConfigured) throw new DriveError(401, "unauthorized");
-  const session = await auth.api.getSession({ headers: request.headers });
+  // Read the session row, not the 5-minute signed session_data cache: a session revoked from
+  // another device (op=revoke-session) or signed out must stop working on the next request.
+  const session = await auth.api.getSession({ headers: request.headers, query: { disableCookieCache: true } });
   const id = session?.user?.id;
   if (!id || id === DEV_USER_ID) throw new DriveError(401, "unauthorized");
   return id;

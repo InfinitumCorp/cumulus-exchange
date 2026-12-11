@@ -112,3 +112,16 @@ test("a cross-site or sibling-subdomain request gets 403 and Better Auth is neve
     assert.equal(res.body.token, "tok-acc1");
   }
 });
+
+test("the session is read from the database, never from the session_data cookie cache", async () => {
+  const seen: unknown[] = [];
+  const deps = api({
+    getSession: async (input) => {
+      seen.push(input.query);
+      return { user: { id: "u1" } };
+    },
+  });
+  const res = await read(await cidDriveToken(request(), { api: deps, configured: true }));
+  assert.equal(res.status, 200);
+  assert.deepEqual(seen, [{ disableCookieCache: true }]);
+});
