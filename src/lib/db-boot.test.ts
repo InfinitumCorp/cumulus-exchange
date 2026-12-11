@@ -28,3 +28,23 @@ test("a failed eager PGLite bootstrap is logged; the process stays up and getSql
   assert.match(stdout, /GETSQL-REJECTS/);
   assert.match(stdout, /ALIVE/);
 });
+
+test("importing the auth server with a failing PGLite bootstrap does not kill the process", async () => {
+  const notADir = join(mkdtempSync(join(tmpdir(), "db-boot-")), "file");
+  writeFileSync(notADir, "x");
+  const root = join(import.meta.dirname, "..", "..");
+  const serverUrl = pathToFileURL(join(root, "src", "lib", "auth", "server.ts")).href;
+  const register = pathToFileURL(join(root, "scripts", "drive-test-register.mjs")).href;
+  const code = `
+    await import(${JSON.stringify(serverUrl)});
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    console.log("ALIVE");
+  `;
+  const env = { ...process.env, CUMULUS_PGLITE_DIR: notADir, DATABASE_URL: "" };
+  const { stdout } = await run(
+    process.execPath,
+    ["--experimental-strip-types", "--import", register, "--input-type=module", "-e", code],
+    { env, timeout: 60_000 },
+  );
+  assert.match(stdout, /ALIVE/);
+});

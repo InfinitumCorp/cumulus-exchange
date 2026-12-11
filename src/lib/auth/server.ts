@@ -50,7 +50,9 @@ import { PREVIEW_ALLOWED_HOSTS } from "./preview";
 import { buildTrustedOrigins } from "./origins";
 
 // Kick (and share) PGLite bootstrap as soon as the auth server module loads.
-void ensureDbReady();
+// db.ts logs a failure; swallowing it here keeps an unawaited rejection from
+// killing the process. Requests that need the database retry and get the error.
+void ensureDbReady().catch(() => undefined);
 
 /**
  * Preview secret must outlive module reloads: PGLite (and its session rows) is
