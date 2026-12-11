@@ -23,6 +23,17 @@ export function pgPoolOptions(connectionString: string): PoolConfig {
   return { connectionString, maxUses: 1, idleTimeoutMillis: 1, max: 5 };
 }
 
+/**
+ * A pool with an `error` listener. node-postgres emits `error` on the pool when
+ * an IDLE client's connection drops (pooler restart, network blip, server-side
+ * idle timeout); with no listener that is an unhandled `error` event, which
+ * takes down the whole Node process. The broken client is already removed from
+ * the pool, so logging is enough: the next query opens a fresh connection.
+ */
 export function createPgPool(connectionString: string): Pool {
-  return new Pool(pgPoolOptions(connectionString));
+  const pool = new Pool(pgPoolOptions(connectionString));
+  pool.on("error", (err: Error) => {
+    console.error("[pg-pool] idle client error", err?.message ?? err);
+  });
+  return pool;
 }

@@ -179,10 +179,20 @@ function openSqlite(sqlitePath) {
   }, "sqlite");
 }
 
+/**
+ * node-postgres emits `error` on the pool when an idle client's connection drops
+ * (pooler restart, network blip); unhandled, that event kills the process. The
+ * broken client is already out of the pool, so the next query reconnects.
+ */
+export function watchPoolErrors(pool, log = console.error) {
+  pool.on("error", (err) => log("[db] idle postgres client error", err?.message ?? err));
+  return pool;
+}
+
 async function openPostgres(databaseUrl) {
   const imported = await import("pg");
   const Pool = imported.default?.Pool ?? imported.Pool;
-  const pool = new Pool({ connectionString: databaseUrl });
+  const pool = watchPoolErrors(new Pool({ connectionString: databaseUrl }));
   const sql = await readFile(migrationPath, "utf8");
   await pool.query(sql);
   for (const statement of PARITY_DDL.split(";").map((part) => part.trim()).filter(Boolean)) {
