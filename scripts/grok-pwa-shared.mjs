@@ -143,7 +143,10 @@ export function acceptsHtml(accept) {
 
 /** The same URL without the install-tutorial params (used as the app link). */
 export function stripInstallParams(url) {
-  const [path = "/", query = ""] = String(url ?? "/").split("?", 2);
+  const [rawPath = "/", query = ""] = String(url ?? "/").split("?", 2);
+  // "//evil.example" or "/\\evil.example" as an href is a link to another
+  // site; the app link must stay on this origin, so keep exactly one "/".
+  const path = "/" + rawPath.replace(/^[/\\]+/, "");
   const params = new URLSearchParams(query);
   params.delete("install");
   params.delete("platform");

@@ -16,6 +16,7 @@ import {
   resolveOgCardAsset,
   snapshotOgIdentity,
   stripInstallParams,
+  renderInstallPageHtml,
 } from "./grok-pwa-shared.mjs";
 import { renderInstallPage } from "./grok-pwa-plugin.mjs";
 
@@ -481,6 +482,18 @@ test("filters non-document paths", () => {
 test("strips install params from the app link", () => {
   assert.equal(stripInstallParams("/?install=1&platform=ios"), "/");
   assert.equal(stripInstallParams("/app?install=1&platform=ios&tab=2"), "/app?tab=2");
+});
+
+test("app link on the install page never leaves this origin", () => {
+  assert.equal(stripInstallParams("//evil.example/x?install=1&platform=ios"), "/evil.example/x");
+  assert.equal(stripInstallParams("/\\evil.example?install=1"), "/evil.example");
+  assert.equal(stripInstallParams("///a"), "/a");
+  assert.equal(stripInstallParams(""), "/");
+  const html = renderInstallPageHtml('<a href="{{APP_URL}}">', {
+    host: "x.grok.me",
+    url: "//evil.example?install=1&platform=ios",
+  });
+  assert.equal(html, '<a href="/evil.example">');
 });
 
 test("names the install page from host slug", () => {
