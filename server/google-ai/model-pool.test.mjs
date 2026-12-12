@@ -11,6 +11,7 @@ test("NON_CHAT regex matches embed, tts, image models", () => {
 });
 
 test("modelPool smart tier calls model and returns text", async () => {
+  /** @type {any[]} */
   const calls = [];
   const pool = createModelPool({
     smart: ["model-a"],
@@ -28,6 +29,7 @@ test("modelPool smart tier calls model and returns text", async () => {
 });
 
 test("modelPool fast tier uses fast list", async () => {
+  /** @type {any[]} */
   const calls = [];
   const pool = createModelPool({
     smart: ["model-a"],
@@ -44,6 +46,7 @@ test("modelPool fast tier uses fast list", async () => {
 });
 
 test("modelPool failover to next model on 500 error", async () => {
+  /** @type {any[]} */
   const calls = [];
   const pool = createModelPool({
     smart: ["bad-model", "good-model"],
@@ -77,6 +80,7 @@ test("modelPool throws when all models fail", async () => {
 
 test("modelPool skips a 429-cooled model until the cool-down ends", async () => {
   let t = 1000;
+  /** @type {any[]} */
   const calls = [];
   const pool = createModelPool({
     smart: ["a", "b"], fast: [], now: () => t,
@@ -95,6 +99,7 @@ test("modelPool skips a 429-cooled model until the cool-down ends", async () => 
 
 test("modelPool honours Retry-After and cools zero-quota models for a day", async () => {
   let t = 0;
+  /** @type {any[]} */
   const seen = [];
   const pool = createModelPool({
     smart: ["q", "r", "ok"], fast: [], now: () => t,
@@ -121,6 +126,7 @@ test("modelPool honours Retry-After and cools zero-quota models for a day", asyn
 });
 
 test("modelPool rethrows a plain 4xx without trying other models", async () => {
+  /** @type {any[]} */
   const calls = [];
   const pool = createModelPool({
     smart: ["a", "b"], fast: [],
@@ -140,6 +146,7 @@ test("modelPool treats an empty answer as a failure and moves on", async () => {
 
 test("modelPool auto lists filter non-chat models and are cached", async () => {
   let discovered = 0;
+  /** @type {any[]} */
   const calls = [];
   const pool = createModelPool({
     smart: "auto", fast: "auto", now: () => 0,
@@ -154,6 +161,7 @@ test("modelPool auto lists filter non-chat models and are cached", async () => {
 
 test("modelPool rethrows immediately when the request is aborted", async () => {
   const ac = new AbortController();
+  /** @type {any[]} */
   const calls = [];
   const pool = createModelPool({
     smart: ["a", "b"], fast: [],

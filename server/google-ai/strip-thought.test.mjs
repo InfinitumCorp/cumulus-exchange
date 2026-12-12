@@ -2,11 +2,13 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { stripThought, thoughtFilter, stripThoughtFromSse } from "./strip-thought.mjs";
 
+/** @param {string[]} parts */
 const run = (parts) => {
   const f = thoughtFilter();
   return parts.map((p) => f.push(p)).join("") + f.flush();
 };
 
+/** @param {string[]} chunks */
 function sse(chunks) {
   const enc = new TextEncoder();
   let i = 0;
@@ -18,14 +20,15 @@ function sse(chunks) {
   });
   return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
 }
-const ev = (content) => `data: ${JSON.stringify({ id: "x", model: "gemma", choices: [{ index: 0, delta: { content } }] })}\n\n`;
+const ev = (/** @type {string} */ content) => `data: ${JSON.stringify({ id: "x", model: "gemma", choices: [{ index: 0, delta: { content } }] })}\n\n`;
+/** @param {Response} res */
 async function contents(res) {
   const text = await res.text();
   return text
     .split("\n\n")
     .map((b) => /^data: (.*)$/m.exec(b)?.[1])
     .filter((d) => d && d !== "[DONE]")
-    .map((d) => JSON.parse(d).choices?.[0]?.delta?.content ?? "")
+    .map((d) => JSON.parse(/** @type {string} */ (d)).choices?.[0]?.delta?.content ?? "")
     .join("");
 }
 

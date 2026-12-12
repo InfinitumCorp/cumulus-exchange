@@ -72,7 +72,7 @@ test("validateEntry rejects secret headers and literal keys in apiKeyEnv", () =>
 });
 
 test("validateEntry baseUrl rules: https, no credentials/query, http only for localhost", () => {
-  const e = (baseUrl) => validateEntry({ name: "p", kind: "openai", baseUrl, smart: ["m"] });
+  const e = (/** @type {string} */ baseUrl) => validateEntry({ name: "p", kind: "openai", baseUrl, smart: ["m"] });
   assert.throws(() => e("http://api.example.com/v1"), /must be https/);
   assert.throws(() => e("https://u:p@api.example.com/v1"), /credentials/);
   assert.throws(() => e("https://api.example.com/v1?key=1"), /credentials or a query/);
