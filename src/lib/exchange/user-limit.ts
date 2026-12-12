@@ -8,6 +8,8 @@
 export type UserLimiter = {
   /** A release function when the call may start, or null when this person is over a limit. */
   acquire(user: string): (() => void) | null;
+  /** How many people the limiter is holding state for (tests and diagnostics). */
+  tracked(): { recent: number; running: number };
 };
 
 export const SLOW_DOWN = "Slow down: too many requests in a minute. Try again shortly.";
@@ -33,8 +35,15 @@ export function createUserLimiter({
         return null;
       }
       times.push(at);
-      if (recent.size > 10_000) recent.clear();
+      if (recent.size > 10_000) {
+        // Forget people whose last call is over a minute old; clear all only if that is not enough.
+        for (const [who, list] of recent) if (!list.some((t) => at - t < 60_000)) recent.delete(who);
+        if (recent.size > 10_000) recent.clear();
+      }
       recent.set(user, times);
+      // Without a concurrency cap nothing reads the running count: callers that never release
+      // (a @conjure start returns at once) must not leave one entry per person forever.
+      if (concurrent === Infinity) return () => {};
       running.set(user, busy + 1);
       let released = false;
       return () => {
@@ -45,6 +54,7 @@ export function createUserLimiter({
         else running.delete(user);
       };
     },
+    tracked: () => ({ recent: recent.size, running: running.size }),
   };
 }
 

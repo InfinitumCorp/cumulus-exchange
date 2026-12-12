@@ -92,4 +92,20 @@ describe("@scalvs and @conjure are limited per person", () => {
     // Text without @scalvs never reaches the gateway and does not count.
     assert.deepEqual(await askScalvsFor(ENV, { text: "plain", user: "u_9" }, { fetch: fetchImpl, limiter }), { mention: false });
   });
+
+  it("a limiter without a concurrency cap keeps no running count, and forgets people idle for a minute", () => {
+    let clock = 0;
+    const limit = createUserLimiter({ perMinute: 6, now: () => clock });
+    for (let i = 0; i < 10_001; i++) assert.ok(limit.acquire(`u_${i}`));
+    assert.equal(limit.tracked().running, 0, "calls that are never released leave nothing behind");
+    clock = 30_000;
+    assert.ok(limit.acquire("busy"));
+    assert.ok(limit.acquire("busy"));
+    clock = 61_000;
+    assert.ok(limit.acquire("late"));
+    // The idle 10,001 are dropped; "busy" (calls 31 s ago) keeps its window instead of being cleared.
+    assert.deepEqual(limit.tracked(), { recent: 2, running: 0 });
+    for (let i = 0; i < 4; i++) assert.ok(limit.acquire("busy"));
+    assert.equal(limit.acquire("busy"), null, "busy is still limited after the prune");
+  });
 });
