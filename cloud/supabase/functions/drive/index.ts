@@ -185,6 +185,12 @@ function assertKey(key: string) {
   if (key.split("/").some((part) => part === "" || part === "." || part === "..")) {
     throw new ApiError(400, "InvalidObjectName", "Object key is not allowed");
   }
+  // A JSON body can carry a lone surrogate ("a\ud800"); encodeURIComponent would throw URIError (500).
+  try {
+    encodeURIComponent(key);
+  } catch {
+    throw new ApiError(400, "InvalidObjectName", "Object key is not allowed");
+  }
 }
 
 function requirePurpose(principal: Principal, action: string) {
@@ -334,11 +340,15 @@ async function putObject(principal: Principal, bucket: string, key: string, byte
       };
       if (meta.previewClass) patch.preview_class = meta.previewClass;
       if (meta.sealedName) patch.sealed_name = meta.sealedName;
-      await rest(principal.db.token, principal.db.key, where, {
+      // Swap only if the row still holds the bytes this upload replaces. A concurrent upload to the
+      // same key that won first is a conflict: the catch below undoes this one's charge, version
+      // row and blob, instead of double-charging and orphaning the winner's blob.
+      const swapped = await rest(principal.db.token, principal.db.key, `${where}&blob_id=eq.${encodeURIComponent(previous.blob_id)}`, {
         method: "PATCH",
-        headers: { prefer: "return=minimal" },
+        headers: { prefer: "return=representation" },
         body: JSON.stringify(patch),
       });
+      if (!swapped?.length) throw new ApiError(409, "Conflict", "The file changed during the upload; try again");
     } else {
       await rest(principal.db.token, principal.db.key, "/objects", {
         method: "POST",
@@ -420,8 +430,14 @@ async function deleteObject(principal: Principal, bucket: string, key: string) {
     `/versions?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=id,blob_id,size_bytes`,
   );
   for (const version of versions ?? []) {
+    // Release only what this request actually removed: parallel deletes of one file all read the
+    // same version list, and releasing per read would drop used_bytes once per request.
+    const removed = await rest(serviceKey, serviceKey, `/versions?id=eq.${encodeURIComponent(version.id)}`, {
+      method: "DELETE",
+      headers: { prefer: "return=representation" },
+    });
+    if (!removed?.length) continue;
     await retainBytes(owner.id, -Number(version.size_bytes));
-    await rest(serviceKey, serviceKey, `/versions?id=eq.${encodeURIComponent(version.id)}`, { method: "DELETE" });
     await s3("DELETE", `tenants/${owner.id}/${version.blob_id}`).catch(() => undefined);
   }
   await rest(principal.db.token, principal.db.key, `/shares?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}`, { method: "DELETE" });
@@ -744,6 +760,8 @@ async function rest(token: string, apikey: string, path: string, init: RequestIn
     const message = String(body?.message ?? "");
     if (code === "23514" && message.includes("quota")) throw new ApiError(403, "QuotaExceeded", "Tenant quota exceeded");
     if (code === "23514" && message.includes("file cap")) throw new ApiError(413, "EntityTooLarge", "Object exceeds the per-file cap");
+    // Unique violation: two requests created the same row at once (e.g. first upload of one key).
+    if (code === "23505") throw new ApiError(409, "Conflict", "The item changed at the same time; try again");
     throw new ApiError(response.status === 401 ? 401 : 500, response.status === 401 ? "InvalidToken" : "InternalError", message || "Request failed");
   }
   return body;

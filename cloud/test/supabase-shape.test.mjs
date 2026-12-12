@@ -80,3 +80,30 @@ test("Edge Function restore-version never leaves a file with no row", async () =
   assert.match(body, /&blob_id=eq\.\$\{encodeURIComponent\(current\.blob_id\)\}/);
   assert.match(body, /409, "Conflict"/);
 });
+
+test("Edge Function: parallel deletes, racing overwrites and lone-surrogate keys are handled", async () => {
+  const fn = await readFile(new URL("supabase/functions/drive/index.ts", root), "utf8");
+  const slice = (name) => {
+    const start = fn.indexOf(`function ${name}(`);
+    const end = fn.indexOf("\nasync function ", start + 1);
+    assert.ok(start >= 0 && end > start, `${name} is in the function`);
+    return fn.slice(start, end);
+  };
+  // deleteObject: a version's bytes are released only by the request whose DELETE removed the row,
+  // so N parallel deletes of one file do not release its versions N times.
+  const del = slice("deleteObject");
+  const removeAt = del.indexOf('/versions?id=eq.');
+  const releaseAt = del.indexOf("retainBytes(owner.id, -Number(version.size_bytes))");
+  assert.ok(removeAt >= 0 && releaseAt > removeAt, "version row is deleted before its bytes are released");
+  assert.match(del.slice(removeAt, releaseAt), /return=representation[\s\S]*if \(!removed\?\.length\) continue;/);
+  // putObject: the in-place swap is conditional on the blob it replaces; losing a race is 409 and
+  // the catch undoes the charge, the version row and the new blob.
+  const put = slice("putObject");
+  assert.match(put, /`\$\{where\}&blob_id=eq\.\$\{encodeURIComponent\(previous\.blob_id\)\}`/);
+  assert.match(put, /if \(!swapped\?\.length\) throw new ApiError\(409, "Conflict"/);
+  // A unique violation (two first uploads of one key) is 409, not 500.
+  assert.match(fn, /code === "23505"\) throw new ApiError\(409, "Conflict"/);
+  // assertKey refuses a key encodeURIComponent cannot encode (lone surrogate from JSON) with 400.
+  const key = fn.slice(fn.indexOf("function assertKey("), fn.indexOf("function requirePurpose("));
+  assert.match(key, /encodeURIComponent\(key\);\s*\} catch \{\s*throw new ApiError\(400, "InvalidObjectName"/);
+});
