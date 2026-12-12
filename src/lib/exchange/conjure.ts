@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { conjureLimiter, SLOW_DOWN } from "./user-limit";
 
 /**
  * @conjure in Cumulus://Cloud: type "@conjure <question>" in the catalog search and press Enter.
@@ -33,9 +34,12 @@ export const startConjure = createServerFn({ method: "POST" })
     if (!text.trim()) throw new Error("Write @conjure and a question.");
     return { text, context: String(value?.context ?? "").slice(0, 20000) };
   })
-  .handler(async ({ data, context }) =>
-    call(new Request("https://exchange.local/conjure", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: data.text, context: data.context, source: "exchange" }) }), context.userId),
-  );
+  .handler(async ({ data, context }) => {
+    // Each start is a paid Conjure run; only a real @conjure question counts against the person's limit.
+    const { hasConjureMention } = await import("../../../server/conjure/conjure.mjs");
+    if (hasConjureMention(data.text) && !conjureLimiter.acquire(context.userId)) return { mention: true, error: SLOW_DOWN };
+    return call(new Request("https://exchange.local/conjure", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: data.text, context: data.context, source: "exchange" }) }), context.userId);
+  });
 
 export const followConjure = createServerFn({ method: "POST" })
   .middleware([authMiddleware])

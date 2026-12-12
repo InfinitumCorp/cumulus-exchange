@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { askScalvsFor } from "./scalvs-core.ts";
 import { mentionIn } from "./mentions.ts";
+import { createUserLimiter, SLOW_DOWN } from "./user-limit.ts";
 
 const ENV = { OPENCLAW_GATEWAY_URL: "https://claw.test", OPENCLAW_GATEWAY_TOKEN: "tok_secret", OPENCLAW_AGENT: "openclaw/exchange" };
 
@@ -53,5 +54,42 @@ describe("@scalvs and @search when the upstream breaks", () => {
       const out = await askScalvsFor(ENV, { text: "@scalvs do it", user: "u_1" }, { fetch: f });
       assert.equal(typeof out.error, "string");
     }
+  });
+});
+
+describe("@scalvs and @conjure are limited per person", () => {
+  it("allows perMinute calls a minute and `concurrent` at once, per person", () => {
+    let clock = 0;
+    const limit = createUserLimiter({ perMinute: 3, concurrent: 2, now: () => clock });
+    const a = limit.acquire("u_1");
+    const b = limit.acquire("u_1");
+    assert.ok(a && b);
+    assert.equal(limit.acquire("u_1"), null, "a third call while two run is refused");
+    assert.ok(limit.acquire("u_2"), "another person is not affected");
+    a!();
+    a!(); // releasing twice frees one slot only
+    const c = limit.acquire("u_1");
+    assert.ok(c, "a slot freed by a finished call is reused");
+    b!();
+    c!();
+    assert.equal(limit.acquire("u_1"), null, "three calls in this minute already");
+    clock = 60_001;
+    assert.ok(limit.acquire("u_1"), "the window moves on");
+  });
+
+  it("askScalvsFor refuses a task over the limit without calling the gateway, and frees the slot after a call", async () => {
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls++;
+      return new Response(JSON.stringify({ choices: [{ message: { content: "done" } }] }));
+    }) as unknown as typeof fetch;
+    const limiter = createUserLimiter({ perMinute: 2, concurrent: 1 });
+    assert.equal((await askScalvsFor(ENV, { text: "@scalvs one", user: "u_9" }, { fetch: fetchImpl, limiter })).text, "done");
+    assert.equal((await askScalvsFor(ENV, { text: "@scalvs two", user: "u_9" }, { fetch: fetchImpl, limiter })).text, "done");
+    const third = await askScalvsFor(ENV, { text: "@scalvs three", user: "u_9" }, { fetch: fetchImpl, limiter });
+    assert.equal(third.error, SLOW_DOWN);
+    assert.equal(calls, 2);
+    // Text without @scalvs never reaches the gateway and does not count.
+    assert.deepEqual(await askScalvsFor(ENV, { text: "plain", user: "u_9" }, { fetch: fetchImpl, limiter }), { mention: false });
   });
 });

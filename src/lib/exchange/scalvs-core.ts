@@ -6,7 +6,8 @@
  *
  * "@openclaw" is not a trigger. The gateway token stays on the server.
  */
-import { openClawRoutesFromEnv } from "../../../server/openclaw/openclaw.mjs";
+import { hasOpenClawMention, openClawRoutesFromEnv } from "../../../server/openclaw/openclaw.mjs";
+import { SLOW_DOWN, scalvsLimiter, type UserLimiter } from "./user-limit.ts";
 
 export type ScalvsReply = { mention?: boolean; text?: string; agent?: string; error?: string };
 
@@ -14,7 +15,22 @@ export type ScalvsReply = { mention?: boolean; text?: string; agent?: string; er
 export async function askScalvsFor(
   env: Record<string, string | undefined>,
   input: { text: string; context?: string; user: string },
-  options: { fetch?: typeof fetch } = {},
+  options: { fetch?: typeof fetch; limiter?: UserLimiter } = {},
+): Promise<ScalvsReply> {
+  // Only a real @scalvs task reaches the gateway, so only that counts against the person's limit.
+  const release = hasOpenClawMention(input.text) ? (options.limiter ?? scalvsLimiter).acquire(input.user) : () => {};
+  if (!release) return { mention: true, error: SLOW_DOWN };
+  try {
+    return await ask(env, input, options);
+  } finally {
+    release();
+  }
+}
+
+async function ask(
+  env: Record<string, string | undefined>,
+  input: { text: string; context?: string; user: string },
+  options: { fetch?: typeof fetch },
 ): Promise<ScalvsReply> {
   const routes = openClawRoutesFromEnv(env, { product: "exchange", prefix: "/scalvs", fetch: options.fetch });
   try {
