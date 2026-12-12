@@ -51,6 +51,8 @@ test("root domain, host, and CORS overrides replace the defaults", () => {
   assert.deepEqual(explicit.corsOrigins, ["https://drive.example.test", "https://inbox.example.test"]);
   assert.throws(() => loadConfig({ CUMULUS_CORS_ORIGINS: "*" }), /exact origins/);
   assert.throws(() => loadConfig({ CUMULUS_CORS_ORIGINS: "https://*.cumuluscloud.app" }), /exact origins/);
+  // Same reading as the Worker's corsAllowlist: blank items (a trailing comma) are skipped, not a crash at start.
+  assert.deepEqual(loadConfig({ CUMULUS_CORS_ORIGINS: "https://drive.example.test, ," }).corsOrigins, ["https://drive.example.test"]);
 });
 
 test("share links use the cloud host and CORS echoes only allowlisted origins", async (t) => {
