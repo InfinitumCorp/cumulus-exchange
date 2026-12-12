@@ -720,8 +720,13 @@ export function createSearchRoutes({ search = null, prefix = "/api/search", perM
     const times = (recent.get(user) || []).filter((t) => now - t < 60_000);
     if (times.length >= perMinute) { recent.set(user, times); return true; }
     times.push(now);
+    if (recent.size >= 10_000 && !recent.has(user)) {
+      // Forget people idle for a minute; clear everyone only if that is not enough, so a crowd of
+      // new accounts cannot reset the limit of people searching right now.
+      for (const [who, list] of recent) if (!list.some((t) => now - t < 60_000)) recent.delete(who);
+      if (recent.size >= 10_000) recent.clear();
+    }
     recent.set(user, times);
-    if (recent.size > 10_000) recent.clear();
     return false;
   };
   return async function handle(request, { user, context: extraContext } = {}) {

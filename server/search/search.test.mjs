@@ -263,6 +263,16 @@ describe("createSearchRoutes", () => {
     assert.equal((await routes(post({ query: "d" }), { user: "u2" })).status, 200);
   });
 
+  it("a crowd of idle accounts does not reset the limit of someone searching now", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 0 });
+    const routes = routesFor({ search: fake, perMinute: 2 });
+    for (let i = 0; i < 10_000; i++) assert.equal((await routes(post({ query: "q" }), { user: `idle_${i}` })).status, 200);
+    t.mock.timers.tick(61_000);
+    assert.equal((await routes(post({ query: "a" }), { user: "u1" })).status, 200);
+    assert.equal((await routes(post({ query: "b" }), { user: "u1" })).status, 200);
+    assert.equal((await routes(post({ query: "c" }), { user: "u1" })).status, 429);
+  });
+
   it("maps a SearchError to its status and passes only a well-formed language", async () => {
     /** @type {any} */
     let seen;
