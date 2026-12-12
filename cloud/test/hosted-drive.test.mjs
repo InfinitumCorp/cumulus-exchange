@@ -75,12 +75,17 @@ test("hosted Drive keeps versions, grants a Cumulus ID, and limits a password sh
     if (req.method === "PATCH") {
       const body = JSON.parse(raw.toString("utf8"));
       for (const row of matched) Object.assign(row, body);
+      // Like PostgREST: "return=representation" answers 200 with the rows the PATCH changed (the
+      // function's conditional swap and download-count compare-and-set treat an empty list as
+      // "someone else won"), else 204.
+      if (/return=representation/.test(String(req.headers.prefer ?? ""))) return send(res, 200, matched);
       res.writeHead(204);
       res.end();
       return;
     }
     if (req.method === "DELETE") {
       state[table] = rows.filter((row) => !matched.includes(row));
+      if (/return=representation/.test(String(req.headers.prefer ?? ""))) return send(res, 200, matched);
       res.writeHead(204);
       res.end();
       return;
