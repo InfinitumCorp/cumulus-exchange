@@ -84,19 +84,31 @@ export function stripThoughtFromSse(res) {
     }
   };
   const stream = new ReadableStream({
+    // Loop until something is enqueued or the source ends: a pull that enqueues nothing is never
+    // re-invoked by the stream, so a chunk holding only part of an event would otherwise hang the reader.
     async pull(ctrl) {
-      const { done, value } = await reader.read();
-      if (done) {
-        const rest = filter.flush();
-        if (rest) ctrl.enqueue(enc.encode(chunk(rest)));
-        ctrl.close();
-        return;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) {
+          pending += dec.decode().replace(/\r\n/g, "\n");
+          // A final event without the trailing blank line still counts.
+          let out = pending.trim() ? block(pending.replace(/\n+$/, "")) : "";
+          pending = "";
+          const rest = filter.flush();
+          if (rest) out += chunk(rest);
+          if (out) ctrl.enqueue(enc.encode(out));
+          ctrl.close();
+          return;
+        }
+        pending += dec.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+        const parts = pending.split("\n\n");
+        pending = parts.pop() ?? "";
+        const out = parts.map(block).join("");
+        if (out) {
+          ctrl.enqueue(enc.encode(out));
+          return;
+        }
       }
-      pending += dec.decode(value, { stream: true }).replace(/\r\n/g, "\n");
-      const parts = pending.split("\n\n");
-      pending = parts.pop() ?? "";
-      const out = parts.map(block).join("");
-      if (out) ctrl.enqueue(enc.encode(out));
     },
     cancel: (r) => reader.cancel(r),
   });
