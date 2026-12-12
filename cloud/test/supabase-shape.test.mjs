@@ -107,3 +107,16 @@ test("Edge Function: parallel deletes, racing overwrites and lone-surrogate keys
   const key = fn.slice(fn.indexOf("function assertKey("), fn.indexOf("function requirePurpose("));
   assert.match(key, /encodeURIComponent\(key\);\s*\} catch \{\s*throw new ApiError\(400, "InvalidObjectName"/);
 });
+
+test("supabase auth mode: Drive tables are written only by the function (service key)", async () => {
+  const fn = await readFile(new URL("supabase/functions/drive/index.ts", root), "utf8");
+  const sql = await readFile(new URL("supabase/migrations/20261212120000_drive_writes_through_function.sql", root), "utf8");
+  const verify = fn.slice(fn.indexOf("async function verify("), fn.indexOf("async function tenant("));
+  // Both auth modes end with the service key; the user's token is used only to read its identity row.
+  assert.equal(verify.includes("db: { token, key: anonKey }"), false);
+  assert.equal((verify.match(/db: \{ token: serviceKey, key: serviceKey \}/g) ?? []).length, 2);
+  assert.match(verify, /!anonKey \|\| !serviceKey\) throw/);
+  for (const table of ["objects", "shares", "versions", "grants", "activity"]) {
+    assert.match(sql, new RegExp(`revoke insert, update, delete on table cumulus\\.${table} from anon, authenticated;`));
+  }
+});

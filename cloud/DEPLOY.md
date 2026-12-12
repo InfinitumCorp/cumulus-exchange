@@ -33,7 +33,7 @@ The project-wide custom access token hook stays **off**. Do not enable Authentic
 
 The Edge Function authenticates Drive calls itself, and the default is Cumulus ID (`CUMULUS_AUTH_MODE=cid`). It checks the Cumulus ID access token against the issuer's JWKS (ES256, `typ: at+jwt`, `iss`, `aud` in `CID_AUDIENCES`, `exp`), then asks the issuer's `/userinfo` that the session is live and names the same `sub`. The verified `sub` is the cid. PostgREST does not accept Cumulus ID tokens, so in this mode the function reads and writes `cumulus` metadata as `service_role` and filters every query by the tenant row whose `cid` matches. Row level security does not apply to those calls; the function's own checks are the boundary. The quota trigger still runs.
 
-`CUMULUS_AUTH_MODE=supabase` is the older opt-in mode. The function then verifies a Supabase Auth JWT, reads `cumulus.identities.cid` for that `sub`, and calls PostgREST as the user so row level security applies. `cumulus.current_cid()` does the same lookup. Either way, login does not touch the identities table, and a failure there fails the Drive call only.
+`CUMULUS_AUTH_MODE=supabase` is the older opt-in mode. The function then verifies a Supabase Auth JWT, reads `cumulus.identities.cid` for that `sub` as the user, then calls PostgREST as `service_role` with an explicit tenant filter, as in `cid` mode (signed-in users have no write grant on the Drive tables). `cumulus.current_cid()` does the same lookup. Either way, login does not touch the identities table, and a failure there fails the Drive call only.
 
 What the hook would affect if it were enabled is documented in `cloud/README.md`. Short version: it runs for every token this Auth project issues, and an exception rejects those logins.
 
@@ -101,7 +101,7 @@ If a custom access token hook is already enabled, turn it off before step 1. The
    | `CUMULUS_FREE_MAX_OBJECTS` | Object cap of a tenant created on first use. Default 10000. |
    | `CUMULUS_S3_SIGN_HOST` | Host header the S3 signature must use, only when it differs from the endpoint host. |
    | `CUMULUS_REST_URL` | Defaults to `$SUPABASE_URL/rest/v1`. |
-   | `CUMULUS_SERVICE_ROLE_KEY` | Defaults to `SUPABASE_SERVICE_ROLE_KEY`. Used for every metadata call in `cid` mode and for share downloads. |
+   | `CUMULUS_SERVICE_ROLE_KEY` | Defaults to `SUPABASE_SERVICE_ROLE_KEY`. Used for every metadata call (both auth modes) and for share downloads. |
    | `CUMULUS_ANON_KEY` | `supabase` mode only. Defaults to `SUPABASE_ANON_KEY`. |
    | `CUMULUS_JWKS_URL`, `CUMULUS_JWT_ISSUER` | `supabase` mode only. Default to the project's own Auth (`$SUPABASE_URL/auth/v1`). |
 

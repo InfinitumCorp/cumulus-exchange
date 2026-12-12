@@ -217,7 +217,10 @@ async function verify(req: Request): Promise<Principal> {
     }
     return { cid, sub: cid, purpose, hint, db: { token: serviceKey, key: serviceKey } };
   }
-  if (!jwks || !issuer || !anonKey) throw new ApiError(500, "Config", "Drive auth is not configured");
+  // The service key is needed here too: after the identity check below every read and write goes
+  // through it with an explicit tenant filter (as in cid mode), so `authenticated` holds no write
+  // grant on the Drive tables and cannot rewrite sizes or delete rows through PostgREST itself.
+  if (!jwks || !issuer || !anonKey || !serviceKey) throw new ApiError(500, "Config", "Drive auth is not configured");
   let payload;
   try {
     // requiredClaims exp, as the Node verifier: a token with no expiry would be valid forever.
@@ -230,7 +233,7 @@ async function verify(req: Request): Promise<Principal> {
   const rows = await rest(token, anonKey, `/identities?user_id=eq.${encodeURIComponent(sub)}&select=cid`);
   const cid = rows?.[0]?.cid;
   if (typeof cid !== "string" || !CID.test(cid)) throw new ApiError(401, "InvalidToken", "CID is not bound to this user");
-  return { cid, sub, purpose, hint, db: { token, key: anonKey } };
+  return { cid, sub, purpose, hint, db: { token: serviceKey, key: serviceKey } };
 }
 
 async function tenant(principal: Principal) {
