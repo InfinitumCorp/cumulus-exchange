@@ -82,10 +82,25 @@ export async function sealName(key: CryptoKey, name: string): Promise<string> {
   return `cmls1.${bytesToBase64Url(sealed)}`;
 }
 
+/**
+ * C0/DEL controls and bidi embeddings/overrides/isolates/marks, the characters a plain display name
+ * loses (magic.ts sanitizeDisplayName): "invoice\u202Efdp.exe" would otherwise show as "invoiceexe.pdf".
+ * Sealed names are stored opaque, so this is the only place they can be cleaned.
+ */
+// eslint-disable-next-line no-control-regex -- stripping control characters is the point
+const UNSAFE_NAME_CHARS = /[\u0001-\u001f\u007f\u202a-\u202e\u2066-\u2069\u200e\u200f]/g;
+
 export async function openName(key: CryptoKey, stored: string): Promise<string> {
   if (!isSealedName(stored)) return stored;
-  const plain = await openContent(key, base64UrlToBytes(stored.slice("cmls1.".length)));
+  let sealed: Uint8Array;
+  try {
+    sealed = base64UrlToBytes(stored.slice("cmls1.".length));
+  } catch {
+    // A payload of 1 mod 4 characters passes isSealedName but is not base64 (atob throws).
+    throw new Error("seal_rejected");
+  }
+  const plain = await openContent(key, sealed);
   const text = new TextDecoder("utf-8", { fatal: true }).decode(plain);
   if (text.includes("\u0000") || text.includes("/") || text.includes("\\")) throw new Error("seal_rejected");
-  return text;
+  return text.replace(UNSAFE_NAME_CHARS, "");
 }

@@ -50,3 +50,15 @@ test("preview class, search, and deferred account controls stay explicit", () =>
   assert.equal(accountSecurityStatus().authority, "id.cumuluscloud.app");
   assert.equal(syncDesign().status, "deferred");
 });
+
+test("a malformed or spoofing sealed name is refused as seal_rejected or cleaned, never shown raw", async () => {
+  const key = await deriveDriveKey("correct horse battery", "ada@cumuluscloud.app", 1_000);
+  // 17 base64url characters pass isSealedName but are not valid base64 (length 1 mod 4).
+  const bad = `cmls1.${"A".repeat(17)}`;
+  assert.equal(isSealedName(bad), true);
+  await assert.rejects(openName(key, bad), /seal_rejected/);
+  // A name sealed by another client with a bidi override or a control character opens cleaned,
+  // like a plain display name: "invoice‮fdp.exe" must not render as "invoiceexe.pdf".
+  assert.equal(await openName(key, await sealName(key, "invoice‮fdp.exe")), "invoicefdp.exe");
+  assert.equal(await openName(key, await sealName(key, "a\u0007b⁦c")), "abc");
+});
