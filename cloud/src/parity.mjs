@@ -61,7 +61,7 @@ async function activity(drive, tenantId, action, objectKey) {
 }
 
 /** Parity operations that only read. Every other operation changes data and must be a POST with parity.write. */
-export const PARITY_READ_OPS = new Set(["versions", "shared", "activity", "security"]);
+export const PARITY_READ_OPS = new Set(["versions", "shared", "grants", "activity", "security"]);
 
 /**
  * Extra Drive operations that sit beside the existing object API.
@@ -164,16 +164,23 @@ export async function runParity(drive, tenant, payload) {
     if (typeof payload.cid !== "string" || !/^cid_[a-z0-9_-]{1,64}$/.test(payload.cid)) {
       throw new HttpError(400, "InvalidCid", "Cumulus://ID is not valid");
     }
-    const row = await drive.db.getObject(tenant.id, bucket, key);
-    // A file in its owner's trash is not shared while it is there; invite after restoring it.
-    if (!row || row.trashed_at) throw new HttpError(404, "NoSuchKey", "Object not found");
     if (payload.cid === tenant.cid) throw new HttpError(400, "InvalidCid", "Cannot invite the owner");
     const id = `gr_${randomBytes(8).toString("hex")}`;
-    await drive.db.query(
-      `insert into grants (id, tenant_id, bucket, object_key, grantee_cid, role, created_at, revoked_at)
-       values ($1, $2, $3, $4, $5, $6, $7, null)`,
-      [id, tenant.id, bucket, key, payload.cid, payload.role, new Date().toISOString()],
-    );
+    // Checked and written in one transaction, so a delete cannot land between the two and leave a
+    // grant on whatever is uploaded under this key next.
+    await drive.db.transaction(async (q) => {
+      const [row] = await q(
+        "select trashed_at from objects where tenant_id = $1 and bucket = $2 and object_key = $3",
+        [tenant.id, bucket, key],
+      );
+      // A file in its owner's trash is not shared while it is there; invite after restoring it.
+      if (!row || row.trashed_at) throw new HttpError(404, "NoSuchKey", "Object not found");
+      await q(
+        `insert into grants (id, tenant_id, bucket, object_key, grantee_cid, role, created_at, revoked_at)
+         values ($1, $2, $3, $4, $5, $6, $7, null)`,
+        [id, tenant.id, bucket, key, payload.cid, payload.role, new Date().toISOString()],
+      );
+    });
     await activity(drive, tenant.id, "invite", key);
     return { status: 201, body: { id, role: payload.role, cid: payload.cid } };
   }
@@ -187,6 +194,29 @@ export async function runParity(drive, tenant, payload) {
       [tenant.cid],
     );
     return { status: 200, body: { grants: rows } };
+  }
+  if (op === "grants") {
+    // The owner's live invites, so each one can be withdrawn. Files in the trash are included:
+    // their grants come back into force on restore.
+    const rows = await drive.db.query(
+      "select id, bucket, object_key, grantee_cid, role, created_at from grants where tenant_id = $1 and revoked_at is null order by created_at desc",
+      [tenant.id],
+    );
+    return { status: 200, body: { grants: rows } };
+  }
+  if (op === "revoke-invite") {
+    const [grant] = await drive.db.query("select bucket, object_key, grantee_cid from grants where id = $1 and tenant_id = $2", [
+      typeof payload.id === "string" ? payload.id : "",
+      tenant.id,
+    ]);
+    if (!grant) throw new HttpError(404, "NoSuchGrant", "Invite not found");
+    // Every invite of this person to this file, not only the one named: a second invite would
+    // otherwise keep the access the owner just withdrew.
+    await drive.db.query(
+      "update grants set revoked_at = $5 where tenant_id = $1 and bucket = $2 and object_key = $3 and grantee_cid = $4 and revoked_at is null",
+      [tenant.id, grant.bucket, grant.object_key, grant.grantee_cid, new Date().toISOString()],
+    );
+    return { status: 200, body: { ok: true } };
   }
   if (op === "activity") {
     const rows = await drive.db.query(

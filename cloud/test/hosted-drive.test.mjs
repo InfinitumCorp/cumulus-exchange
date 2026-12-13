@@ -460,6 +460,74 @@ test("hosted Drive delete racing an overwrite or another delete leaves no bytes 
   assert.equal(state.blobs.size, 0);
 });
 
+test("hosted Drive leaves no share link or grant behind a file deleted while it is being shared", async (t) => {
+  const { state, tokenFor, call, logs } = await startHostedDrive(t);
+  const ada = await tokenFor(ADA);
+  const put = async () => {
+    const response = await call("PUT", "/v1/objects/drive/a.txt", ada, "drive.write", Buffer.from("1"), { "content-type": "text/plain" });
+    assert.equal(response.status, 200, `${response.text}\n${logs()}`);
+  };
+  const remove = async () => assert.equal((await call("DELETE", "/v1/objects/drive/a.txt", ada, "drive.write")).status, 204, logs());
+  const json = { "content-type": "application/json" };
+  const creators = {
+    shares: () => call("POST", "/v1/shares", ada, "drive.share", JSON.stringify({ bucket: "drive", key: "a.txt", ttlSeconds: 600 }), json),
+    grants: () => call("POST", "/v1/parity", ada, "drive.write", JSON.stringify({ op: "invite", bucket: "drive", key: "a.txt", cid: "cid_bob", role: "viewer" }), json),
+  };
+  for (const [table, create] of Object.entries(creators)) {
+    // The delete finishes between the file check and the insert.
+    await put();
+    state.insertTable = table;
+    state.beforeInsert = async () => {
+      state.beforeInsert = null;
+      await remove();
+    };
+    const late = await create();
+    assert.equal(state.beforeInsert, null, "the delete landed mid-create");
+    assert.equal(late.status, 404, `${table}: ${late.text}\n${logs()}`);
+    assert.equal(state[table].length, 0, `${table} row left for a deleted file`);
+
+    // The row is created after the delete's first sweep, while the file still exists.
+    await put();
+    state.beforeDelete = async (target) => {
+      if (target !== "objects") return;
+      state.beforeDelete = null;
+      assert.equal((await create()).status, 201, logs());
+    };
+    await remove();
+    assert.equal(state.beforeDelete, null, "the create landed mid-delete");
+    assert.equal(state[table].length, 0, `${table} row survived the delete`);
+  }
+});
+
+test("hosted Drive lets the owner list and revoke Cumulus ID invites", async (t) => {
+  const { tokenFor, call, logs } = await startHostedDrive(t);
+  const ada = await tokenFor(ADA);
+  const bob = await tokenFor(BOB);
+  const json = { "content-type": "application/json" };
+  const parity = (token, body, purpose = "drive.write") => call("POST", "/v1/parity", token, purpose, JSON.stringify(body), json);
+  const put = await call("PUT", "/v1/objects/drive/a.txt", ada, "drive.write", Buffer.from("1"), { "content-type": "text/plain" });
+  assert.equal(put.status, 200, `${put.text}\n${logs()}`);
+  const invite = { op: "invite", bucket: "drive", key: "a.txt", cid: BOB, role: "viewer" };
+  const first = await parity(ada, invite);
+  assert.equal(first.status, 201, `${first.text}\n${logs()}`);
+  assert.equal((await parity(ada, invite)).status, 201);
+  const listed = JSON.parse((await parity(ada, { op: "grants" }, "drive.read")).text).grants;
+  assert.equal(listed.length, 2);
+  assert.equal(listed[0].grantee_cid, BOB);
+  const { id } = JSON.parse(first.text);
+
+  assert.equal((await parity(ada, { op: "revoke-invite", id }, "drive.read")).status, 403);
+  const stranger = await parity(bob, { op: "revoke-invite", id });
+  assert.equal(stranger.status, 404, stranger.text);
+  assert.equal((await call("GET", "/v1/objects/drive/a.txt", bob, "drive.read")).status, 200);
+
+  const revoked = await parity(ada, { op: "revoke-invite", id });
+  assert.equal(revoked.status, 200, `${revoked.text}\n${logs()}`);
+  assert.equal((await call("GET", "/v1/objects/drive/a.txt", bob, "drive.read")).status, 404);
+  assert.deepEqual(JSON.parse((await parity(bob, { op: "shared" })).text).grants, []);
+  assert.deepEqual(JSON.parse((await parity(ada, { op: "grants" })).text).grants, []);
+});
+
 async function startHostedDrive(t) {
   const { publicKey, privateKey } = await generateKeyPair("ES256");
   const jwk = { ...(await exportJWK(publicKey)), kid: "k1", alg: "ES256", use: "sig" };
@@ -517,7 +585,7 @@ async function startHostedDrive(t) {
       // Column default from the migrations: the download claim filters on download_count=eq.0.
       if (table === "shares") body.download_count ??= 0;
       // Test hook and primary key: lets a test create the same object key first.
-      if (table === "objects" && state.beforeInsert) await state.beforeInsert();
+      if (table === (state.insertTable ?? "objects") && state.beforeInsert) await state.beforeInsert();
       if (table === "objects" && state.objects.some((row) => ["tenant_id", "bucket", "object_key"].every((field) => row[field] === body[field]))) {
         return send(res, 409, { code: "23505", message: "duplicate key value" });
       }

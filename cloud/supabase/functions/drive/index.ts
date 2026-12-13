@@ -462,6 +462,10 @@ async function deleteObject(principal: Principal, bucket: string, key: string) {
       headers: { prefer: "return=representation" },
     });
     if (!removed?.length) continue;
+    // Again, now the row is gone: a link or grant created after the first sweep, while the file
+    // still existed, would otherwise open whatever is uploaded under this key next.
+    await rest(principal.db.token, principal.db.key, `/shares?${match}`, { method: "DELETE" });
+    await rest(principal.db.token, principal.db.key, `/grants?${match}`, { method: "DELETE" });
     await s3("DELETE", `tenants/${owner.id}/${blobId}`).catch(() => undefined);
     await activity(principal, owner.id, "delete", key);
     return;
@@ -506,6 +510,7 @@ async function createShare(principal: Principal, body: { bucket?: string; key?: 
       download_count: 0,
     }),
   });
+  await dropIfFileDeleted(principal, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}`, `/shares?id=eq.${id}`);
   const sig = await hmacHex(text(shareSecret), `${id}.${exp}`);
   await activity(principal, owner.id, "share", key);
   return {
@@ -515,6 +520,18 @@ async function createShare(principal: Principal, body: { bucket?: string; key?: 
     maxDownloads,
     url: `${publicBase}/v1/shared?shareId=${encodeURIComponent(id)}&exp=${exp}&sig=${sig}`,
   };
+}
+
+/**
+ * Run after writing a share link or grant. PostgREST has no transaction here, so the file may have
+ * been deleted since it was checked, and the delete may have run before the row existed. Such a row
+ * is removed again: it would open whatever is uploaded under the same key next.
+ */
+async function dropIfFileDeleted(principal: Principal, file: string, row: string) {
+  const rows = await rest(principal.db.token, principal.db.key, `${file}&select=blob_id`);
+  if (rows?.[0]) return;
+  await rest(principal.db.token, principal.db.key, row, { method: "DELETE" });
+  throw new ApiError(404, "NoSuchKey", "Object not found");
 }
 
 /** Revoke one of the caller's share links, as the Node server does: later opens of it fail. */
@@ -544,7 +561,7 @@ async function parity(principal: Principal, req: Request, url: URL) {
     if (error instanceof ParityError) throw new ApiError(error.status, error.code, error.message);
     throw error;
   }
-  const reading = call.op === "activity" || call.op === "security" || call.op === "versions" || call.op === "shared";
+  const reading = call.op === "activity" || call.op === "security" || call.op === "versions" || call.op === "shared" || call.op === "grants";
   requirePurpose(principal, reading ? "parity.read" : "parity.write");
   if (call.op === "security") return json(200, SECURITY_REPORT);
   const owner = await tenant(principal);
@@ -561,6 +578,15 @@ async function parity(principal: Principal, req: Request, url: URL) {
       for (const row of rows ?? []) trashed.add(`${tenantId}\n${row.bucket}\n${row.object_key}`);
     }
     return json(200, { grants: grants.filter((g) => !trashed.has(`${g.tenant_id}\n${g.bucket}\n${g.object_key}`)) });
+  }
+  if (call.op === "grants") {
+    // The owner's live invites, so each one can be withdrawn (see cloud/src/parity.mjs).
+    const grants = await rest(principal.db.token, principal.db.key, `/grants?tenant_id=eq.${owner.id}&revoked_at=is.null&select=id,bucket,object_key,grantee_cid,role,created_at&order=created_at.desc`);
+    return json(200, { grants: grants ?? [] });
+  }
+  if (call.op === "revoke-invite") {
+    await revokeInvite(principal, owner.id, call.id);
+    return json(200, { ok: true });
   }
   assertBucket(call.bucket);
   assertKey(call.key);
@@ -590,6 +616,7 @@ async function parity(principal: Principal, req: Request, url: URL) {
         revoked_at: null,
       }),
     });
+    await dropIfFileDeleted(principal, where, `/grants?id=eq.${id}`);
     await activity(principal, owner.id, "invite", call.key);
     return json(201, { id, role: call.role, cid: call.cid });
   }
@@ -611,6 +638,23 @@ async function parity(principal: Principal, req: Request, url: URL) {
   });
   await activity(principal, owner.id, call.op === "star" ? (call.starred ? "star" : "unstar") : call.op, call.key);
   return json(200, { ok: true });
+}
+
+/**
+ * Withdraws an invite, together with every other invite of the same person to the same file: a
+ * second one would otherwise keep the access the owner just withdrew.
+ */
+async function revokeInvite(principal: Principal, tenantId: string, grantId: string) {
+  const { token, key } = principal.db;
+  const rows = await rest(token, key, `/grants?id=eq.${grantId}&tenant_id=eq.${tenantId}&select=bucket,object_key,grantee_cid`);
+  const grant = rows?.[0];
+  if (!grant) throw new ApiError(404, "NoSuchGrant", "Invite not found");
+  const match = `tenant_id=eq.${tenantId}&bucket=eq.${encodeURIComponent(grant.bucket)}&object_key=eq.${encodeURIComponent(grant.object_key)}&grantee_cid=eq.${encodeURIComponent(grant.grantee_cid)}`;
+  await rest(token, key, `/grants?${match}&revoked_at=is.null`, {
+    method: "PATCH",
+    headers: { prefer: "return=minimal" },
+    body: JSON.stringify({ revoked_at: new Date().toISOString() }),
+  });
 }
 
 type ObjectBytes = { size_bytes: number | string; blob_id: string; sha256: string; plaintext_sha256: string; content_type: string; envelope_json: string; created_at: string };

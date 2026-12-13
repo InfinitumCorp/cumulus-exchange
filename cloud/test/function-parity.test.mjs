@@ -54,6 +54,10 @@ test("parity calls are validated before anything touches the database", () => {
   });
   assert.throws(() => parseParity("POST", q(""), { op: "restore-version" }), (error) => error instanceof ParityError && error.status === 400);
   assert.throws(() => parseParity("POST", q(""), null), ParityError);
+  assert.deepEqual(parseParity("POST", q(""), { op: "grants" }), { op: "grants" });
+  assert.deepEqual(parseParity("POST", q(""), { op: "revoke-invite", id: "gr_0123456789abcdef" }), { op: "revoke-invite", id: "gr_0123456789abcdef" });
+  assert.throws(() => parseParity("POST", q(""), { op: "revoke-invite", id: "gr_1&tenant_id=neq.x" }), (error) => error instanceof ParityError && error.code === "NoSuchGrant");
+  assert.throws(() => parseParity("GET", q("op=revoke-invite"), null), ParityError);
 });
 
 test("share passwords match only the same secret", async () => {
