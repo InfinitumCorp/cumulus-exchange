@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { call, createTenant, fixture, tokenFor } from "./helpers.mjs";
+
+// Concurrent public-link downloads: the per-share compare-and-set counter must hold under bursts,
+// unlimited links must never be throttled by it, and refused requests must not use up downloads.
+
+async function setup(t) {
+  const fx = await fixture(t, {
+    projectBytes: 10_000,
+    maxFileBytes: 1000,
+    defaultTenantBytes: 10_000,
+    defaultTenantObjects: 20,
+  });
+  const created = await createTenant(fx.port, fx.bootstrapToken, { name: "zeta", cid: "cid_zeta" });
+  assert.equal(created.status, 201);
+  const token = await tokenFor(fx.keys.privateKey, "cid_zeta", ["drive.read", "drive.write", "drive.share"]);
+  const put = await call(fx.port, {
+    method: "PUT",
+    path: "/v1/objects/drive/burst.txt",
+    headers: { authorization: `Bearer ${token}`, "x-cumulus-purpose": "drive.write", "content-type": "text/plain" },
+    body: Buffer.from("payload"),
+  });
+  assert.equal(put.status, 200, put.body.toString("utf8"));
+  /** @param {Record<string, unknown>} options */
+  const share = async (options) => {
+    const res = await call(fx.port, {
+      method: "POST",
+      path: "/v1/shares",
+      headers: { authorization: `Bearer ${token}`, "x-cumulus-purpose": "drive.share", "content-type": "application/json" },
+      body: JSON.stringify({ bucket: "drive", key: "burst.txt", ttlSeconds: 600, ...options }),
+    });
+    assert.equal(res.status, 201, res.body.toString("utf8"));
+    return JSON.parse(res.body.toString("utf8"));
+  };
+  /** @param {string} id */
+  const countFor = async (id) => {
+    const rows = await fx.app.drive.db.query("select download_count, max_downloads from shares where id = $1", [id]);
+    return { count: Number(rows[0].download_count), max: rows[0].max_downloads == null ? null : Number(rows[0].max_downloads) };
+  };
+  /** @param {string} url @param {number} n */
+  const burst = (url, n) => Promise.all(Array.from({ length: n }, () => call(fx.port, { path: url })));
+  return { fx, share, countFor, burst };
+}
+
+test("an unlimited link serves every concurrent download and still counts them", async (t) => {
+  const { share, countFor, burst } = await setup(t);
+  const open = await share({});
+  const results = await burst(open.url, 15);
+  for (const r of results) {
+    assert.equal(r.status, 200);
+    assert.equal(r.body.toString("utf8"), "payload");
+  }
+  assert.deepEqual(await countFor(open.shareId), { count: 15, max: null });
+  // A second burst is still fine: there is no hidden cap.
+  const again = await burst(open.url, 5);
+  assert.deepEqual(again.map((r) => r.status), [200, 200, 200, 200, 200]);
+  assert.equal((await countFor(open.shareId)).count, 20);
+});
+
+test("limited and unlimited links on the same file are counted separately under interleaved bursts", async (t) => {
+  const { share, countFor, burst } = await setup(t);
+  const one = await share({ maxDownloads: 1 });
+  const three = await share({ maxDownloads: 3 });
+  const open = await share({});
+  const [oneRes, threeRes, openRes] = await Promise.all([burst(one.url, 6), burst(three.url, 8), burst(open.url, 10)]);
+  const statuses = (/** @type {{ status: number }[]} */ rs) => rs.map((r) => r.status).sort();
+  assert.deepEqual(statuses(oneRes), [200, 403, 403, 403, 403, 403]);
+  assert.deepEqual(statuses(threeRes), [200, 200, 200, 403, 403, 403, 403, 403]);
+  assert.deepEqual(statuses(openRes), Array(10).fill(200));
+  for (const r of [...oneRes, ...threeRes].filter((x) => x.status === 403)) {
+    assert.equal(JSON.parse(r.body.toString("utf8")).error.code, "DownloadLimit");
+    assert.equal(r.body.toString("utf8").includes("payload"), false);
+  }
+  // The counter never passes the limit, even though more requests raced for it.
+  assert.deepEqual(await countFor(one.shareId), { count: 1, max: 1 });
+  assert.deepEqual(await countFor(three.shareId), { count: 3, max: 3 });
+  assert.deepEqual(await countFor(open.shareId), { count: 10, max: null });
+});
+
+test("concurrent wrong-password requests do not use up a limited link", async (t) => {
+  const { share, countFor, burst } = await setup(t);
+  const locked = await share({ password: "right-one", maxDownloads: 2 });
+  // Fewer than the lockout threshold, so the right password still works afterwards.
+  const wrong = await burst(`${locked.url}&password=nope`, 5);
+  assert.deepEqual(wrong.map((r) => r.status), [401, 401, 401, 401, 401]);
+  const missing = await burst(locked.url, 3);
+  assert.deepEqual(missing.map((r) => r.status), [401, 401, 401]);
+  assert.equal((await countFor(locked.shareId)).count, 0);
+  const right = await burst(`${locked.url}&password=right-one`, 5);
+  assert.deepEqual(right.map((r) => r.status).sort(), [200, 200, 403, 403, 403]);
+  assert.equal((await countFor(locked.shareId)).count, 2);
+});
