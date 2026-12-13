@@ -365,11 +365,17 @@ export function createDrive(options) {
     const target = await db.getObject(share.tenant_id, share.bucket, share.object_key);
     if (!target || target.trashed_at) throw new HttpError(404, "NoSuchKey", "Object not found");
     // Count and check in one statement, so concurrent requests cannot all pass a stale limit check.
+    // The claim also requires the link to be unrevoked: a revoke that lands after the read above
+    // must not still count and serve a download.
     const claimed = await db.query(
-      "update shares set download_count = download_count + 1 where id = $1 and (max_downloads is null or download_count < max_downloads) returning id",
+      "update shares set download_count = download_count + 1 where id = $1 and revoked_at is null and (max_downloads is null or download_count < max_downloads) returning id",
       [share.id],
     );
-    if (!claimed[0]) throw new HttpError(403, "DownloadLimit", "Share download limit was reached");
+    if (!claimed[0]) {
+      const current = await db.query("select revoked_at from shares where id = $1", [share.id]);
+      if (!current[0] || current[0].revoked_at) throw new HttpError(403, "AccessDenied", "Share link is not valid");
+      throw new HttpError(403, "DownloadLimit", "Share download limit was reached");
+    }
     return readObject(share.tenant_id, share.bucket, share.object_key);
   }
 

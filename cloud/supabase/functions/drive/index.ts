@@ -678,7 +678,9 @@ async function countShareDownload(shareId: string, seen: number, max: number | n
   const at = `/shares?id=eq.${encodeURIComponent(shareId)}`;
   for (let attempt = 0; attempt < 5; attempt++) {
     if (max != null && seen >= max) throw new ApiError(403, "DownloadLimit", "Share download limit was reached");
-    const claimed = await rest(serviceKey, serviceKey, `${at}&download_count=eq.${seen}`, {
+    // Only an unrevoked link can be claimed: a revoke landing between the read and this claim
+    // makes the claim miss, and the re-read below refuses with AccessDenied.
+    const claimed = await rest(serviceKey, serviceKey, `${at}&download_count=eq.${seen}&revoked_at=is.null`, {
       method: "PATCH",
       headers: { prefer: "return=representation" },
       body: JSON.stringify({ download_count: seen + 1 }),

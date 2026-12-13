@@ -165,6 +165,59 @@ test("hosted Drive counts concurrent share downloads with an atomic claim", asyn
  * issuer, PostgREST and S3. The function always listens on :8000, so every test that uses this
  * helper lives in this file (node:test runs tests within one file one after another).
  */
+test("hosted Drive refuses a share link revoked between the read and the download claim", async (t) => {
+  const { state, tokenFor, call, drive, logs } = await startHostedDrive(t);
+  const ada = await tokenFor(ADA);
+  const put = await call("PUT", "/v1/objects/drive/race.txt", ada, "drive.write", Buffer.from("race"), {
+    "content-type": "text/plain",
+  });
+  assert.equal(put.status, 200, `${put.text}\n${logs()}`);
+  async function makeShare(options) {
+    const made = await call("POST", "/v1/shares", ada, "drive.share", Buffer.from(JSON.stringify({
+      bucket: "drive",
+      key: "race.txt",
+      ttlSeconds: 120,
+      ...options,
+    })), { "content-type": "application/json" });
+    assert.equal(made.status, 201, `${made.text}\n${logs()}`);
+    const link = new URL(JSON.parse(made.text).url);
+    const id = link.searchParams.get("shareId");
+    return { href: `${drive}${link.pathname}${link.search}`, row: () => state.shares.find((row) => row.id === id) };
+  }
+  // Lands a revoke on the share just before the function's download-count compare-and-set, i.e.
+  // after it has already read the share as valid.
+  function revokeBeforeClaim(share) {
+    state.beforePatch = (table, url) => {
+      if (table !== "shares" || !url.searchParams.has("download_count")) return;
+      share.row().revoked_at = new Date().toISOString();
+      state.beforePatch = null;
+    };
+  }
+
+  for (const options of [{ maxDownloads: 3 }, {}]) {
+    const share = await makeShare(options);
+    revokeBeforeClaim(share);
+    const response = await fetch(share.href);
+    const body = await response.text();
+    assert.equal(response.status, 403, `${JSON.stringify(options)}: ${body}\n${logs()}`);
+    assert.equal(JSON.parse(body).error.code, "AccessDenied");
+    assert.equal(body.includes("race"), false, "no file bytes after a revoke");
+    assert.equal(share.row().download_count, 0, "a refused download is not counted");
+    assert.equal(state.beforePatch, null, "the revoke landed mid-request");
+    // Later requests see the revoke at the first read.
+    const again = await fetch(share.href);
+    assert.equal(again.status, 403);
+    assert.equal((await again.json()).error.code, "AccessDenied");
+  }
+
+  // Control: without a revoke the same kind of link still serves and counts.
+  const live = await makeShare({ maxDownloads: 1 });
+  const ok = await fetch(live.href);
+  assert.equal(ok.status, 200);
+  assert.equal(await ok.text(), "race");
+  assert.equal(live.row().download_count, 1);
+});
+
 async function startHostedDrive(t) {
   const { publicKey, privateKey } = await generateKeyPair("ES256");
   const jwk = { ...(await exportJWK(publicKey)), kid: "k1", alg: "ES256", use: "sig" };
@@ -223,6 +276,9 @@ async function startHostedDrive(t) {
       res.end();
       return;
     }
+    // Test hook: runs just before a PATCH is applied, so a test can land a concurrent change
+    // (a revoke) between the function's read and its compare-and-set.
+    if (req.method === "PATCH" && state.beforePatch) await state.beforePatch(table, url);
     const matched = rows.filter((row) => matches(row, url.searchParams));
     if (req.method === "GET") {
       const ordered = orderRows(matched, url.searchParams.get("order"));
