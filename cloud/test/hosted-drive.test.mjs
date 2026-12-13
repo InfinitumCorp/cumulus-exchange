@@ -160,6 +160,90 @@ test("hosted Drive counts concurrent share downloads with an atomic claim", asyn
   assert.equal(three.row().download_count, 3);
 });
 
+test("hosted Drive does not serve or count a share download of a file trashed mid-request", async (t) => {
+  const { state, tokenFor, call, drive, logs } = await startHostedDrive(t);
+  const ada = await tokenFor(ADA);
+  const put = await call("PUT", "/v1/objects/drive/bin.txt", ada, "drive.write", Buffer.from("binned"), {
+    "content-type": "text/plain",
+  });
+  assert.equal(put.status, 200, `${put.text}\n${logs()}`);
+  const object = () => state.objects.find((row) => row.object_key === "bin.txt");
+
+  for (const options of [{ maxDownloads: 1 }, {}]) {
+    const made = await call("POST", "/v1/shares", ada, "drive.share", Buffer.from(JSON.stringify({
+      bucket: "drive",
+      key: "bin.txt",
+      ttlSeconds: 120,
+      ...options,
+    })), { "content-type": "application/json" });
+    assert.equal(made.status, 201, `${made.text}\n${logs()}`);
+    const link = new URL(JSON.parse(made.text).url);
+    const id = link.searchParams.get("shareId");
+    const href = `${drive}${link.pathname}${link.search}`;
+    const count = () => state.shares.find((row) => row.id === id).download_count;
+
+    // Trash the file just before the download-count compare-and-set, after the function has
+    // already seen it as live.
+    state.beforePatch = (table, url) => {
+      if (table !== "shares" || !url.searchParams.has("download_count")) return;
+      object().trashed_at = new Date().toISOString();
+      state.beforePatch = null;
+    };
+    const response = await fetch(href);
+    const body = await response.text();
+    assert.equal(response.status, 404, `${JSON.stringify(options)}: ${body}\n${logs()}`);
+    assert.equal(JSON.parse(body).error.code, "NoSuchKey");
+    assert.equal(body.includes("binned"), false, "no file bytes after a trash");
+    assert.equal(state.beforePatch, null, "the trash landed mid-request");
+    assert.equal(count(), 0, "the claimed download is given back");
+
+    // After a restore the link serves again; the one-download link still has its download.
+    object().trashed_at = null;
+    const ok = await fetch(href);
+    assert.equal(ok.status, 200, logs());
+    assert.equal(await ok.text(), "binned");
+    assert.equal(count(), 1);
+  }
+});
+
+test("hosted Drive gives a share download back when the stored bytes cannot be read", async (t) => {
+  const { state, tokenFor, call, drive, logs } = await startHostedDrive(t);
+  const ada = await tokenFor(ADA);
+  const put = await call("PUT", "/v1/objects/drive/flaky.txt", ada, "drive.write", Buffer.from("flaky"), {
+    "content-type": "text/plain",
+  });
+  assert.equal(put.status, 200, `${put.text}\n${logs()}`);
+
+  for (const options of [{ maxDownloads: 1 }, {}]) {
+    const made = await call("POST", "/v1/shares", ada, "drive.share", Buffer.from(JSON.stringify({
+      bucket: "drive",
+      key: "flaky.txt",
+      ttlSeconds: 120,
+      ...options,
+    })), { "content-type": "application/json" });
+    assert.equal(made.status, 201, `${made.text}\n${logs()}`);
+    const link = new URL(JSON.parse(made.text).url);
+    const id = link.searchParams.get("shareId");
+    const href = `${drive}${link.pathname}${link.search}`;
+    const count = () => state.shares.find((row) => row.id === id).download_count;
+
+    for (const [fault, code] of [["error", "StorageError"], ["corrupt", "ChecksumMismatch"]]) {
+      state.blobFault = fault;
+      const response = await fetch(href);
+      const body = await response.text();
+      assert.equal(response.status, 500, `${fault}: ${body}\n${logs()}`);
+      assert.equal(JSON.parse(body).error.code, code);
+      assert.equal(count(), 0, `${fault}: nothing was served, so nothing is counted`);
+    }
+
+    state.blobFault = null;
+    const ok = await fetch(href);
+    assert.equal(ok.status, 200, logs());
+    assert.equal(await ok.text(), "flaky");
+    assert.equal(count(), 1);
+  }
+});
+
 /**
  * Boots the Supabase Drive edge function under Deno against an in-process mock of the Cumulus ID
  * issuer, PostgREST and S3. The function always listens on :8000, so every test that uses this
@@ -240,6 +324,9 @@ async function startHostedDrive(t) {
       if (req.method === "PUT") state.blobs.set(url.pathname, raw);
       if (req.method === "DELETE") state.blobs.delete(url.pathname);
       if (req.method === "GET") {
+        // Test hook: answer a blob read with a storage error or altered bytes.
+        if (state.blobFault === "error") return send(res, 500, "");
+        if (state.blobFault === "corrupt") return send(res, 200, "not the stored ciphertext");
         const body = state.blobs.get(url.pathname);
         if (!body) return send(res, 404, "");
         res.writeHead(200);

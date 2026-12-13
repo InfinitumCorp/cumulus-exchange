@@ -165,3 +165,33 @@ test("a file trashed between the trash check and the download claim is not serve
     assert.equal((await countFor(link.shareId)).count, 1);
   }
 });
+
+test("a share download that fails to read from storage is not counted", async (t) => {
+  const { fx, share, countFor, burst } = await setup(t);
+  const storage = fx.app.drive.storage;
+  const get = storage.get;
+  let fault = null;
+  storage.get = async (tenantId, blobId) => {
+    if (fault === "error") throw new Error("storage is down");
+    if (fault === "corrupt") return Buffer.from("not the stored ciphertext");
+    return get.call(storage, tenantId, blobId);
+  };
+  t.after(() => {
+    storage.get = get;
+  });
+
+  for (const options of [{ maxDownloads: 1 }, {}]) {
+    const link = await share(options);
+    for (const next of ["error", "corrupt"]) {
+      fault = next;
+      const [failed] = await burst(link.url, 1);
+      assert.equal(failed.status, 500, `${next}: ${failed.body.toString("utf8")}`);
+      assert.equal((await countFor(link.shareId)).count, 0, `${next}: nothing was served`);
+    }
+    fault = null;
+    const [served] = await burst(link.url, 1);
+    assert.equal(served.status, 200, served.body.toString("utf8"));
+    assert.equal(served.body.toString("utf8"), "payload");
+    assert.equal((await countFor(link.shareId)).count, 1);
+  }
+});
