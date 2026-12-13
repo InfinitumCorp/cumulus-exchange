@@ -435,23 +435,38 @@ async function deleteObject(principal: Principal, bucket: string, key: string) {
   assertBucket(bucket);
   assertKey(key);
   const owner = await tenant(principal);
-  const rows = await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=blob_id`);
-  if (!rows?.[0]) throw new ApiError(404, "NoSuchKey", "Object not found");
-  const versions = await rest(
-    serviceKey,
-    serviceKey,
-    `/versions?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=id,blob_id,size_bytes`,
-  );
-  for (const version of versions ?? []) {
-    await retainBytes(owner.id, -Number(version.size_bytes));
-    await rest(serviceKey, serviceKey, `/versions?id=eq.${encodeURIComponent(version.id)}`, { method: "DELETE" });
-    await s3("DELETE", `tenants/${owner.id}/${version.blob_id}`).catch(() => undefined);
+  const match = `tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}`;
+  // PostgREST has no transaction here, so the row is removed only while it still holds the bytes
+  // read above it. An overwrite in between makes the delete start again, so the new bytes and any
+  // version it kept are removed too instead of being orphaned.
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    const rows = await rest(principal.db.token, principal.db.key, `/objects?${match}&select=blob_id`);
+    if (!rows?.[0]) throw new ApiError(404, "NoSuchKey", "Object not found");
+    const blobId = rows[0].blob_id as string;
+    const versions = await rest(serviceKey, serviceKey, `/versions?${match}&select=id`);
+    for (const { id } of versions ?? []) {
+      // Only the delete that actually removes a version row releases its bytes. A row pointing at
+      // the live bytes was never charged on its own, and those bytes go with the object below.
+      const [version] = (await rest(serviceKey, serviceKey, `/versions?id=eq.${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        headers: { prefer: "return=representation" },
+      })) ?? [];
+      if (!version || version.blob_id === blobId) continue;
+      await retainBytes(owner.id, -Number(version.size_bytes));
+      await s3("DELETE", `tenants/${owner.id}/${version.blob_id}`).catch(() => undefined);
+    }
+    await rest(principal.db.token, principal.db.key, `/shares?${match}`, { method: "DELETE" });
+    await rest(principal.db.token, principal.db.key, `/grants?${match}`, { method: "DELETE" });
+    const removed = await rest(principal.db.token, principal.db.key, `/objects?${match}&blob_id=eq.${encodeURIComponent(blobId)}`, {
+      method: "DELETE",
+      headers: { prefer: "return=representation" },
+    });
+    if (!removed?.length) continue;
+    await s3("DELETE", `tenants/${owner.id}/${blobId}`).catch(() => undefined);
+    await activity(principal, owner.id, "delete", key);
+    return;
   }
-  await rest(principal.db.token, principal.db.key, `/shares?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}`, { method: "DELETE" });
-  await rest(principal.db.token, principal.db.key, `/grants?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}`, { method: "DELETE" });
-  await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}`, { method: "DELETE" });
-  await s3("DELETE", `tenants/${owner.id}/${rows[0].blob_id}`).catch(() => undefined);
-  await activity(principal, owner.id, "delete", key);
+  throw new ApiError(409, "WriteConflict", "The file changed during the delete; try again");
 }
 
 async function createShare(principal: Principal, body: { bucket?: string; key?: string; ttlSeconds?: number; password?: unknown; maxDownloads?: unknown }) {

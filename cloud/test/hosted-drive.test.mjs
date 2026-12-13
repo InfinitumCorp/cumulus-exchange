@@ -406,6 +406,60 @@ test("hosted Drive does not lose or miscount bytes when writes to one key race",
   assert.equal(state.versions.length, 3);
 });
 
+test("hosted Drive delete racing an overwrite or another delete leaves no bytes or quota skew", async (t) => {
+  const { state, tokenFor, call, logs } = await startHostedDrive(t);
+  const ada = await tokenFor(ADA);
+  const put = async (key, body, keep = false) => {
+    const response = await call("PUT", `/v1/objects/drive/${key}`, ada, "drive.write", Buffer.from(body), {
+      "content-type": "text/plain",
+      ...(keep ? { "x-cumulus-keep-version": "1" } : {}),
+    });
+    assert.equal(response.status, 200, `${response.text}\n${logs()}`);
+  };
+  const remove = (key) => call("DELETE", `/v1/objects/drive/${key}`, ada, "drive.write");
+  const during = (target, write) => {
+    state.beforeDelete = async (table) => {
+      if (table !== target) return;
+      state.beforeDelete = null;
+      await write();
+    };
+  };
+  // The mock has no quota trigger, so used_bytes holds only what the function charges itself.
+  const used = () => state.tenants[0].used_bytes;
+
+  // An overwrite lands just before the row is removed: its bytes and kept version go too.
+  await put("a.txt", "1");
+  during("objects", () => put("a.txt", "newer", true));
+  assert.equal((await remove("a.txt")).status, 204, logs());
+  assert.equal(state.beforeDelete, null, "the overwrite landed mid-delete");
+  assert.equal(state.objects.length, 0);
+  assert.equal(state.versions.length, 0);
+  assert.equal(state.blobs.size, 0, "no orphaned blob");
+  assert.equal(used(), "newer".length - 1);
+
+  // Two deletes of a file with a kept version: its bytes are released once.
+  state.tenants[0].used_bytes = 0;
+  await put("b.txt", "old");
+  await put("b.txt", "current", true);
+  assert.equal(used(), 7);
+  during("versions", async () => assert.equal((await remove("b.txt")).status, 204, logs()));
+  assert.equal((await remove("b.txt")).status, 404, logs());
+  assert.equal(used(), 7 - 3);
+  assert.equal(state.blobs.size, 0);
+
+  // A version row left pointing at the live bytes (a restore that could not drop it) was never
+  // charged on its own, so deleting the file releases nothing extra for it.
+  state.tenants[0].used_bytes = 0;
+  await put("c.txt", "one");
+  await put("c.txt", "two!", true);
+  const live = state.objects.find((row) => row.object_key === "c.txt");
+  state.versions.push({ ...state.versions[0], id: "ver_leftover", blob_id: live.blob_id, size_bytes: 4 });
+  assert.equal((await remove("c.txt")).status, 204, logs());
+  assert.equal(used(), 4 - 3);
+  assert.equal(state.versions.length, 0);
+  assert.equal(state.blobs.size, 0);
+});
+
 async function startHostedDrive(t) {
   const { publicKey, privateKey } = await generateKeyPair("ES256");
   const jwk = { ...(await exportJWK(publicKey)), kid: "k1", alg: "ES256", use: "sig" };
@@ -475,7 +529,10 @@ async function startHostedDrive(t) {
     // Test hook: runs just before a PATCH is applied, so a test can land a concurrent change
     // (a revoke) between the function's read and its compare-and-set.
     if (req.method === "PATCH" && state.beforePatch) await state.beforePatch(table, url);
-    const matched = rows.filter((row) => matches(row, url.searchParams));
+    // Same for a DELETE: lets a test land a write before the rows are removed.
+    if (req.method === "DELETE" && state.beforeDelete) await state.beforeDelete(table, url);
+    // Match after the hooks: the change they landed may have replaced the table.
+    const matched = state[table].filter((row) => matches(row, url.searchParams));
     if (req.method === "GET") {
       const ordered = orderRows(matched, url.searchParams.get("order"));
       const limit = Number(url.searchParams.get("limit"));
@@ -497,7 +554,7 @@ async function startHostedDrive(t) {
       return;
     }
     if (req.method === "DELETE") {
-      state[table] = rows.filter((row) => !matched.includes(row));
+      state[table] = state[table].filter((row) => !matched.includes(row));
       if (/return=representation/.test(String(req.headers.prefer ?? ""))) return send(res, 200, matched);
       res.writeHead(204);
       res.end();
