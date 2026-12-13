@@ -351,6 +351,61 @@ test("hosted Drive keeps the version when a restore cannot swap the file", async
   assert.notEqual(state.versions[0].blob_id, object.blob_id);
 });
 
+test("hosted Drive does not lose or miscount bytes when writes to one key race", async (t) => {
+  const { state, tokenFor, call, logs } = await startHostedDrive(t);
+  const ada = await tokenFor(ADA);
+  const put = (key, body, keep) => call("PUT", `/v1/objects/drive/${key}`, ada, "drive.write", Buffer.from(body), {
+    "content-type": "text/plain",
+    ...(keep ? { "x-cumulus-keep-version": "1" } : {}),
+  });
+  const read = async (key) => (await call("GET", `/v1/objects/drive/${key}`, ada, "drive.read")).text;
+  // Runs a second upload just before the first one swaps the row.
+  const during = (write) => {
+    state.beforePatch = async (table) => {
+      if (table !== "objects") return;
+      state.beforePatch = null;
+      assert.equal((await write()).status, 200, logs());
+    };
+  };
+  const used = () => state.tenants[0].used_bytes;
+  // The mock has no insert trigger, so used_bytes holds only what the function charges itself.
+  assert.equal((await put("a.txt", "1")).status, 200, logs());
+
+  during(() => put("a.txt", "winner-first"));
+  assert.equal((await put("a.txt", "last")).status, 200, logs());
+  assert.equal(await read("a.txt"), "last");
+  assert.equal(state.blobs.size, 1, "both replaced blobs are removed");
+  assert.equal(used(), "last".length - 1);
+
+  // With kept versions every replaced generation stays listed, once.
+  during(() => put("a.txt", "other", true));
+  assert.equal((await put("a.txt", "newest", true)).status, 200, logs());
+  assert.equal(await read("a.txt"), "newest");
+  assert.equal(state.versions.length, 2);
+  assert.equal(new Set(state.versions.map((row) => row.blob_id)).size, 2);
+  assert.equal(state.blobs.size, 3);
+  assert.equal(used(), "newest".length + "last".length + "other".length - 1);
+
+  // Two uploads of a new key: the one that loses the insert overwrites instead of failing.
+  state.beforeInsert = async () => {
+    state.beforeInsert = null;
+    assert.equal((await put("b.txt", "early")).status, 200, logs());
+  };
+  const late = await put("b.txt", "late");
+  assert.equal(late.status, 200, `${late.text}\n${logs()}`);
+  assert.equal(await read("b.txt"), "late");
+  assert.equal(state.blobs.size, 4);
+
+  // The swap is applied but its answer is lost: the upload reports failure, yet the file it now
+  // points at must still be readable and the replaced generation still listed.
+  state.lostReply = "objects";
+  const lost = await put("a.txt", "kept-anyway", true);
+  assert.ok(lost.status >= 500, `${lost.status} ${lost.text}`);
+  state.lostReply = null;
+  assert.equal(await read("a.txt"), "kept-anyway", logs());
+  assert.equal(state.versions.length, 3);
+});
+
 async function startHostedDrive(t) {
   const { publicKey, privateKey } = await generateKeyPair("ES256");
   const jwk = { ...(await exportJWK(publicKey)), kid: "k1", alg: "ES256", use: "sig" };
@@ -407,6 +462,11 @@ async function startHostedDrive(t) {
       const conflict = url.searchParams.get("on_conflict");
       // Column default from the migrations: the download claim filters on download_count=eq.0.
       if (table === "shares") body.download_count ??= 0;
+      // Test hook and primary key: lets a test create the same object key first.
+      if (table === "objects" && state.beforeInsert) await state.beforeInsert();
+      if (table === "objects" && state.objects.some((row) => ["tenant_id", "bucket", "object_key"].every((field) => row[field] === body[field]))) {
+        return send(res, 409, { code: "23505", message: "duplicate key value" });
+      }
       if (!(conflict && rows.some((row) => row[conflict] === body[conflict]))) rows.push(body);
       res.writeHead(201);
       res.end();
@@ -426,6 +486,8 @@ async function startHostedDrive(t) {
       if (state.patchFault === table) return send(res, 500, { message: "database unavailable" });
       const body = JSON.parse(raw.toString("utf8"));
       for (const row of matched) Object.assign(row, body);
+      // Test hook: apply the PATCH, then lose the answer.
+      if (state.lostReply === table) return send(res, 500, { message: "connection lost" });
       // Like PostgREST: "return=representation" answers 200 with the rows the PATCH changed (the
       // function's conditional swap and download-count compare-and-set treat an empty list as
       // "someone else won"), else 204.
@@ -465,7 +527,7 @@ async function startHostedDrive(t) {
   await waitForPortFree("http://127.0.0.1:8000/healthz");
   const child = spawn(
     "npx",
-    ["--yes", "deno@2.9.6", "run", "--allow-net", "--allow-env", "--no-lock", "supabase/functions/drive/index.ts"],
+    ["--yes", "--prefer-offline", "deno@2.9.6", "run", "--allow-net", "--allow-env", "--no-lock", "supabase/functions/drive/index.ts"],
     {
       cwd: fileURLToPath(new URL("..", import.meta.url)),
       env: {
@@ -505,7 +567,9 @@ async function startHostedDrive(t) {
     mock.unref();
   });
   const drive = "http://127.0.0.1:8000";
-  await waitFor(`${drive}/healthz`, child);
+  await waitFor(`${drive}/healthz`, child).catch((error) => {
+    throw new Error(`${error.message}\n${logs}`);
+  });
   async function call(method, path, token, purpose, body, headers = {}) {
     const response = await fetch(`${drive}${path}`, {
       method,
