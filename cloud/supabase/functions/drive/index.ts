@@ -264,14 +264,6 @@ async function putObject(principal: Principal, bucket: string, key: string, byte
   if (bytes.byteLength > FILE_CAP) throw new ApiError(413, "EntityTooLarge", "Object exceeds the per-file cap");
   const owner = await tenant(principal);
   const where = `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}`;
-  const existing = await rest(
-    principal.db.token,
-    principal.db.key,
-    `${where}&select=blob_id,size_bytes,sha256,plaintext_sha256,content_type,envelope_json,created_at`,
-  );
-  const previous = existing?.[0] as
-    | { blob_id: string; size_bytes: number | string; sha256: string; plaintext_sha256: string; content_type: string; envelope_json: string; created_at: string }
-    | undefined;
   const blobId = hex(crypto.getRandomValues(new Uint8Array(16)));
   const sealed = await seal(bytes, `${owner.id}\n${blobId}`);
   const objectKey = `tenants/${owner.id}/${blobId}`;
@@ -279,98 +271,129 @@ async function putObject(principal: Principal, bucket: string, key: string, byte
   const now = new Date().toISOString();
   const ciphertextSha = await sha256(sealed.ciphertext);
   const plaintextSha = await sha256(bytes);
-  // Bytes charged with note_retained_bytes (the objects quota trigger only counts inserts and
-  // deletes, so an in-place PATCH is accounted here), released again if the upload fails.
-  let retained = 0;
-  let versionId: string | null = null;
-  try {
-    if (previous) {
-      // An overwrite updates the row in place, as the Node server does: share links, grants, the
-      // star and the folder stay with the file, and only the bytes and their metadata change.
-      if (meta.keepVersion) {
-        const history = await rest(
-          principal.db.token,
-          principal.db.key,
-          `/versions?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=id`,
-        );
-        if ((history ?? []).length >= 20) throw new ApiError(409, "VersionLimit", "Version history is capped at 20");
-      }
-      // Kept version: the old bytes stay on disk, so the new bytes are all extra. Plain overwrite:
-      // only the difference. A charge that does not fit is refused (403 QuotaExceeded) before
-      // anything changes, so a failed overwrite leaves the existing file as it was.
-      const delta = meta.keepVersion ? bytes.byteLength : bytes.byteLength - Number(previous.size_bytes);
-      await retainBytes(owner.id, delta);
-      retained = delta;
-      if (meta.keepVersion) {
-        versionId = `ver_${hex(crypto.getRandomValues(new Uint8Array(8)))}`;
-        await rest(principal.db.token, principal.db.key, "/versions", {
-          method: "POST",
-          headers: { prefer: "return=minimal" },
-          body: JSON.stringify({
-            id: versionId,
-            tenant_id: owner.id,
-            bucket,
-            object_key: key,
-            size_bytes: Number(previous.size_bytes),
-            blob_id: previous.blob_id,
-            sha256: previous.sha256,
-            plaintext_sha256: previous.plaintext_sha256,
-            content_type: previous.content_type,
-            envelope_json: previous.envelope_json,
-            created_at: previous.created_at,
-          }),
-        });
-      }
-      const patch: Record<string, unknown> = {
-        size_bytes: bytes.byteLength,
-        blob_id: blobId,
-        sha256: ciphertextSha,
-        plaintext_sha256: plaintextSha,
-        content_type: meta.contentType,
-        envelope_json: JSON.stringify(sealed.envelope),
-        created_at: now,
-        // A new upload is live even when the file it replaces was in the trash.
-        trashed_at: null,
-      };
-      if (meta.previewClass) patch.preview_class = meta.previewClass;
-      if (meta.sealedName) patch.sealed_name = meta.sealedName;
-      await rest(principal.db.token, principal.db.key, where, {
-        method: "PATCH",
-        headers: { prefer: "return=minimal" },
-        body: JSON.stringify(patch),
-      });
-    } else {
-      await rest(principal.db.token, principal.db.key, "/objects", {
-        method: "POST",
-        headers: { prefer: "return=minimal" },
-        body: JSON.stringify({
-          tenant_id: owner.id,
-          bucket,
-          object_key: key,
+  // PostgREST has no transaction here, so the write is a compare-and-set: an overwrite only swaps
+  // the row whose bytes it just read, and a new file only inserts if the key is still free. A
+  // writer that loses reads again and retries, so concurrent writes to one key neither orphan
+  // bytes, drop a kept version nor skew used_bytes.
+  let replaced: ObjectBytes | undefined;
+  for (let attempt = 1; ; attempt++) {
+    // Bytes charged with note_retained_bytes (the objects quota trigger only counts inserts and
+    // deletes, so an in-place PATCH is accounted here), released again if the write fails.
+    let retained = 0;
+    let versionId: string | null = null;
+    let writing = false;
+    try {
+      const existing = await rest(
+        principal.db.token,
+        principal.db.key,
+        `${where}&select=blob_id,size_bytes,sha256,plaintext_sha256,content_type,envelope_json,created_at`,
+      );
+      const previous = existing?.[0] as ObjectBytes | undefined;
+      replaced = previous;
+      if (previous) {
+        // An overwrite updates the row in place, as the Node server does: share links, grants, the
+        // star and the folder stay with the file, and only the bytes and their metadata change.
+        if (meta.keepVersion) {
+          const history = await rest(
+            principal.db.token,
+            principal.db.key,
+            `/versions?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=id`,
+          );
+          if ((history ?? []).length >= 20) throw new ApiError(409, "VersionLimit", "Version history is capped at 20");
+        }
+        // Kept version: the old bytes stay on disk, so the new bytes are all extra. Plain overwrite:
+        // only the difference. A charge that does not fit is refused (403 QuotaExceeded) before
+        // anything changes, so a failed overwrite leaves the existing file as it was.
+        const delta = meta.keepVersion ? bytes.byteLength : bytes.byteLength - Number(previous.size_bytes);
+        await retainBytes(owner.id, delta);
+        retained = delta;
+        if (meta.keepVersion) {
+          versionId = `ver_${hex(crypto.getRandomValues(new Uint8Array(8)))}`;
+          await rest(principal.db.token, principal.db.key, "/versions", {
+            method: "POST",
+            headers: { prefer: "return=minimal" },
+            body: JSON.stringify({
+              id: versionId,
+              tenant_id: owner.id,
+              bucket,
+              object_key: key,
+              size_bytes: Number(previous.size_bytes),
+              blob_id: previous.blob_id,
+              sha256: previous.sha256,
+              plaintext_sha256: previous.plaintext_sha256,
+              content_type: previous.content_type,
+              envelope_json: previous.envelope_json,
+              created_at: previous.created_at,
+            }),
+          });
+        }
+        const patch: Record<string, unknown> = {
           size_bytes: bytes.byteLength,
           blob_id: blobId,
           sha256: ciphertextSha,
           plaintext_sha256: plaintextSha,
           content_type: meta.contentType,
-          preview_class: meta.previewClass,
-          sealed_name: meta.sealedName,
           envelope_json: JSON.stringify(sealed.envelope),
           created_at: now,
-        }),
-      });
+          // A new upload is live even when the file it replaces was in the trash.
+          trashed_at: null,
+        };
+        if (meta.previewClass) patch.preview_class = meta.previewClass;
+        if (meta.sealedName) patch.sealed_name = meta.sealedName;
+        writing = true;
+        const swapped = await rest(principal.db.token, principal.db.key, `${where}&blob_id=eq.${encodeURIComponent(previous.blob_id)}`, {
+          method: "PATCH",
+          headers: { prefer: "return=representation" },
+          body: JSON.stringify(patch),
+        });
+        if (!Array.isArray(swapped) || swapped.length === 0) throw writeConflict();
+      } else {
+        writing = true;
+        await rest(principal.db.token, principal.db.key, "/objects", {
+          method: "POST",
+          headers: { prefer: "return=minimal" },
+          body: JSON.stringify({
+            tenant_id: owner.id,
+            bucket,
+            object_key: key,
+            size_bytes: bytes.byteLength,
+            blob_id: blobId,
+            sha256: ciphertextSha,
+            plaintext_sha256: plaintextSha,
+            content_type: meta.contentType,
+            preview_class: meta.previewClass,
+            sealed_name: meta.sealedName,
+            envelope_json: JSON.stringify(sealed.envelope),
+            created_at: now,
+          }),
+        });
+      }
+      break;
+    } catch (error) {
+      const conflict = error instanceof ApiError && error.code === "WriteConflict";
+      // A write can fail after it was applied (lost response). Unless the live row is known not to
+      // hold the new bytes, keep them, their version copy and the charge: deleting could lose the file.
+      if (writing && !conflict) {
+        const live = await rest(principal.db.token, principal.db.key, `${where}&select=blob_id`).catch(() => null);
+        if (!live || live[0]?.blob_id === blobId) throw error;
+      }
+      if (versionId) {
+        await rest(serviceKey, serviceKey, `/versions?id=eq.${encodeURIComponent(versionId)}`, { method: "DELETE" }).catch(() => undefined);
+      }
+      if (retained) await retainBytes(owner.id, -retained).catch(() => undefined);
+      if (conflict && attempt < 5) continue;
+      await s3("DELETE", objectKey).catch(() => undefined);
+      throw error;
     }
-  } catch (error) {
-    if (versionId) {
-      await rest(serviceKey, serviceKey, `/versions?id=eq.${encodeURIComponent(versionId)}`, { method: "DELETE" }).catch(() => undefined);
-    }
-    if (retained) await retainBytes(owner.id, -retained).catch(() => undefined);
-    await s3("DELETE", objectKey).catch(() => undefined);
-    throw error;
   }
   // A plain overwrite no longer needs the old bytes; a kept version still points at them.
-  if (previous && !meta.keepVersion) await s3("DELETE", `tenants/${owner.id}/${previous.blob_id}`).catch(() => undefined);
+  if (replaced && !meta.keepVersion) await s3("DELETE", `tenants/${owner.id}/${replaced.blob_id}`).catch(() => undefined);
   await activity(principal, owner.id, "upload", key);
   return { size: bytes.byteLength, sha256: plaintextSha };
+}
+
+function writeConflict() {
+  return new ApiError(409, "WriteConflict", "The file changed during the upload; try again");
 }
 
 async function download(principal: Principal, bucket: string, key: string) {
@@ -412,23 +435,38 @@ async function deleteObject(principal: Principal, bucket: string, key: string) {
   assertBucket(bucket);
   assertKey(key);
   const owner = await tenant(principal);
-  const rows = await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=blob_id`);
-  if (!rows?.[0]) throw new ApiError(404, "NoSuchKey", "Object not found");
-  const versions = await rest(
-    serviceKey,
-    serviceKey,
-    `/versions?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=id,blob_id,size_bytes`,
-  );
-  for (const version of versions ?? []) {
-    await retainBytes(owner.id, -Number(version.size_bytes));
-    await rest(serviceKey, serviceKey, `/versions?id=eq.${encodeURIComponent(version.id)}`, { method: "DELETE" });
-    await s3("DELETE", `tenants/${owner.id}/${version.blob_id}`).catch(() => undefined);
+  const match = `tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}`;
+  // PostgREST has no transaction here, so the row is removed only while it still holds the bytes
+  // read above it. An overwrite in between makes the delete start again, so the new bytes and any
+  // version it kept are removed too instead of being orphaned.
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    const rows = await rest(principal.db.token, principal.db.key, `/objects?${match}&select=blob_id`);
+    if (!rows?.[0]) throw new ApiError(404, "NoSuchKey", "Object not found");
+    const blobId = rows[0].blob_id as string;
+    const versions = await rest(serviceKey, serviceKey, `/versions?${match}&select=id`);
+    for (const { id } of versions ?? []) {
+      // Only the delete that actually removes a version row releases its bytes. A row pointing at
+      // the live bytes was never charged on its own, and those bytes go with the object below.
+      const [version] = (await rest(serviceKey, serviceKey, `/versions?id=eq.${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        headers: { prefer: "return=representation" },
+      })) ?? [];
+      if (!version || version.blob_id === blobId) continue;
+      await retainBytes(owner.id, -Number(version.size_bytes));
+      await s3("DELETE", `tenants/${owner.id}/${version.blob_id}`).catch(() => undefined);
+    }
+    await rest(principal.db.token, principal.db.key, `/shares?${match}`, { method: "DELETE" });
+    await rest(principal.db.token, principal.db.key, `/grants?${match}`, { method: "DELETE" });
+    const removed = await rest(principal.db.token, principal.db.key, `/objects?${match}&blob_id=eq.${encodeURIComponent(blobId)}`, {
+      method: "DELETE",
+      headers: { prefer: "return=representation" },
+    });
+    if (!removed?.length) continue;
+    await s3("DELETE", `tenants/${owner.id}/${blobId}`).catch(() => undefined);
+    await activity(principal, owner.id, "delete", key);
+    return;
   }
-  await rest(principal.db.token, principal.db.key, `/shares?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}`, { method: "DELETE" });
-  await rest(principal.db.token, principal.db.key, `/grants?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}`, { method: "DELETE" });
-  await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}`, { method: "DELETE" });
-  await s3("DELETE", `tenants/${owner.id}/${rows[0].blob_id}`).catch(() => undefined);
-  await activity(principal, owner.id, "delete", key);
+  throw new ApiError(409, "WriteConflict", "The file changed during the delete; try again");
 }
 
 async function createShare(principal: Principal, body: { bucket?: string; key?: string; ttlSeconds?: number; password?: unknown; maxDownloads?: unknown }) {
@@ -559,39 +597,7 @@ async function parity(principal: Principal, req: Request, url: URL) {
     const found = await rest(principal.db.token, principal.db.key, `/versions?id=eq.${encodeURIComponent(call.versionId)}&tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(call.bucket)}&object_key=eq.${encodeURIComponent(call.key)}&select=id,size_bytes,blob_id,sha256,plaintext_sha256,content_type,envelope_json,created_at`);
     const version = found?.[0];
     if (!version) throw new ApiError(404, "NoSuchVersion", "Version not found");
-    const current = rows[0];
-    await rest(principal.db.token, principal.db.key, "/versions", {
-      method: "POST",
-      headers: { prefer: "return=minimal" },
-      body: JSON.stringify({
-        id: `ver_${hex(crypto.getRandomValues(new Uint8Array(8)))}`,
-        tenant_id: owner.id,
-        bucket: call.bucket,
-        object_key: call.key,
-        size_bytes: Number(current.size_bytes),
-        blob_id: current.blob_id,
-        sha256: current.sha256,
-        plaintext_sha256: current.plaintext_sha256,
-        content_type: current.content_type,
-        envelope_json: current.envelope_json,
-        created_at: current.created_at,
-      }),
-    });
-    await rest(principal.db.token, principal.db.key, `/versions?id=eq.${encodeURIComponent(version.id)}`, { method: "DELETE" });
-    await rest(principal.db.token, principal.db.key, where, {
-      method: "PATCH",
-      headers: { prefer: "return=minimal" },
-      body: JSON.stringify({
-        size_bytes: Number(version.size_bytes),
-        blob_id: version.blob_id,
-        sha256: version.sha256,
-        plaintext_sha256: version.plaintext_sha256,
-        content_type: version.content_type,
-        envelope_json: version.envelope_json,
-        created_at: version.created_at,
-        trashed_at: null,
-      }),
-    });
+    await restoreVersion(principal, owner.id, where, rows[0], version, call.bucket, call.key);
     await activity(principal, owner.id, "version", call.key);
     return json(200, { ok: true });
   }
@@ -605,6 +611,55 @@ async function parity(principal: Principal, req: Request, url: URL) {
   });
   await activity(principal, owner.id, call.op === "star" ? (call.starred ? "star" : "unstar") : call.op, call.key);
   return json(200, { ok: true });
+}
+
+type ObjectBytes = { size_bytes: number | string; blob_id: string; sha256: string; plaintext_sha256: string; content_type: string; envelope_json: string; created_at: string };
+
+/**
+ * Makes a kept version the live file. PostgREST has no transaction here, so the order matters:
+ * keep a copy of the live row, swap the file only if it is still the one copied, and drop the
+ * restored version row last. A failure at any step leaves both generations reachable.
+ */
+async function restoreVersion(principal: Principal, tenantId: string, where: string, current: ObjectBytes, version: ObjectBytes & { id: string }, bucket: string, key: string) {
+  const { token, key: apikey } = principal.db;
+  const fields = (row: ObjectBytes) => ({
+    size_bytes: Number(row.size_bytes),
+    blob_id: row.blob_id,
+    sha256: row.sha256,
+    plaintext_sha256: row.plaintext_sha256,
+    content_type: row.content_type,
+    envelope_json: row.envelope_json,
+    created_at: row.created_at,
+  });
+  // A version that already is the live file (an earlier restore could not drop its row) needs no copy.
+  const copyId = version.blob_id === current.blob_id ? null : `ver_${hex(crypto.getRandomValues(new Uint8Array(8)))}`;
+  if (copyId) {
+    await rest(token, apikey, "/versions", {
+      method: "POST",
+      headers: { prefer: "return=minimal" },
+      body: JSON.stringify({ id: copyId, tenant_id: tenantId, bucket, object_key: key, ...fields(current) }),
+    });
+  }
+  const dropRow = (id: string) => rest(token, apikey, `/versions?id=eq.${encodeURIComponent(id)}`, { method: "DELETE" });
+  try {
+    const swapped = await rest(token, apikey, `${where}&blob_id=eq.${encodeURIComponent(current.blob_id)}`, {
+      method: "PATCH",
+      headers: { prefer: "return=representation" },
+      body: JSON.stringify({ ...fields(version), trashed_at: null }),
+    });
+    if (!Array.isArray(swapped) || swapped.length === 0) {
+      throw new ApiError(409, "RestoreConflict", "The file changed during the restore; try again");
+    }
+  } catch (error) {
+    if (copyId) {
+      // An error can arrive after the swap was applied, and then the copy is the only record of
+      // the replaced file. Drop it only when the live row is known not to hold the version.
+      const live = await rest(token, apikey, `${where}&select=blob_id`).catch(() => null);
+      if (live && live[0]?.blob_id !== version.blob_id) await dropRow(copyId).catch(() => undefined);
+    }
+    throw error;
+  }
+  await dropRow(version.id);
 }
 
 /** Best effort: an activity row that fails to write never fails the Drive call. */
@@ -767,6 +822,8 @@ async function rest(token: string, apikey: string, path: string, init: RequestIn
   if (!response.ok) {
     const code = body?.code;
     const message = String(body?.message ?? "");
+    // A duplicate object key means another upload created the file first; putObject retries it.
+    if (code === "23505" && path.startsWith("/objects")) throw writeConflict();
     if (code === "23514" && message.includes("quota")) throw new ApiError(403, "QuotaExceeded", "Tenant quota exceeded");
     if (code === "23514" && message.includes("file cap")) throw new ApiError(413, "EntityTooLarge", "Object exceeds the per-file cap");
     throw new ApiError(response.status === 401 ? 401 : 500, response.status === 401 ? "InvalidToken" : "InternalError", message || "Request failed");

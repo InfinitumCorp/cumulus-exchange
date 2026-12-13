@@ -302,6 +302,164 @@ test("hosted Drive refuses a share link revoked between the read and the downloa
   assert.equal(live.row().download_count, 1);
 });
 
+test("hosted Drive keeps the version when a restore cannot swap the file", async (t) => {
+  const { state, tokenFor, call, logs } = await startHostedDrive(t);
+  const ada = await tokenFor(ADA);
+  const put = (body, keep) => call("PUT", "/v1/objects/drive/roll.txt", ada, "drive.write", Buffer.from(body), {
+    "content-type": "text/plain",
+    ...(keep ? { "x-cumulus-keep-version": "1" } : {}),
+  });
+  assert.equal((await put("first")).status, 200, logs());
+  assert.equal((await put("second", true)).status, 200, logs());
+  const [kept] = state.versions;
+  const restore = () => call("POST", "/v1/parity", ada, "drive.write", Buffer.from(JSON.stringify({
+    op: "restore-version",
+    bucket: "drive",
+    key: "roll.txt",
+    versionId: kept.id,
+  })), { "content-type": "application/json" });
+  const read = async () => (await call("GET", "/v1/objects/drive/roll.txt", ada, "drive.read")).text;
+  const untouched = () => {
+    assert.deepEqual(state.versions.map((row) => row.id), [kept.id], "the version survives and no copy is left");
+  };
+
+  state.patchFault = "objects";
+  const failed = await restore();
+  assert.ok(failed.status >= 500, `${failed.status} ${failed.text}`);
+  state.patchFault = null;
+  untouched();
+  assert.equal(await read(), "second");
+
+  // Another writer replaces the file after the restore has read it: the restore must not overwrite it.
+  const object = state.objects.find((row) => row.object_key === "roll.txt");
+  const blobId = object.blob_id;
+  state.beforePatch = (table) => {
+    if (table !== "objects") return;
+    object.blob_id = "f".repeat(32);
+    state.beforePatch = null;
+  };
+  const raced = await restore();
+  assert.equal(raced.status, 409, `${raced.text}\n${logs()}`);
+  assert.equal(object.blob_id, "f".repeat(32));
+  untouched();
+  object.blob_id = blobId;
+
+  assert.equal((await restore()).status, 200, logs());
+  assert.equal(await read(), "first");
+  assert.equal(state.versions.length, 1);
+  assert.notEqual(state.versions[0].id, kept.id);
+  assert.notEqual(state.versions[0].blob_id, object.blob_id);
+});
+
+test("hosted Drive does not lose or miscount bytes when writes to one key race", async (t) => {
+  const { state, tokenFor, call, logs } = await startHostedDrive(t);
+  const ada = await tokenFor(ADA);
+  const put = (key, body, keep) => call("PUT", `/v1/objects/drive/${key}`, ada, "drive.write", Buffer.from(body), {
+    "content-type": "text/plain",
+    ...(keep ? { "x-cumulus-keep-version": "1" } : {}),
+  });
+  const read = async (key) => (await call("GET", `/v1/objects/drive/${key}`, ada, "drive.read")).text;
+  // Runs a second upload just before the first one swaps the row.
+  const during = (write) => {
+    state.beforePatch = async (table) => {
+      if (table !== "objects") return;
+      state.beforePatch = null;
+      assert.equal((await write()).status, 200, logs());
+    };
+  };
+  const used = () => state.tenants[0].used_bytes;
+  // The mock has no insert trigger, so used_bytes holds only what the function charges itself.
+  assert.equal((await put("a.txt", "1")).status, 200, logs());
+
+  during(() => put("a.txt", "winner-first"));
+  assert.equal((await put("a.txt", "last")).status, 200, logs());
+  assert.equal(await read("a.txt"), "last");
+  assert.equal(state.blobs.size, 1, "both replaced blobs are removed");
+  assert.equal(used(), "last".length - 1);
+
+  // With kept versions every replaced generation stays listed, once.
+  during(() => put("a.txt", "other", true));
+  assert.equal((await put("a.txt", "newest", true)).status, 200, logs());
+  assert.equal(await read("a.txt"), "newest");
+  assert.equal(state.versions.length, 2);
+  assert.equal(new Set(state.versions.map((row) => row.blob_id)).size, 2);
+  assert.equal(state.blobs.size, 3);
+  assert.equal(used(), "newest".length + "last".length + "other".length - 1);
+
+  // Two uploads of a new key: the one that loses the insert overwrites instead of failing.
+  state.beforeInsert = async () => {
+    state.beforeInsert = null;
+    assert.equal((await put("b.txt", "early")).status, 200, logs());
+  };
+  const late = await put("b.txt", "late");
+  assert.equal(late.status, 200, `${late.text}\n${logs()}`);
+  assert.equal(await read("b.txt"), "late");
+  assert.equal(state.blobs.size, 4);
+
+  // The swap is applied but its answer is lost: the upload reports failure, yet the file it now
+  // points at must still be readable and the replaced generation still listed.
+  state.lostReply = "objects";
+  const lost = await put("a.txt", "kept-anyway", true);
+  assert.ok(lost.status >= 500, `${lost.status} ${lost.text}`);
+  state.lostReply = null;
+  assert.equal(await read("a.txt"), "kept-anyway", logs());
+  assert.equal(state.versions.length, 3);
+});
+
+test("hosted Drive delete racing an overwrite or another delete leaves no bytes or quota skew", async (t) => {
+  const { state, tokenFor, call, logs } = await startHostedDrive(t);
+  const ada = await tokenFor(ADA);
+  const put = async (key, body, keep = false) => {
+    const response = await call("PUT", `/v1/objects/drive/${key}`, ada, "drive.write", Buffer.from(body), {
+      "content-type": "text/plain",
+      ...(keep ? { "x-cumulus-keep-version": "1" } : {}),
+    });
+    assert.equal(response.status, 200, `${response.text}\n${logs()}`);
+  };
+  const remove = (key) => call("DELETE", `/v1/objects/drive/${key}`, ada, "drive.write");
+  const during = (target, write) => {
+    state.beforeDelete = async (table) => {
+      if (table !== target) return;
+      state.beforeDelete = null;
+      await write();
+    };
+  };
+  // The mock has no quota trigger, so used_bytes holds only what the function charges itself.
+  const used = () => state.tenants[0].used_bytes;
+
+  // An overwrite lands just before the row is removed: its bytes and kept version go too.
+  await put("a.txt", "1");
+  during("objects", () => put("a.txt", "newer", true));
+  assert.equal((await remove("a.txt")).status, 204, logs());
+  assert.equal(state.beforeDelete, null, "the overwrite landed mid-delete");
+  assert.equal(state.objects.length, 0);
+  assert.equal(state.versions.length, 0);
+  assert.equal(state.blobs.size, 0, "no orphaned blob");
+  assert.equal(used(), "newer".length - 1);
+
+  // Two deletes of a file with a kept version: its bytes are released once.
+  state.tenants[0].used_bytes = 0;
+  await put("b.txt", "old");
+  await put("b.txt", "current", true);
+  assert.equal(used(), 7);
+  during("versions", async () => assert.equal((await remove("b.txt")).status, 204, logs()));
+  assert.equal((await remove("b.txt")).status, 404, logs());
+  assert.equal(used(), 7 - 3);
+  assert.equal(state.blobs.size, 0);
+
+  // A version row left pointing at the live bytes (a restore that could not drop it) was never
+  // charged on its own, so deleting the file releases nothing extra for it.
+  state.tenants[0].used_bytes = 0;
+  await put("c.txt", "one");
+  await put("c.txt", "two!", true);
+  const live = state.objects.find((row) => row.object_key === "c.txt");
+  state.versions.push({ ...state.versions[0], id: "ver_leftover", blob_id: live.blob_id, size_bytes: 4 });
+  assert.equal((await remove("c.txt")).status, 204, logs());
+  assert.equal(used(), 4 - 3);
+  assert.equal(state.versions.length, 0);
+  assert.equal(state.blobs.size, 0);
+});
+
 async function startHostedDrive(t) {
   const { publicKey, privateKey } = await generateKeyPair("ES256");
   const jwk = { ...(await exportJWK(publicKey)), kid: "k1", alg: "ES256", use: "sig" };
@@ -358,6 +516,11 @@ async function startHostedDrive(t) {
       const conflict = url.searchParams.get("on_conflict");
       // Column default from the migrations: the download claim filters on download_count=eq.0.
       if (table === "shares") body.download_count ??= 0;
+      // Test hook and primary key: lets a test create the same object key first.
+      if (table === "objects" && state.beforeInsert) await state.beforeInsert();
+      if (table === "objects" && state.objects.some((row) => ["tenant_id", "bucket", "object_key"].every((field) => row[field] === body[field]))) {
+        return send(res, 409, { code: "23505", message: "duplicate key value" });
+      }
       if (!(conflict && rows.some((row) => row[conflict] === body[conflict]))) rows.push(body);
       res.writeHead(201);
       res.end();
@@ -366,15 +529,22 @@ async function startHostedDrive(t) {
     // Test hook: runs just before a PATCH is applied, so a test can land a concurrent change
     // (a revoke) between the function's read and its compare-and-set.
     if (req.method === "PATCH" && state.beforePatch) await state.beforePatch(table, url);
-    const matched = rows.filter((row) => matches(row, url.searchParams));
+    // Same for a DELETE: lets a test land a write before the rows are removed.
+    if (req.method === "DELETE" && state.beforeDelete) await state.beforeDelete(table, url);
+    // Match after the hooks: the change they landed may have replaced the table.
+    const matched = state[table].filter((row) => matches(row, url.searchParams));
     if (req.method === "GET") {
       const ordered = orderRows(matched, url.searchParams.get("order"));
       const limit = Number(url.searchParams.get("limit"));
       return send(res, 200, Number.isInteger(limit) && limit > 0 ? ordered.slice(0, limit) : ordered);
     }
     if (req.method === "PATCH") {
+      // Test hook: answer a PATCH with a database error without applying it.
+      if (state.patchFault === table) return send(res, 500, { message: "database unavailable" });
       const body = JSON.parse(raw.toString("utf8"));
       for (const row of matched) Object.assign(row, body);
+      // Test hook: apply the PATCH, then lose the answer.
+      if (state.lostReply === table) return send(res, 500, { message: "connection lost" });
       // Like PostgREST: "return=representation" answers 200 with the rows the PATCH changed (the
       // function's conditional swap and download-count compare-and-set treat an empty list as
       // "someone else won"), else 204.
@@ -384,7 +554,7 @@ async function startHostedDrive(t) {
       return;
     }
     if (req.method === "DELETE") {
-      state[table] = rows.filter((row) => !matched.includes(row));
+      state[table] = state[table].filter((row) => !matched.includes(row));
       if (/return=representation/.test(String(req.headers.prefer ?? ""))) return send(res, 200, matched);
       res.writeHead(204);
       res.end();
@@ -414,7 +584,7 @@ async function startHostedDrive(t) {
   await waitForPortFree("http://127.0.0.1:8000/healthz");
   const child = spawn(
     "npx",
-    ["--yes", "deno@2.9.6", "run", "--allow-net", "--allow-env", "--no-lock", "supabase/functions/drive/index.ts"],
+    ["--yes", "--prefer-offline", "deno@2.9.6", "run", "--allow-net", "--allow-env", "--no-lock", "supabase/functions/drive/index.ts"],
     {
       cwd: fileURLToPath(new URL("..", import.meta.url)),
       env: {
@@ -454,7 +624,9 @@ async function startHostedDrive(t) {
     mock.unref();
   });
   const drive = "http://127.0.0.1:8000";
-  await waitFor(`${drive}/healthz`, child);
+  await waitFor(`${drive}/healthz`, child).catch((error) => {
+    throw new Error(`${error.message}\n${logs}`);
+  });
   async function call(method, path, token, purpose, body, headers = {}) {
     const response = await fetch(`${drive}${path}`, {
       method,
