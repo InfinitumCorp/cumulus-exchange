@@ -302,6 +302,55 @@ test("hosted Drive refuses a share link revoked between the read and the downloa
   assert.equal(live.row().download_count, 1);
 });
 
+test("hosted Drive keeps the version when a restore cannot swap the file", async (t) => {
+  const { state, tokenFor, call, logs } = await startHostedDrive(t);
+  const ada = await tokenFor(ADA);
+  const put = (body, keep) => call("PUT", "/v1/objects/drive/roll.txt", ada, "drive.write", Buffer.from(body), {
+    "content-type": "text/plain",
+    ...(keep ? { "x-cumulus-keep-version": "1" } : {}),
+  });
+  assert.equal((await put("first")).status, 200, logs());
+  assert.equal((await put("second", true)).status, 200, logs());
+  const [kept] = state.versions;
+  const restore = () => call("POST", "/v1/parity", ada, "drive.write", Buffer.from(JSON.stringify({
+    op: "restore-version",
+    bucket: "drive",
+    key: "roll.txt",
+    versionId: kept.id,
+  })), { "content-type": "application/json" });
+  const read = async () => (await call("GET", "/v1/objects/drive/roll.txt", ada, "drive.read")).text;
+  const untouched = () => {
+    assert.deepEqual(state.versions.map((row) => row.id), [kept.id], "the version survives and no copy is left");
+  };
+
+  state.patchFault = "objects";
+  const failed = await restore();
+  assert.ok(failed.status >= 500, `${failed.status} ${failed.text}`);
+  state.patchFault = null;
+  untouched();
+  assert.equal(await read(), "second");
+
+  // Another writer replaces the file after the restore has read it: the restore must not overwrite it.
+  const object = state.objects.find((row) => row.object_key === "roll.txt");
+  const blobId = object.blob_id;
+  state.beforePatch = (table) => {
+    if (table !== "objects") return;
+    object.blob_id = "f".repeat(32);
+    state.beforePatch = null;
+  };
+  const raced = await restore();
+  assert.equal(raced.status, 409, `${raced.text}\n${logs()}`);
+  assert.equal(object.blob_id, "f".repeat(32));
+  untouched();
+  object.blob_id = blobId;
+
+  assert.equal((await restore()).status, 200, logs());
+  assert.equal(await read(), "first");
+  assert.equal(state.versions.length, 1);
+  assert.notEqual(state.versions[0].id, kept.id);
+  assert.notEqual(state.versions[0].blob_id, object.blob_id);
+});
+
 async function startHostedDrive(t) {
   const { publicKey, privateKey } = await generateKeyPair("ES256");
   const jwk = { ...(await exportJWK(publicKey)), kid: "k1", alg: "ES256", use: "sig" };
@@ -373,6 +422,8 @@ async function startHostedDrive(t) {
       return send(res, 200, Number.isInteger(limit) && limit > 0 ? ordered.slice(0, limit) : ordered);
     }
     if (req.method === "PATCH") {
+      // Test hook: answer a PATCH with a database error without applying it.
+      if (state.patchFault === table) return send(res, 500, { message: "database unavailable" });
       const body = JSON.parse(raw.toString("utf8"));
       for (const row of matched) Object.assign(row, body);
       // Like PostgREST: "return=representation" answers 200 with the rows the PATCH changed (the

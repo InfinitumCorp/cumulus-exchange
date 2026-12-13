@@ -559,39 +559,7 @@ async function parity(principal: Principal, req: Request, url: URL) {
     const found = await rest(principal.db.token, principal.db.key, `/versions?id=eq.${encodeURIComponent(call.versionId)}&tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(call.bucket)}&object_key=eq.${encodeURIComponent(call.key)}&select=id,size_bytes,blob_id,sha256,plaintext_sha256,content_type,envelope_json,created_at`);
     const version = found?.[0];
     if (!version) throw new ApiError(404, "NoSuchVersion", "Version not found");
-    const current = rows[0];
-    await rest(principal.db.token, principal.db.key, "/versions", {
-      method: "POST",
-      headers: { prefer: "return=minimal" },
-      body: JSON.stringify({
-        id: `ver_${hex(crypto.getRandomValues(new Uint8Array(8)))}`,
-        tenant_id: owner.id,
-        bucket: call.bucket,
-        object_key: call.key,
-        size_bytes: Number(current.size_bytes),
-        blob_id: current.blob_id,
-        sha256: current.sha256,
-        plaintext_sha256: current.plaintext_sha256,
-        content_type: current.content_type,
-        envelope_json: current.envelope_json,
-        created_at: current.created_at,
-      }),
-    });
-    await rest(principal.db.token, principal.db.key, `/versions?id=eq.${encodeURIComponent(version.id)}`, { method: "DELETE" });
-    await rest(principal.db.token, principal.db.key, where, {
-      method: "PATCH",
-      headers: { prefer: "return=minimal" },
-      body: JSON.stringify({
-        size_bytes: Number(version.size_bytes),
-        blob_id: version.blob_id,
-        sha256: version.sha256,
-        plaintext_sha256: version.plaintext_sha256,
-        content_type: version.content_type,
-        envelope_json: version.envelope_json,
-        created_at: version.created_at,
-        trashed_at: null,
-      }),
-    });
+    await restoreVersion(principal, owner.id, where, rows[0], version, call.bucket, call.key);
     await activity(principal, owner.id, "version", call.key);
     return json(200, { ok: true });
   }
@@ -605,6 +573,55 @@ async function parity(principal: Principal, req: Request, url: URL) {
   });
   await activity(principal, owner.id, call.op === "star" ? (call.starred ? "star" : "unstar") : call.op, call.key);
   return json(200, { ok: true });
+}
+
+type ObjectBytes = { size_bytes: number | string; blob_id: string; sha256: string; plaintext_sha256: string; content_type: string; envelope_json: string; created_at: string };
+
+/**
+ * Makes a kept version the live file. PostgREST has no transaction here, so the order matters:
+ * keep a copy of the live row, swap the file only if it is still the one copied, and drop the
+ * restored version row last. A failure at any step leaves both generations reachable.
+ */
+async function restoreVersion(principal: Principal, tenantId: string, where: string, current: ObjectBytes, version: ObjectBytes & { id: string }, bucket: string, key: string) {
+  const { token, key: apikey } = principal.db;
+  const fields = (row: ObjectBytes) => ({
+    size_bytes: Number(row.size_bytes),
+    blob_id: row.blob_id,
+    sha256: row.sha256,
+    plaintext_sha256: row.plaintext_sha256,
+    content_type: row.content_type,
+    envelope_json: row.envelope_json,
+    created_at: row.created_at,
+  });
+  // A version that already is the live file (an earlier restore could not drop its row) needs no copy.
+  const copyId = version.blob_id === current.blob_id ? null : `ver_${hex(crypto.getRandomValues(new Uint8Array(8)))}`;
+  if (copyId) {
+    await rest(token, apikey, "/versions", {
+      method: "POST",
+      headers: { prefer: "return=minimal" },
+      body: JSON.stringify({ id: copyId, tenant_id: tenantId, bucket, object_key: key, ...fields(current) }),
+    });
+  }
+  const dropRow = (id: string) => rest(token, apikey, `/versions?id=eq.${encodeURIComponent(id)}`, { method: "DELETE" });
+  try {
+    const swapped = await rest(token, apikey, `${where}&blob_id=eq.${encodeURIComponent(current.blob_id)}`, {
+      method: "PATCH",
+      headers: { prefer: "return=representation" },
+      body: JSON.stringify({ ...fields(version), trashed_at: null }),
+    });
+    if (!Array.isArray(swapped) || swapped.length === 0) {
+      throw new ApiError(409, "RestoreConflict", "The file changed during the restore; try again");
+    }
+  } catch (error) {
+    if (copyId) {
+      // An error can arrive after the swap was applied, and then the copy is the only record of
+      // the replaced file. Drop it only when the live row is known not to hold the version.
+      const live = await rest(token, apikey, `${where}&select=blob_id`).catch(() => null);
+      if (live && live[0]?.blob_id !== version.blob_id) await dropRow(copyId).catch(() => undefined);
+    }
+    throw error;
+  }
+  await dropRow(version.id);
 }
 
 /** Best effort: an activity row that fails to write never fails the Drive call. */
