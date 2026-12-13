@@ -39,6 +39,11 @@ export function createModelPool({ smart, fast, discover, call, now = Date.now })
     return found.ids;
   }
 
+  /**
+   * @param {any[]} messages neutral chat messages
+   * @param {{ tier?: string, signal?: AbortSignal, [key: string]: unknown }} [options]
+   * @returns {Promise<string>}
+   */
   return async function chat(messages, { tier = "smart", signal, ...opts } = {}) {
     let last = null;
     const spec = tier === "fast" && fast?.length ? fast : smart; // an empty fast list uses smart

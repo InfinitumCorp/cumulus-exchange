@@ -61,6 +61,8 @@ test("hosted Drive keeps versions, grants a Cumulus ID, and limits a password sh
     if (req.method === "POST") {
       const body = JSON.parse(raw.toString("utf8"));
       const conflict = url.searchParams.get("on_conflict");
+      // Column default from the migrations: the download claim filters on download_count=eq.0.
+      if (table === "shares") body.download_count ??= 0;
       if (!(conflict && rows.some((row) => row[conflict] === body[conflict]))) rows.push(body);
       res.writeHead(201);
       res.end();
@@ -235,6 +237,8 @@ test("hosted Drive keeps versions, grants a Cumulus ID, and limits a password sh
   assert.equal(await opened.text(), "one");
   const limited = await fetch(`${drive}${link.pathname}${link.search}&password=share-secret`);
   assert.equal(limited.status, 403);
+  assert.equal((await limited.json()).error.code, "DownloadLimit");
+  assert.equal(state.shares[0].download_count, 1, "only the served download is counted");
 
   const removed = await call("DELETE", "/v1/objects/drive/hello.txt", ada, "drive.write");
   assert.equal(removed.status, 204, removed.text);
