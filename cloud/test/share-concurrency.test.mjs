@@ -129,3 +129,39 @@ test("a link revoked between the share read and the download claim is refused an
     assert.equal(JSON.parse(r.body.toString("utf8")).error.code, "DownloadLimit");
   }
 });
+
+test("a file trashed between the trash check and the download claim is not served and uses no download", async (t) => {
+  const { fx, share, countFor, burst } = await setup(t);
+  const db = fx.app.drive.db;
+  const query = db.query;
+  // Lands a trash just before the counting update, after openShare has checked the file is live.
+  let trashNext = false;
+  db.query = async (sql, params) => {
+    if (trashNext && /^update shares set download_count = download_count \+ 1/.test(sql)) {
+      trashNext = false;
+      await query("update objects set trashed_at = $1 where bucket = 'drive' and object_key = 'burst.txt'", [new Date().toISOString()]);
+    }
+    return query(sql, params);
+  };
+  t.after(() => {
+    db.query = query;
+  });
+
+  for (const options of [{ maxDownloads: 1 }, {}]) {
+    const link = await share(options);
+    trashNext = true;
+    const [refused] = await burst(link.url, 1);
+    assert.equal(trashNext, false, "the trash landed mid-request");
+    assert.equal(refused.status, 404, refused.body.toString("utf8"));
+    assert.equal(JSON.parse(refused.body.toString("utf8")).error.code, "NoSuchKey");
+    assert.equal(refused.body.toString("utf8").includes("payload"), false);
+    assert.equal((await countFor(link.shareId)).count, 0);
+
+    // Restoring the file brings the link back, with its full allowance.
+    await query("update objects set trashed_at = null where bucket = 'drive' and object_key = 'burst.txt'", []);
+    const [served] = await burst(link.url, 1);
+    assert.equal(served.status, 200, served.body.toString("utf8"));
+    assert.equal(served.body.toString("utf8"), "payload");
+    assert.equal((await countFor(link.shareId)).count, 1);
+  }
+});
