@@ -11,6 +11,214 @@ const ADA = "cid_11111111-2222-4333-8444-555555555555";
 const BOB = "cid_22222222-3333-4444-8555-666666666666";
 
 test("hosted Drive keeps versions, grants a Cumulus ID, and limits a password share", async (t) => {
+  const { state, tokenFor, call, drive, logs: logOf } = await startHostedDrive(t);
+  const ada = await tokenFor(ADA);
+  const bob = await tokenFor(BOB);
+  const first = await call("PUT", "/v1/objects/drive/hello.txt", ada, "drive.write", Buffer.from("one"), {
+    "content-type": "text/plain",
+    "x-cumulus-preview-class": "text",
+  });
+  assert.equal(first.status, 200, `${first.text}\n${logOf()}`);
+  const read = await call("GET", "/v1/objects/drive/hello.txt", ada, "drive.read");
+  assert.equal(read.text, "one");
+  const hidden = await call("GET", "/v1/objects/drive/hello.txt", bob, "drive.read");
+  assert.equal(hidden.status, 404);
+
+  const second = await call("PUT", "/v1/objects/drive/hello.txt", ada, "drive.write", Buffer.from("two"), {
+    "content-type": "text/plain",
+    "x-cumulus-keep-version": "1",
+  });
+  assert.equal(second.status, 200, `${second.text}\n${logOf()}`);
+  const current = await call("GET", "/v1/objects/drive/hello.txt", ada, "drive.read");
+  assert.equal(current.text, "two");
+  const usage = await call("GET", "/v1/usage", ada, "drive.read");
+  assert.equal(JSON.parse(usage.text).usedBytes, 3);
+  const history = await call("POST", "/v1/parity", ada, "drive.write", Buffer.from(JSON.stringify({
+    op: "versions",
+    bucket: "drive",
+    key: "hello.txt",
+  })), { "content-type": "application/json" });
+  assert.equal(history.status, 200, history.text);
+  const versions = JSON.parse(history.text).versions;
+  assert.equal(versions.length, 1);
+  const restored = await call("POST", "/v1/parity", ada, "drive.write", Buffer.from(JSON.stringify({
+    op: "restore-version",
+    bucket: "drive",
+    key: "hello.txt",
+    versionId: versions[0].id,
+  })), { "content-type": "application/json" });
+  assert.equal(restored.status, 200, `${restored.text}\n${logOf()}`);
+  const rolled = await call("GET", "/v1/objects/drive/hello.txt", ada, "drive.read");
+  assert.equal(rolled.text, "one");
+
+  const invite = await call("POST", "/v1/parity", ada, "drive.write", Buffer.from(JSON.stringify({
+    op: "invite",
+    bucket: "drive",
+    key: "hello.txt",
+    cid: BOB,
+    role: "viewer",
+  })), { "content-type": "application/json" });
+  assert.equal(invite.status, 201, `${invite.text}\n${logOf()}`);
+  const shared = await call("GET", "/v1/objects/drive/hello.txt", bob, "drive.read");
+  assert.equal(shared.status, 200, shared.text);
+  assert.equal(shared.text, "one");
+
+  const share = await call("POST", "/v1/shares", ada, "drive.share", Buffer.from(JSON.stringify({
+    bucket: "drive",
+    key: "hello.txt",
+    ttlSeconds: 60,
+    password: "share-secret",
+    maxDownloads: 1,
+  })), { "content-type": "application/json" });
+  assert.equal(share.status, 201, share.text);
+  const link = new URL(JSON.parse(share.text).url);
+  assert.equal(link.host, "drive.cumuluscloud.app");
+  const denied = await fetch(`${drive}${link.pathname}${link.search}`);
+  assert.equal(denied.status, 401);
+  const opened = await fetch(`${drive}${link.pathname}${link.search}&password=share-secret`);
+  assert.equal(opened.status, 200);
+  assert.equal(await opened.text(), "one");
+  const limited = await fetch(`${drive}${link.pathname}${link.search}&password=share-secret`);
+  assert.equal(limited.status, 403);
+  assert.equal((await limited.json()).error.code, "DownloadLimit");
+  assert.equal(state.shares[0].download_count, 1, "only the served download is counted");
+
+  const removed = await call("DELETE", "/v1/objects/drive/hello.txt", ada, "drive.write");
+  assert.equal(removed.status, 204, removed.text);
+  const after = await call("GET", "/v1/usage", ada, "drive.read");
+  assert.equal(JSON.parse(after.text).usedBytes, 0, logOf());
+});
+
+
+test("hosted Drive counts concurrent share downloads with an atomic claim", async (t) => {
+  const { state, tokenFor, call, drive, logs } = await startHostedDrive(t);
+  const ada = await tokenFor(ADA);
+  const put = await call("PUT", "/v1/objects/drive/burst.txt", ada, "drive.write", Buffer.from("burst"), {
+    "content-type": "text/plain",
+  });
+  assert.equal(put.status, 200, `${put.text}\n${logs()}`);
+
+  async function makeShare(options) {
+    const made = await call("POST", "/v1/shares", ada, "drive.share", Buffer.from(JSON.stringify({
+      bucket: "drive",
+      key: "burst.txt",
+      ttlSeconds: 120,
+      ...options,
+    })), { "content-type": "application/json" });
+    assert.equal(made.status, 201, `${made.text}\n${logs()}`);
+    const link = new URL(JSON.parse(made.text).url);
+    const id = link.searchParams.get("shareId");
+    return { href: `${drive}${link.pathname}${link.search}`, row: () => state.shares.find((row) => row.id === id) };
+  }
+  async function burst(href, count, suffix = "") {
+    return await Promise.all(Array.from({ length: count }, async () => {
+      const response = await fetch(`${href}${suffix}`);
+      const body = await response.text();
+      return { status: response.status, body };
+    }));
+  }
+  function tally(results) {
+    const served = results.filter((r) => r.status === 200);
+    for (const r of served) assert.equal(r.body, "burst");
+    const limited = results.filter((r) => r.status === 403 && JSON.parse(r.body).error.code === "DownloadLimit");
+    return { served: served.length, limited: limited.length, other: results.length - served.length - limited.length };
+  }
+
+  // A 3-download link hit by 10 parallel requests: every lost compare-and-set means another request
+  // counted, so exactly 3 are served, the rest are refused, and the count never passes the limit.
+  const three = await makeShare({ maxDownloads: 3 });
+  assert.deepEqual(tally(await burst(three.href, 10)), { served: 3, limited: 7, other: 0 });
+  assert.equal(three.row().download_count, 3);
+
+  // A limited and an unlimited link on the same file, interleaved in one burst.
+  const four = await makeShare({ maxDownloads: 4 });
+  const open = await makeShare({});
+  const [limitedResults, openResults] = await Promise.all([burst(four.href, 10), burst(open.href, 10)]);
+  assert.deepEqual(tally(limitedResults), { served: 4, limited: 6, other: 0 });
+  assert.equal(four.row().download_count, 4);
+  // An unlimited link always serves. Its count is statistics: a request may give up claiming after
+  // 5 lost races, but each lost race means another download was counted, so at least 5 are.
+  assert.deepEqual(tally(openResults), { served: 10, limited: 0, other: 0 });
+  const counted = open.row().download_count;
+  assert.ok(counted >= 5 && counted <= 10, `unlimited link counted ${counted} of 10`);
+  // Uncontended downloads are each counted exactly once.
+  assert.deepEqual(tally(await burst(open.href, 1)), { served: 1, limited: 0, other: 0 });
+  assert.deepEqual(tally(await burst(open.href, 1)), { served: 1, limited: 0, other: 0 });
+  assert.equal(open.row().download_count, counted + 2);
+
+  // Wrong or missing passwords in parallel are 401 and use up nothing; then a correct burst on a
+  // 2-download link serves exactly 2.
+  const guarded = await makeShare({ maxDownloads: 2, password: "burst-secret" });
+  const wrong = [...(await burst(guarded.href, 3, "&password=nope")), ...(await burst(guarded.href, 2))];
+  assert.deepEqual(wrong.map((r) => r.status), [401, 401, 401, 401, 401]);
+  assert.equal(guarded.row().download_count, 0);
+  assert.deepEqual(tally(await burst(guarded.href, 5, "&password=burst-secret")), { served: 2, limited: 3, other: 0 });
+  assert.equal(guarded.row().download_count, 2);
+
+  // The limits held per link: the 3-download link is still exhausted after the other bursts.
+  assert.deepEqual(tally(await burst(three.href, 1)), { served: 0, limited: 1, other: 0 });
+  assert.equal(three.row().download_count, 3);
+});
+
+/**
+ * Boots the Supabase Drive edge function under Deno against an in-process mock of the Cumulus ID
+ * issuer, PostgREST and S3. The function always listens on :8000, so every test that uses this
+ * helper lives in this file (node:test runs tests within one file one after another).
+ */
+test("hosted Drive refuses a share link revoked between the read and the download claim", async (t) => {
+  const { state, tokenFor, call, drive, logs } = await startHostedDrive(t);
+  const ada = await tokenFor(ADA);
+  const put = await call("PUT", "/v1/objects/drive/race.txt", ada, "drive.write", Buffer.from("race"), {
+    "content-type": "text/plain",
+  });
+  assert.equal(put.status, 200, `${put.text}\n${logs()}`);
+  async function makeShare(options) {
+    const made = await call("POST", "/v1/shares", ada, "drive.share", Buffer.from(JSON.stringify({
+      bucket: "drive",
+      key: "race.txt",
+      ttlSeconds: 120,
+      ...options,
+    })), { "content-type": "application/json" });
+    assert.equal(made.status, 201, `${made.text}\n${logs()}`);
+    const link = new URL(JSON.parse(made.text).url);
+    const id = link.searchParams.get("shareId");
+    return { href: `${drive}${link.pathname}${link.search}`, row: () => state.shares.find((row) => row.id === id) };
+  }
+  // Lands a revoke on the share just before the function's download-count compare-and-set, i.e.
+  // after it has already read the share as valid.
+  function revokeBeforeClaim(share) {
+    state.beforePatch = (table, url) => {
+      if (table !== "shares" || !url.searchParams.has("download_count")) return;
+      share.row().revoked_at = new Date().toISOString();
+      state.beforePatch = null;
+    };
+  }
+
+  for (const options of [{ maxDownloads: 3 }, {}]) {
+    const share = await makeShare(options);
+    revokeBeforeClaim(share);
+    const response = await fetch(share.href);
+    const body = await response.text();
+    assert.equal(response.status, 403, `${JSON.stringify(options)}: ${body}\n${logs()}`);
+    assert.equal(JSON.parse(body).error.code, "AccessDenied");
+    assert.equal(body.includes("race"), false, "no file bytes after a revoke");
+    assert.equal(share.row().download_count, 0, "a refused download is not counted");
+    assert.equal(state.beforePatch, null, "the revoke landed mid-request");
+    // Later requests see the revoke at the first read.
+    const again = await fetch(share.href);
+    assert.equal(again.status, 403);
+    assert.equal((await again.json()).error.code, "AccessDenied");
+  }
+
+  // Control: without a revoke the same kind of link still serves and counts.
+  const live = await makeShare({ maxDownloads: 1 });
+  const ok = await fetch(live.href);
+  assert.equal(ok.status, 200);
+  assert.equal(await ok.text(), "race");
+  assert.equal(live.row().download_count, 1);
+});
+
+async function startHostedDrive(t) {
   const { publicKey, privateKey } = await generateKeyPair("ES256");
   const jwk = { ...(await exportJWK(publicKey)), kid: "k1", alg: "ES256", use: "sig" };
   const state = { tenants: [], objects: [], versions: [], shares: [], grants: [], activity: [], blobs: new Map() };
@@ -68,6 +276,9 @@ test("hosted Drive keeps versions, grants a Cumulus ID, and limits a password sh
       res.end();
       return;
     }
+    // Test hook: runs just before a PATCH is applied, so a test can land a concurrent change
+    // (a revoke) between the function's read and its compare-and-set.
+    if (req.method === "PATCH" && state.beforePatch) await state.beforePatch(table, url);
     const matched = rows.filter((row) => matches(row, url.searchParams));
     if (req.method === "GET") {
       const ordered = orderRows(matched, url.searchParams.get("order"));
@@ -111,8 +322,9 @@ test("hosted Drive keeps versions, grants a Cumulus ID, and limits a password sh
     tokens.set(token, sub);
     return token;
   }
-  const ada = await tokenFor(ADA);
-  const bob = await tokenFor(BOB);
+  // The previous test's function was SIGKILLed; wait until :8000 is free so /healthz below cannot
+  // be answered by the old process.
+  await waitForPortFree("http://127.0.0.1:8000/healthz");
   const child = spawn(
     "npx",
     ["--yes", "deno@2.9.6", "run", "--allow-net", "--allow-env", "--no-lock", "supabase/functions/drive/index.ts"],
@@ -170,81 +382,9 @@ test("hosted Drive keeps versions, grants a Cumulus ID, and limits a password sh
     const raw = Buffer.from(await response.arrayBuffer());
     return { status: response.status, raw, text: raw.toString("utf8") };
   }
+  return { state, tokenFor, call, drive, logs: () => logs };
 
-  const first = await call("PUT", "/v1/objects/drive/hello.txt", ada, "drive.write", Buffer.from("one"), {
-    "content-type": "text/plain",
-    "x-cumulus-preview-class": "text",
-  });
-  assert.equal(first.status, 200, `${first.text}\n${logs}`);
-  const read = await call("GET", "/v1/objects/drive/hello.txt", ada, "drive.read");
-  assert.equal(read.text, "one");
-  const hidden = await call("GET", "/v1/objects/drive/hello.txt", bob, "drive.read");
-  assert.equal(hidden.status, 404);
-
-  const second = await call("PUT", "/v1/objects/drive/hello.txt", ada, "drive.write", Buffer.from("two"), {
-    "content-type": "text/plain",
-    "x-cumulus-keep-version": "1",
-  });
-  assert.equal(second.status, 200, `${second.text}\n${logs}`);
-  const current = await call("GET", "/v1/objects/drive/hello.txt", ada, "drive.read");
-  assert.equal(current.text, "two");
-  const usage = await call("GET", "/v1/usage", ada, "drive.read");
-  assert.equal(JSON.parse(usage.text).usedBytes, 3);
-  const history = await call("POST", "/v1/parity", ada, "drive.write", Buffer.from(JSON.stringify({
-    op: "versions",
-    bucket: "drive",
-    key: "hello.txt",
-  })), { "content-type": "application/json" });
-  assert.equal(history.status, 200, history.text);
-  const versions = JSON.parse(history.text).versions;
-  assert.equal(versions.length, 1);
-  const restored = await call("POST", "/v1/parity", ada, "drive.write", Buffer.from(JSON.stringify({
-    op: "restore-version",
-    bucket: "drive",
-    key: "hello.txt",
-    versionId: versions[0].id,
-  })), { "content-type": "application/json" });
-  assert.equal(restored.status, 200, `${restored.text}\n${logs}`);
-  const rolled = await call("GET", "/v1/objects/drive/hello.txt", ada, "drive.read");
-  assert.equal(rolled.text, "one");
-
-  const invite = await call("POST", "/v1/parity", ada, "drive.write", Buffer.from(JSON.stringify({
-    op: "invite",
-    bucket: "drive",
-    key: "hello.txt",
-    cid: BOB,
-    role: "viewer",
-  })), { "content-type": "application/json" });
-  assert.equal(invite.status, 201, `${invite.text}\n${logs}`);
-  const shared = await call("GET", "/v1/objects/drive/hello.txt", bob, "drive.read");
-  assert.equal(shared.status, 200, shared.text);
-  assert.equal(shared.text, "one");
-
-  const share = await call("POST", "/v1/shares", ada, "drive.share", Buffer.from(JSON.stringify({
-    bucket: "drive",
-    key: "hello.txt",
-    ttlSeconds: 60,
-    password: "share-secret",
-    maxDownloads: 1,
-  })), { "content-type": "application/json" });
-  assert.equal(share.status, 201, share.text);
-  const link = new URL(JSON.parse(share.text).url);
-  assert.equal(link.host, "drive.cumuluscloud.app");
-  const denied = await fetch(`${drive}${link.pathname}${link.search}`);
-  assert.equal(denied.status, 401);
-  const opened = await fetch(`${drive}${link.pathname}${link.search}&password=share-secret`);
-  assert.equal(opened.status, 200);
-  assert.equal(await opened.text(), "one");
-  const limited = await fetch(`${drive}${link.pathname}${link.search}&password=share-secret`);
-  assert.equal(limited.status, 403);
-  assert.equal((await limited.json()).error.code, "DownloadLimit");
-  assert.equal(state.shares[0].download_count, 1, "only the served download is counted");
-
-  const removed = await call("DELETE", "/v1/objects/drive/hello.txt", ada, "drive.write");
-  assert.equal(removed.status, 204, removed.text);
-  const after = await call("GET", "/v1/usage", ada, "drive.read");
-  assert.equal(JSON.parse(after.text).usedBytes, 0, logs);
-});
+}
 
 function matches(row, params) {
   for (const [key, value] of params) {
@@ -290,4 +430,17 @@ async function waitFor(url, child) {
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
   throw new Error("Drive function did not answer /healthz");
+}
+
+async function waitForPortFree(url) {
+  const started = Date.now();
+  while (Date.now() - started < 10_000) {
+    try {
+      await fetch(url, { signal: AbortSignal.timeout(500) });
+    } catch {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`${url} is still answering; another Drive function holds the port`);
 }

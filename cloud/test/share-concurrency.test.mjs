@@ -91,3 +91,41 @@ test("concurrent wrong-password requests do not use up a limited link", async (t
   assert.deepEqual(right.map((r) => r.status).sort(), [200, 200, 403, 403, 403]);
   assert.equal((await countFor(locked.shareId)).count, 2);
 });
+
+test("a link revoked between the share read and the download claim is refused and not counted", async (t) => {
+  const { fx, share, countFor, burst } = await setup(t);
+  const db = fx.app.drive.db;
+  const query = db.query;
+  // Lands a revoke just before the counting update, after openShare has read the share as valid.
+  let revokeNext = null;
+  db.query = async (sql, params) => {
+    if (revokeNext && /^update shares set download_count/.test(sql)) {
+      const id = revokeNext;
+      revokeNext = null;
+      await query("update shares set revoked_at = $2 where id = $1", [id, new Date().toISOString()]);
+    }
+    return query(sql, params);
+  };
+  t.after(() => {
+    db.query = query;
+  });
+
+  for (const options of [{ maxDownloads: 3 }, {}]) {
+    const link = await share(options);
+    revokeNext = link.shareId;
+    const [refused] = await burst(link.url, 1);
+    assert.equal(revokeNext, null, "the revoke landed mid-request");
+    assert.equal(refused.status, 403, refused.body.toString("utf8"));
+    assert.equal(JSON.parse(refused.body.toString("utf8")).error.code, "AccessDenied");
+    assert.equal(refused.body.toString("utf8").includes("payload"), false);
+    assert.equal((await countFor(link.shareId)).count, 0);
+  }
+
+  // An exhausted (not revoked) link still reports DownloadLimit.
+  const one = await share({ maxDownloads: 1 });
+  const results = await burst(one.url, 3);
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 403, 403]);
+  for (const r of results.filter((x) => x.status === 403)) {
+    assert.equal(JSON.parse(r.body.toString("utf8")).error.code, "DownloadLimit");
+  }
+});
