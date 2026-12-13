@@ -568,8 +568,8 @@ export function createHandler(drive, options) {
     } catch (error) {
       status = error instanceof HttpError ? error.status : 500;
       if (error instanceof HttpError && error.quota) metrics?.quotaDenied();
-      if (!(error instanceof HttpError) || error.status === 401) metrics?.authFailure();
-      if (!(error instanceof HttpError)) {
+      if (status === 401) metrics?.authFailure();
+      if (status >= 500) {
         log("error", "drive error", applyGeoHook({ err: error.message }, requestHint(req), options.geo));
       }
       if (!res.headersSent) {

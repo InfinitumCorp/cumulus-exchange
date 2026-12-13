@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from "npm:jose@6.2.9";
-import { CID, CidError, cidAudiences, cidIssuer, cidJwksUrl, createCidVerifier } from "./cid.ts";
+import { CID, CidError, cidAudiences, cidIssuer, cidJwksUrl, createCidVerifier, guardKeys } from "./cid.ts";
 import { functionPath } from "./path.ts";
 import { newTenantRow } from "./tenant.ts";
 import { PARITY_READ_OPS, ParityError, SECURITY_REPORT, isShareId, purposeAllows, hashSharePassword, parseParity, parseShareOptions, sharePasswordLimiter, sharePasswordMatches, uploadMeta, viewFilter, type UploadMeta } from "./parity.ts";
@@ -62,7 +62,7 @@ const publicBase = (Deno.env.get("CUMULUS_PUBLIC_BASE_URL") ?? "https://drive.cu
 for (const value of [restUrl, s3Endpoint, jwksUrl, issuer]) refuseLive(value);
 const authMode = Deno.env.get("CUMULUS_AUTH_MODE") || "cid";
 if (authMode !== "cid" && authMode !== "supabase") throw new Error("CUMULUS_AUTH_MODE must be cid or supabase");
-const jwks = authMode === "supabase" && jwksUrl ? createRemoteJWKSet(new URL(jwksUrl)) : null;
+const jwks = authMode === "supabase" && jwksUrl ? guardKeys(createRemoteJWKSet(new URL(jwksUrl))) : null;
 const verifyCid = authMode === "cid" ? cidVerifier() : null;
 
 function cidVerifier() {
@@ -216,7 +216,8 @@ async function verify(req: Request): Promise<Principal> {
   try {
     // requiredClaims exp, as the Node verifier: a token with no expiry would be valid forever.
     payload = (await jwtVerify(token, jwks, { issuer, algorithms: ["ES256", "RS256"], requiredClaims: ["exp"] })).payload;
-  } catch {
+  } catch (error) {
+    if (error instanceof CidError) throw new ApiError(error.status, error.code, error.message);
     throw new ApiError(401, "InvalidToken", "Supabase token was rejected");
   }
   const sub = typeof payload.sub === "string" ? payload.sub : "";
