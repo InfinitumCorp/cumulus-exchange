@@ -5,12 +5,20 @@ import { HttpError } from "./errors.mjs";
 import { LIMITS } from "./limits.mjs";
 import { authenticate, requirePurpose } from "./auth.mjs";
 import { createEnvelope, sha256, signShare, verifyShare } from "./crypto.mjs";
-import { PARITY_READ_OPS, hashSharePassword, readGranted, runParity, sharePasswordMatches, uploadMeta } from "./parity.mjs";
+import {
+  PARITY_READ_OPS,
+  hashSharePassword,
+  readGranted,
+  runParity,
+  sharePasswordMatches,
+  uploadMeta,
+  assertBucket,
+  assertKey,
+} from "./parity.mjs";
 import { log } from "./log.mjs";
 import { corsHeaders } from "./config.mjs";
 import { applyGeoHook, requestHint } from "../../src/lib/geo/hook.mjs";
 
-const BUCKET = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
 const NAME = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
 const CID = /^cid_[a-z0-9_-]{1,64}$/;
 
@@ -18,24 +26,6 @@ function num(value) {
   const n = typeof value === "bigint" ? Number(value) : Number(value);
   if (!Number.isSafeInteger(n)) throw new Error("Integer out of range");
   return n;
-}
-
-function assertBucket(bucket) {
-  if (typeof bucket !== "string" || !BUCKET.test(bucket) || bucket.includes("..")) {
-    throw new HttpError(400, "InvalidBucketName", "Bucket name is not allowed");
-  }
-}
-
-function assertKey(key) {
-  if (typeof key !== "string" || key.length === 0 || key.length > 1024) {
-    throw new HttpError(400, "InvalidObjectName", "Object key is empty or too long");
-  }
-  if (key.includes("\0") || key.includes("\\") || key.startsWith("/")) {
-    throw new HttpError(400, "InvalidObjectName", "Object key is not allowed");
-  }
-  if (key.split("/").some((part) => part === "" || part === "." || part === "..")) {
-    throw new HttpError(400, "InvalidObjectName", "Object key is not allowed");
-  }
 }
 
 function newId(prefix) {

@@ -27,6 +27,26 @@ export function sharePasswordMatches(password, stored) {
   return timingSafeEqual(expected, key);
 }
 
+const BUCKET = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
+
+export function assertBucket(bucket) {
+  if (typeof bucket !== "string" || !BUCKET.test(bucket) || bucket.includes("..")) {
+    throw new HttpError(400, "InvalidBucketName", "Bucket name is not allowed");
+  }
+}
+
+export function assertKey(key) {
+  if (typeof key !== "string" || key.length === 0 || key.length > 1024) {
+    throw new HttpError(400, "InvalidObjectName", "Object key is empty or too long");
+  }
+  if (key.includes("\0") || key.includes("\\") || key.startsWith("/")) {
+    throw new HttpError(400, "InvalidObjectName", "Object key is not allowed");
+  }
+  if (key.split("/").some((part) => part === "" || part === "." || part === "..")) {
+    throw new HttpError(400, "InvalidObjectName", "Object key is not allowed");
+  }
+}
+
 const PREVIEW_CLASSES = ["image", "pdf", "text", "video", "note", "other"];
 const MEDIA = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$/;
 const SEALED = /^[A-Za-z0-9+/=_.:-]{1,2048}$/;
@@ -63,6 +83,10 @@ async function activity(drive, tenantId, action, objectKey) {
 /** Parity operations that only read. Every other operation changes data and must be a POST with parity.write. */
 export const PARITY_READ_OPS = new Set(["versions", "shared", "grants", "activity", "security"]);
 
+/** Operations on one file. Each needs a valid bucket and key. */
+const FILE_OPS = new Set(["trash", "restore", "star", "versions", "restore-version", "invite"]);
+const VERSION_ID = /^ver_[0-9a-f]{16}$/;
+
 /**
  * Extra Drive operations that sit beside the existing object API.
  * Unknown infrastructure stays explicit: mail delivery and device sync are not performed here.
@@ -71,6 +95,14 @@ export async function runParity(drive, tenant, payload) {
   const op = payload.op;
   const bucket = payload.bucket;
   const key = payload.key;
+  if (FILE_OPS.has(op)) {
+    // Same rules as the hosted Drive function. Each operation below then requires the file to exist.
+    assertBucket(bucket);
+    assertKey(key);
+    if (op === "restore-version" && !(typeof payload.versionId === "string" && VERSION_ID.test(payload.versionId))) {
+      throw new HttpError(400, "NoSuchVersion", "Version not found");
+    }
+  }
   if (op === "trash" || op === "restore" || op === "star") {
     const row = await drive.db.getObject(tenant.id, bucket, key);
     if (!row) throw new HttpError(404, "NoSuchKey", "Object not found");
@@ -92,6 +124,7 @@ export async function runParity(drive, tenant, payload) {
     return { status: 200, body: { ok: true } };
   }
   if (op === "versions") {
+    if (!(await drive.db.getObject(tenant.id, bucket, key))) throw new HttpError(404, "NoSuchKey", "Object not found");
     const rows = await drive.db.query(
       "select id, size_bytes, content_type, created_at from versions where tenant_id = $1 and bucket = $2 and object_key = $3 order by created_at desc",
       [tenant.id, bucket, key],
@@ -105,18 +138,18 @@ export async function runParity(drive, tenant, payload) {
     // Both rows are read inside the transaction that swaps them: an overwrite or a second restore
     // between an earlier read and the swap would keep a deleted or live blob as a "version".
     await drive.db.transaction(async (q) => {
-      const rows = await q(
-        "select * from versions where id = $1 and tenant_id = $2 and bucket = $3 and object_key = $4",
-        [payload.versionId, tenant.id, bucket, key],
-      );
-      const version = rows[0];
-      if (!version) throw new HttpError(404, "NoSuchVersion", "Version not found");
       const objects = await q(
         "select * from objects where tenant_id = $1 and bucket = $2 and object_key = $3",
         [tenant.id, bucket, key],
       );
       const current = objects[0];
       if (!current) throw new HttpError(404, "NoSuchKey", "Object not found");
+      const rows = await q(
+        "select * from versions where id = $1 and tenant_id = $2 and bucket = $3 and object_key = $4",
+        [payload.versionId, tenant.id, bucket, key],
+      );
+      const version = rows[0];
+      if (!version) throw new HttpError(404, "NoSuchVersion", "Version not found");
       await q(
         `insert into versions (id, tenant_id, bucket, object_key, size_bytes, blob_id, sha256, plaintext_sha256, content_type, envelope_json, created_at)
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
