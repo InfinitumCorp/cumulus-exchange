@@ -659,12 +659,25 @@ async function shared(req: Request, url: URL) {
   if (share.max_downloads != null && Number(share.download_count) >= Number(share.max_downloads)) {
     throw new ApiError(403, "DownloadLimit", "Share download limit was reached");
   }
-  const objects = await rest(serviceKey, serviceKey, `/objects?tenant_id=eq.${share.tenant_id}&bucket=eq.${encodeURIComponent(share.bucket)}&object_key=eq.${encodeURIComponent(share.object_key)}&select=blob_id,envelope_json,content_type,sha256,plaintext_sha256,trashed_at`);
   // A file in the trash stops serving its links; restoring it brings them back.
+  const readLive = async () => {
+    const rows = await rest(serviceKey, serviceKey, `/objects?tenant_id=eq.${share.tenant_id}&bucket=eq.${encodeURIComponent(share.bucket)}&object_key=eq.${encodeURIComponent(share.object_key)}&trashed_at=is.null&select=blob_id,envelope_json,content_type,sha256,plaintext_sha256`);
+    if (!rows?.[0]) throw new ApiError(404, "NoSuchKey", "Object not found");
+    return rows[0];
+  };
   // Checked before counting, so a refused request does not use up a download.
-  if (!objects?.[0] || objects[0].trashed_at) throw new ApiError(404, "NoSuchKey", "Object not found");
-  await countShareDownload(shareId, Number(share.download_count ?? 0), share.max_downloads == null ? null : Number(share.max_downloads));
-  return await plaintextResponse(share.tenant_id, objects[0]);
+  await readLive();
+  const claimed = await countShareDownload(shareId, Number(share.download_count ?? 0), share.max_downloads == null ? null : Number(share.max_downloads));
+  // Read again after the claim: the file may have been trashed or deleted in between, and the row
+  // served must be the current one (same order as cloud/src/drive.mjs openShare).
+  let row;
+  try {
+    row = await readLive();
+  } catch (error) {
+    if (claimed && error instanceof ApiError && error.code === "NoSuchKey") await refundShareDownload(shareId);
+    throw error;
+  }
+  return await plaintextResponse(share.tenant_id, row);
 }
 
 /**
@@ -672,9 +685,9 @@ async function shared(req: Request, url: URL) {
  * concurrent downloads cannot all pass a stale limit check, and none of them is lost. When another
  * download counted first, the count is read again and the claim retried: a busy link with room
  * left is not refused, and an unlimited link still counts every download. 403 DownloadLimit once
- * the limit is reached.
+ * the limit is reached. Returns whether this download was counted.
  */
-async function countShareDownload(shareId: string, seen: number, max: number | null) {
+async function countShareDownload(shareId: string, seen: number, max: number | null): Promise<boolean> {
   const at = `/shares?id=eq.${encodeURIComponent(shareId)}`;
   for (let attempt = 0; attempt < 5; attempt++) {
     if (max != null && seen >= max) throw new ApiError(403, "DownloadLimit", "Share download limit was reached");
@@ -685,7 +698,7 @@ async function countShareDownload(shareId: string, seen: number, max: number | n
       headers: { prefer: "return=representation" },
       body: JSON.stringify({ download_count: seen + 1 }),
     });
-    if (Array.isArray(claimed) && claimed.length > 0) return;
+    if (Array.isArray(claimed) && claimed.length > 0) return true;
     const now = await rest(serviceKey, serviceKey, `${at}&select=download_count,revoked_at`);
     if (!now?.[0] || now[0].revoked_at) throw new ApiError(403, "AccessDenied", "Share link is not valid");
     seen = Number(now[0].download_count ?? 0);
@@ -693,6 +706,26 @@ async function countShareDownload(shareId: string, seen: number, max: number | n
   // Still contended after several tries: a limited link refuses rather than over-serve; an
   // unlimited one serves the file (the count is statistics only).
   if (max != null) throw new ApiError(403, "DownloadLimit", "Share download limit was reached");
+  return false;
+}
+
+/**
+ * Gives back a claimed download that was never served. A compare-and-set like the claim; if it
+ * keeps losing, the download stays counted, which can only make a limit stricter.
+ */
+async function refundShareDownload(shareId: string) {
+  const at = `/shares?id=eq.${encodeURIComponent(shareId)}`;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const now = await rest(serviceKey, serviceKey, `${at}&select=download_count`);
+    const count = Number(now?.[0]?.download_count ?? 0);
+    if (count <= 0) return;
+    const done = await rest(serviceKey, serviceKey, `${at}&download_count=eq.${count}`, {
+      method: "PATCH",
+      headers: { prefer: "return=representation" },
+      body: JSON.stringify({ download_count: count - 1 }),
+    });
+    if (Array.isArray(done) && done.length > 0) return;
+  }
 }
 
 async function plaintextResponse(tenantId: string, row: { blob_id: string; envelope_json: string; content_type: string; sha256: string; plaintext_sha256: string }) {
