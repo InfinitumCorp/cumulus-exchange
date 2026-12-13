@@ -32,6 +32,7 @@ export function isShareId(value: unknown): value is string {
 export const PREVIEW_CLASSES = ["image", "pdf", "text", "video", "note", "other"];
 export const VIEWS = ["active", "trash", "starred", "photos"];
 const VERSION_ID = /^ver_[a-f0-9]{16}$/;
+const GRANT_ID = /^gr_[a-f0-9]{16}$/;
 
 /** PostgREST filters for a list view. Unknown views fall back to active files. */
 export function viewFilter(view: string | null): string {
@@ -74,6 +75,8 @@ export type ParityRequest =
   | { op: "activity" }
   | { op: "security" }
   | { op: "shared" }
+  | { op: "grants" }
+  | { op: "revoke-invite"; id: string }
   | { op: "invite"; bucket: string; key: string; cid: string; role: "viewer" | "editor" };
 
 export class ParityError extends Error {
@@ -170,7 +173,12 @@ export function parseParity(method: string, query: URLSearchParams, body: Record
     if (op === "activity" || op === "security") return { op };
     throw new ParityError(404, "NotFound", "Unknown parity operation");
   }
-  if (op === "activity" || op === "security" || op === "shared") return { op };
+  if (op === "activity" || op === "security" || op === "shared" || op === "grants") return { op };
+  if (op === "revoke-invite") {
+    const id = text(body?.id);
+    if (!GRANT_ID.test(id)) throw new ParityError(404, "NoSuchGrant", "Invite not found");
+    return { op, id };
+  }
   const bucket = text(body?.bucket);
   const key = text(body?.key);
   if (op === "invite") {

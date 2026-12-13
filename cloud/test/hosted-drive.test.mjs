@@ -499,6 +499,35 @@ test("hosted Drive leaves no share link or grant behind a file deleted while it 
   }
 });
 
+test("hosted Drive lets the owner list and revoke Cumulus ID invites", async (t) => {
+  const { tokenFor, call, logs } = await startHostedDrive(t);
+  const ada = await tokenFor(ADA);
+  const bob = await tokenFor(BOB);
+  const json = { "content-type": "application/json" };
+  const parity = (token, body, purpose = "drive.write") => call("POST", "/v1/parity", token, purpose, JSON.stringify(body), json);
+  const put = await call("PUT", "/v1/objects/drive/a.txt", ada, "drive.write", Buffer.from("1"), { "content-type": "text/plain" });
+  assert.equal(put.status, 200, `${put.text}\n${logs()}`);
+  const invite = { op: "invite", bucket: "drive", key: "a.txt", cid: BOB, role: "viewer" };
+  const first = await parity(ada, invite);
+  assert.equal(first.status, 201, `${first.text}\n${logs()}`);
+  assert.equal((await parity(ada, invite)).status, 201);
+  const listed = JSON.parse((await parity(ada, { op: "grants" }, "drive.read")).text).grants;
+  assert.equal(listed.length, 2);
+  assert.equal(listed[0].grantee_cid, BOB);
+  const { id } = JSON.parse(first.text);
+
+  assert.equal((await parity(ada, { op: "revoke-invite", id }, "drive.read")).status, 403);
+  const stranger = await parity(bob, { op: "revoke-invite", id });
+  assert.equal(stranger.status, 404, stranger.text);
+  assert.equal((await call("GET", "/v1/objects/drive/a.txt", bob, "drive.read")).status, 200);
+
+  const revoked = await parity(ada, { op: "revoke-invite", id });
+  assert.equal(revoked.status, 200, `${revoked.text}\n${logs()}`);
+  assert.equal((await call("GET", "/v1/objects/drive/a.txt", bob, "drive.read")).status, 404);
+  assert.deepEqual(JSON.parse((await parity(bob, { op: "shared" })).text).grants, []);
+  assert.deepEqual(JSON.parse((await parity(ada, { op: "grants" })).text).grants, []);
+});
+
 async function startHostedDrive(t) {
   const { publicKey, privateKey } = await generateKeyPair("ES256");
   const jwk = { ...(await exportJWK(publicKey)), kid: "k1", alg: "ES256", use: "sig" };

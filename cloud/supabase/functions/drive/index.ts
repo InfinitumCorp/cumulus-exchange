@@ -561,7 +561,7 @@ async function parity(principal: Principal, req: Request, url: URL) {
     if (error instanceof ParityError) throw new ApiError(error.status, error.code, error.message);
     throw error;
   }
-  const reading = call.op === "activity" || call.op === "security" || call.op === "versions" || call.op === "shared";
+  const reading = call.op === "activity" || call.op === "security" || call.op === "versions" || call.op === "shared" || call.op === "grants";
   requirePurpose(principal, reading ? "parity.read" : "parity.write");
   if (call.op === "security") return json(200, SECURITY_REPORT);
   const owner = await tenant(principal);
@@ -578,6 +578,15 @@ async function parity(principal: Principal, req: Request, url: URL) {
       for (const row of rows ?? []) trashed.add(`${tenantId}\n${row.bucket}\n${row.object_key}`);
     }
     return json(200, { grants: grants.filter((g) => !trashed.has(`${g.tenant_id}\n${g.bucket}\n${g.object_key}`)) });
+  }
+  if (call.op === "grants") {
+    // The owner's live invites, so each one can be withdrawn (see cloud/src/parity.mjs).
+    const grants = await rest(principal.db.token, principal.db.key, `/grants?tenant_id=eq.${owner.id}&revoked_at=is.null&select=id,bucket,object_key,grantee_cid,role,created_at&order=created_at.desc`);
+    return json(200, { grants: grants ?? [] });
+  }
+  if (call.op === "revoke-invite") {
+    await revokeInvite(principal, owner.id, call.id);
+    return json(200, { ok: true });
   }
   assertBucket(call.bucket);
   assertKey(call.key);
@@ -629,6 +638,23 @@ async function parity(principal: Principal, req: Request, url: URL) {
   });
   await activity(principal, owner.id, call.op === "star" ? (call.starred ? "star" : "unstar") : call.op, call.key);
   return json(200, { ok: true });
+}
+
+/**
+ * Withdraws an invite, together with every other invite of the same person to the same file: a
+ * second one would otherwise keep the access the owner just withdrew.
+ */
+async function revokeInvite(principal: Principal, tenantId: string, grantId: string) {
+  const { token, key } = principal.db;
+  const rows = await rest(token, key, `/grants?id=eq.${grantId}&tenant_id=eq.${tenantId}&select=bucket,object_key,grantee_cid`);
+  const grant = rows?.[0];
+  if (!grant) throw new ApiError(404, "NoSuchGrant", "Invite not found");
+  const match = `tenant_id=eq.${tenantId}&bucket=eq.${encodeURIComponent(grant.bucket)}&object_key=eq.${encodeURIComponent(grant.object_key)}&grantee_cid=eq.${encodeURIComponent(grant.grantee_cid)}`;
+  await rest(token, key, `/grants?${match}&revoked_at=is.null`, {
+    method: "PATCH",
+    headers: { prefer: "return=minimal" },
+    body: JSON.stringify({ revoked_at: new Date().toISOString() }),
+  });
 }
 
 type ObjectBytes = { size_bytes: number | string; blob_id: string; sha256: string; plaintext_sha256: string; content_type: string; envelope_json: string; created_at: string };
