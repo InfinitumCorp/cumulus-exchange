@@ -669,15 +669,16 @@ async function shared(req: Request, url: URL) {
   await readLive();
   const claimed = await countShareDownload(shareId, Number(share.download_count ?? 0), share.max_downloads == null ? null : Number(share.max_downloads));
   // Read again after the claim: the file may have been trashed or deleted in between, and the row
-  // served must be the current one (same order as cloud/src/drive.mjs openShare).
-  let row;
+  // served must be the current one (same order as cloud/src/drive.mjs openShare). The response
+  // is built in full before it is returned, so any failure here (file gone, storage down,
+  // checksum or decryption error) served no byte and the claimed download is given back.
   try {
-    row = await readLive();
+    return await plaintextResponse(share.tenant_id, await readLive());
   } catch (error) {
-    if (claimed && error instanceof ApiError && error.code === "NoSuchKey") await refundShareDownload(shareId);
+    // A failed refund must not hide why the download failed; the link just stays stricter.
+    if (claimed) await refundShareDownload(shareId).catch(() => undefined);
     throw error;
   }
-  return await plaintextResponse(share.tenant_id, row);
 }
 
 /**

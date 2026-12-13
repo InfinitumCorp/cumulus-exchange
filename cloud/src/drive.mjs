@@ -378,13 +378,15 @@ export function createDrive(options) {
       throw new HttpError(403, "DownloadLimit", "Share download limit was reached");
     }
     // The file can be trashed or deleted between the check above and the claim. Read it again
-    // refusing trashed rows, and hand the claimed download back if it is no longer servable.
+    // refusing trashed rows. Any failure here (file gone, storage down, checksum or decryption
+    // error) means no byte was served, so the claimed download is given back.
     try {
       return await readObject(share.tenant_id, share.bucket, share.object_key, { skipTrashed: true });
     } catch (error) {
-      if (error instanceof HttpError && error.code === "NoSuchKey") {
-        await db.query("update shares set download_count = download_count - 1 where id = $1 and download_count > 0", [share.id]);
-      }
+      // A failed refund must not hide why the download failed; the link just stays stricter.
+      await db
+        .query("update shares set download_count = download_count - 1 where id = $1 and download_count > 0", [share.id])
+        .catch(() => undefined);
       throw error;
     }
   }
