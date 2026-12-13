@@ -211,9 +211,10 @@ export function createDrive(options) {
     return { size: plaintext.length, sha256: sha256(plaintext) };
   }
 
-  async function readObject(tenantId, bucket, objectKey) {
+  /** @param {{ skipTrashed?: boolean }} [opts] skipTrashed: a trashed object reads as missing. */
+  async function readObject(tenantId, bucket, objectKey, opts = {}) {
     const row = await db.getObject(tenantId, bucket, objectKey);
-    if (!row) throw new HttpError(404, "NoSuchKey", "Object not found");
+    if (!row || (opts.skipTrashed && row.trashed_at)) throw new HttpError(404, "NoSuchKey", "Object not found");
     const ciphertext = await storage.get(tenantId, row.blob_id);
     if (sha256(ciphertext) !== row.sha256) {
       throw new HttpError(500, "ChecksumMismatch", "Stored bytes failed the checksum");
@@ -376,7 +377,16 @@ export function createDrive(options) {
       if (!current[0] || current[0].revoked_at) throw new HttpError(403, "AccessDenied", "Share link is not valid");
       throw new HttpError(403, "DownloadLimit", "Share download limit was reached");
     }
-    return readObject(share.tenant_id, share.bucket, share.object_key);
+    // The file can be trashed or deleted between the check above and the claim. Read it again
+    // refusing trashed rows, and hand the claimed download back if it is no longer servable.
+    try {
+      return await readObject(share.tenant_id, share.bucket, share.object_key, { skipTrashed: true });
+    } catch (error) {
+      if (error instanceof HttpError && error.code === "NoSuchKey") {
+        await db.query("update shares set download_count = download_count - 1 where id = $1 and download_count > 0", [share.id]);
+      }
+      throw error;
+    }
   }
 
   return {
