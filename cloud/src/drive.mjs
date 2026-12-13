@@ -213,9 +213,26 @@ export function createDrive(options) {
 
   /** @param {{ skipTrashed?: boolean }} [opts] skipTrashed: a trashed object reads as missing. */
   async function readObject(tenantId, bucket, objectKey, opts = {}) {
-    const row = await db.getObject(tenantId, bucket, objectKey);
-    if (!row || (opts.skipTrashed && row.trashed_at)) throw new HttpError(404, "NoSuchKey", "Object not found");
-    const ciphertext = await storage.get(tenantId, row.blob_id);
+    const liveRow = async () => {
+      const found = await db.getObject(tenantId, bucket, objectKey);
+      if (!found || (opts.skipTrashed && found.trashed_at)) throw new HttpError(404, "NoSuchKey", "Object not found");
+      return found;
+    };
+    let row = await liveRow();
+    let ciphertext;
+    // An overwrite or delete can remove the blob between reading the row and reading its bytes.
+    // When the row has moved on, serve what it points at now (a deleted file is a 404).
+    for (let attempt = 1; ; attempt++) {
+      try {
+        ciphertext = await storage.get(tenantId, row.blob_id);
+        break;
+      } catch (error) {
+        if (attempt >= 5) throw error;
+        const latest = await liveRow();
+        if (latest.blob_id === row.blob_id) throw error;
+        row = latest;
+      }
+    }
     if (sha256(ciphertext) !== row.sha256) {
       throw new HttpError(500, "ChecksumMismatch", "Stored bytes failed the checksum");
     }
@@ -391,9 +408,12 @@ export function createDrive(options) {
       return await readObject(share.tenant_id, share.bucket, share.object_key, { skipTrashed: true });
     } catch (error) {
       // A failed refund must not hide why the download failed; the link just stays stricter.
-      await db
-        .query("update shares set download_count = download_count - 1 where id = $1 and download_count > 0", [share.id])
-        .catch(() => undefined);
+      // try/catch, not .catch(): the SQLite query is synchronous and returns no promise.
+      try {
+        await db.query("update shares set download_count = download_count - 1 where id = $1 and download_count > 0", [share.id]);
+      } catch {
+        // Keep the download error.
+      }
       throw error;
     }
   }

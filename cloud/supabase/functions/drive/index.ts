@@ -402,7 +402,9 @@ async function download(principal: Principal, bucket: string, key: string) {
   assertKey(key);
   const owner = await tenant(principal);
   const rows = await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=blob_id,envelope_json,content_type,sha256,plaintext_sha256`);
-  if (rows?.[0]) return await plaintextResponse(owner.id, rows[0]);
+  const own = await serveCurrent(owner.id, async () => (rows?.[0] ? rows[0] : undefined), async () =>
+    (await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=blob_id,envelope_json,content_type,sha256,plaintext_sha256`))?.[0]);
+  if (own) return own;
   // One person can hold grants on the same bucket/key from several owners: serve the newest grant
   // whose file is still live, not whichever came first (that owner may have trashed or removed it).
   const grants = ((await rest(
@@ -411,12 +413,13 @@ async function download(principal: Principal, bucket: string, key: string) {
     `/grants?grantee_cid=eq.${encodeURIComponent(principal.cid)}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&revoked_at=is.null&select=tenant_id&order=created_at.desc&limit=50`,
   )) ?? []) as { tenant_id: string }[];
   for (const tenantId of new Set(grants.map((grant) => grant.tenant_id))) {
-    const sharedRows = await rest(
+    const readShared = async () => (await rest(
       serviceKey,
       serviceKey,
       `/objects?tenant_id=eq.${encodeURIComponent(tenantId)}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&trashed_at=is.null&select=blob_id,envelope_json,content_type,sha256,plaintext_sha256`,
-    );
-    if (sharedRows?.[0]) return await plaintextResponse(tenantId, sharedRows[0]);
+    ))?.[0];
+    const served = await serveCurrent(tenantId, readShared);
+    if (served) return served;
   }
   throw new ApiError(404, "NoSuchKey", "Object not found");
 }
@@ -771,7 +774,9 @@ async function shared(req: Request, url: URL) {
   // is built in full before it is returned, so any failure here (file gone, storage down,
   // checksum or decryption error) served no byte and the claimed download is given back.
   try {
-    return await plaintextResponse(share.tenant_id, await readLive());
+    const served = await serveCurrent(share.tenant_id, readLive);
+    if (!served) throw new ApiError(404, "NoSuchKey", "Object not found");
+    return served;
   } catch (error) {
     // A failed refund must not hide why the download failed; the link just stays stricter.
     if (claimed) await refundShareDownload(shareId).catch(() => undefined);
@@ -827,7 +832,30 @@ async function refundShareDownload(shareId: string) {
   }
 }
 
-async function plaintextResponse(tenantId: string, row: { blob_id: string; envelope_json: string; content_type: string; sha256: string; plaintext_sha256: string }) {
+type StoredRow = { blob_id: string; envelope_json: string; content_type: string; sha256: string; plaintext_sha256: string };
+
+/**
+ * Serves the file a row points at, or null when there is no row. An overwrite or delete can remove
+ * the blob between reading the row and reading its bytes; when the row has moved on, serve what it
+ * points at now. Same rule as readObject in cloud/src/drive.mjs. `first` is the initial read when
+ * it differs from `read` (the row was already fetched).
+ */
+async function serveCurrent(tenantId: string, first: () => Promise<StoredRow | undefined>, read = first): Promise<Response | null> {
+  let row = await first();
+  for (let attempt = 1; row; attempt++) {
+    try {
+      return await plaintextResponse(tenantId, row);
+    } catch (error) {
+      if (attempt >= 5) throw error;
+      const latest = await read();
+      if (latest && latest.blob_id === row.blob_id) throw error;
+      row = latest;
+    }
+  }
+  return null;
+}
+
+async function plaintextResponse(tenantId: string, row: StoredRow) {
   const ciphertext = await s3("GET", `tenants/${tenantId}/${row.blob_id}`);
   if ((await sha256(ciphertext)) !== row.sha256) throw new ApiError(500, "ChecksumMismatch", "Stored bytes failed the checksum");
   const envelope = JSON.parse(row.envelope_json);

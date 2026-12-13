@@ -244,6 +244,58 @@ test("hosted Drive gives a share download back when the stored bytes cannot be r
   }
 });
 
+test("hosted Drive serves the current file when an overwrite or delete lands mid-download", async (t) => {
+  const { state, tokenFor, call, drive, logs } = await startHostedDrive(t);
+  const ada = await tokenFor(ADA);
+  const bob = await tokenFor(BOB);
+  const put = async (text) => {
+    const res = await call("PUT", "/v1/objects/drive/moving.txt", ada, "drive.write", Buffer.from(text), { "content-type": "text/plain" });
+    assert.equal(res.status, 200, `${res.text}\n${logs()}`);
+  };
+  await put("v0");
+  const json = { "content-type": "application/json" };
+  const invite = await call("POST", "/v1/parity", ada, "drive.write", Buffer.from(JSON.stringify({ op: "invite", bucket: "drive", key: "moving.txt", cid: BOB, role: "viewer" })), json);
+  assert.equal(invite.status, 201, invite.text);
+  const made = await call("POST", "/v1/shares", ada, "drive.share", Buffer.from(JSON.stringify({ bucket: "drive", key: "moving.txt", ttlSeconds: 120, maxDownloads: 4 })), json);
+  assert.equal(made.status, 201, made.text);
+  const link = new URL(JSON.parse(made.text).url);
+  const count = () => state.shares[0].download_count;
+
+  /** Runs `change` after the function has read the row and before it reads the blob. */
+  const during = (change) => {
+    state.beforeBlobGet = async () => {
+      state.beforeBlobGet = null;
+      await change();
+    };
+  };
+  const readers = {
+    owner: () => call("GET", "/v1/objects/drive/moving.txt", ada, "drive.read"),
+    grantee: () => call("GET", "/v1/objects/drive/moving.txt", bob, "drive.read"),
+    link: async () => {
+      const response = await fetch(`${drive}${link.pathname}${link.search}`);
+      return { status: response.status, text: await response.text() };
+    },
+  };
+  let version = 0;
+  for (const [name, read] of Object.entries(readers)) {
+    const next = `v${++version}`;
+    during(() => put(next));
+    const res = await read();
+    assert.equal(res.status, 200, `${name}: ${res.text}\n${logs()}`);
+    assert.equal(res.text, next, name);
+    assert.equal(state.beforeBlobGet, null, "the overwrite landed mid-request");
+  }
+  assert.equal(count(), 1);
+
+  during(async () => {
+    const res = await call("DELETE", "/v1/objects/drive/moving.txt", ada, "drive.write");
+    assert.equal(res.status, 204, res.text);
+  });
+  const gone = await readers.link();
+  assert.equal(gone.status, 404, `${gone.text}\n${logs()}`);
+  assert.equal(JSON.parse(gone.text).error.code, "NoSuchKey");
+});
+
 /**
  * Boots the Supabase Drive edge function under Deno against an in-process mock of the Cumulus ID
  * issuer, PostgREST and S3. The function always listens on :8000, so every test that uses this
@@ -580,6 +632,8 @@ async function startHostedDrive(t) {
       if (req.method === "GET") {
         // Test hook: answer a blob read with a storage error or altered bytes.
         if (state.blobFault === "error") return send(res, 500, "");
+        // Test hook: runs before a blob is looked up, i.e. after the function has read the row.
+        if (state.beforeBlobGet) await state.beforeBlobGet();
         if (state.blobFault === "corrupt") return send(res, 200, "not the stored ciphertext");
         const body = state.blobs.get(url.pathname);
         if (!body) return send(res, 404, "");

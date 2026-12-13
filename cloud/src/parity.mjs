@@ -256,9 +256,11 @@ export async function readGranted(drive, cid, bucket, key) {
     if (seen.has(grant.tenant_id)) continue;
     seen.add(grant.tenant_id);
     // A file the owner has put in the trash is not shared while it is there.
-    const row = await drive.db.getObject(grant.tenant_id, bucket, key);
-    if (!row || row.trashed_at) continue;
-    return drive.readObject(grant.tenant_id, bucket, key);
+    try {
+      return await drive.readObject(grant.tenant_id, bucket, key, { skipTrashed: true });
+    } catch (error) {
+      if (!(error instanceof HttpError) || error.status !== 404) throw error;
+    }
   }
   return null;
 }
