@@ -164,16 +164,23 @@ export async function runParity(drive, tenant, payload) {
     if (typeof payload.cid !== "string" || !/^cid_[a-z0-9_-]{1,64}$/.test(payload.cid)) {
       throw new HttpError(400, "InvalidCid", "Cumulus://ID is not valid");
     }
-    const row = await drive.db.getObject(tenant.id, bucket, key);
-    // A file in its owner's trash is not shared while it is there; invite after restoring it.
-    if (!row || row.trashed_at) throw new HttpError(404, "NoSuchKey", "Object not found");
     if (payload.cid === tenant.cid) throw new HttpError(400, "InvalidCid", "Cannot invite the owner");
     const id = `gr_${randomBytes(8).toString("hex")}`;
-    await drive.db.query(
-      `insert into grants (id, tenant_id, bucket, object_key, grantee_cid, role, created_at, revoked_at)
-       values ($1, $2, $3, $4, $5, $6, $7, null)`,
-      [id, tenant.id, bucket, key, payload.cid, payload.role, new Date().toISOString()],
-    );
+    // Checked and written in one transaction, so a delete cannot land between the two and leave a
+    // grant on whatever is uploaded under this key next.
+    await drive.db.transaction(async (q) => {
+      const [row] = await q(
+        "select trashed_at from objects where tenant_id = $1 and bucket = $2 and object_key = $3",
+        [tenant.id, bucket, key],
+      );
+      // A file in its owner's trash is not shared while it is there; invite after restoring it.
+      if (!row || row.trashed_at) throw new HttpError(404, "NoSuchKey", "Object not found");
+      await q(
+        `insert into grants (id, tenant_id, bucket, object_key, grantee_cid, role, created_at, revoked_at)
+         values ($1, $2, $3, $4, $5, $6, $7, null)`,
+        [id, tenant.id, bucket, key, payload.cid, payload.role, new Date().toISOString()],
+      );
+    });
     await activity(drive, tenant.id, "invite", key);
     return { status: 201, body: { id, role: payload.role, cid: payload.cid } };
   }

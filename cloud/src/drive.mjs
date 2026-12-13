@@ -281,9 +281,6 @@ export function createDrive(options) {
   async function createShare(tenant, bucket, objectKey, ttlSeconds, extra = {}) {
     assertBucket(bucket);
     assertKey(objectKey);
-    const row = await db.getObject(tenant.id, bucket, objectKey);
-    // A trashed file serves no links, so a new link for it would only ever 404: refuse it, as invites are.
-    if (!row || row.trashed_at) throw new HttpError(404, "NoSuchKey", "Object not found");
     if (!Number.isInteger(ttlSeconds) || ttlSeconds < 1 || ttlSeconds > 900) {
       throw new HttpError(400, "InvalidTtl", "Share links expire in 1 to 900 seconds");
     }
@@ -295,11 +292,21 @@ export function createDrive(options) {
     if (maxDownloads != null && (!Number.isInteger(maxDownloads) || maxDownloads < 1 || maxDownloads > 10000)) {
       throw new HttpError(400, "InvalidLimit", "Download limit is not valid");
     }
-    await db.query(
-      `insert into shares (id, tenant_id, bucket, object_key, expires_at, revoked_at, created_at, password_hash, max_downloads)
-       values ($1, $2, $3, $4, $5, null, $6, $7, $8)`,
-      [id, tenant.id, bucket, objectKey, new Date(exp * 1000).toISOString(), createdAt, passwordHash, maxDownloads],
-    );
+    // The file is checked and the link written in one transaction: a delete in between would leave
+    // a link that opens whatever is uploaded under this key next.
+    await db.transaction(async (q) => {
+      const [row] = await q(
+        "select trashed_at from objects where tenant_id = $1 and bucket = $2 and object_key = $3",
+        [tenant.id, bucket, objectKey],
+      );
+      // A trashed file serves no links, so a new link for it would only ever 404: refuse it, as invites are.
+      if (!row || row.trashed_at) throw new HttpError(404, "NoSuchKey", "Object not found");
+      await q(
+        `insert into shares (id, tenant_id, bucket, object_key, expires_at, revoked_at, created_at, password_hash, max_downloads)
+         values ($1, $2, $3, $4, $5, null, $6, $7, $8)`,
+        [id, tenant.id, bucket, objectKey, new Date(exp * 1000).toISOString(), createdAt, passwordHash, maxDownloads],
+      );
+    });
     await recordActivity(tenant.id, "share", objectKey);
     const sig = signShare(options.shareSecret, id, exp);
     const base = String(options.publicBaseUrl || "").replace(/\/+$/, "");

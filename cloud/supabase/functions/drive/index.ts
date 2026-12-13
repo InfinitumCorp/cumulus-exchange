@@ -462,6 +462,10 @@ async function deleteObject(principal: Principal, bucket: string, key: string) {
       headers: { prefer: "return=representation" },
     });
     if (!removed?.length) continue;
+    // Again, now the row is gone: a link or grant created after the first sweep, while the file
+    // still existed, would otherwise open whatever is uploaded under this key next.
+    await rest(principal.db.token, principal.db.key, `/shares?${match}`, { method: "DELETE" });
+    await rest(principal.db.token, principal.db.key, `/grants?${match}`, { method: "DELETE" });
     await s3("DELETE", `tenants/${owner.id}/${blobId}`).catch(() => undefined);
     await activity(principal, owner.id, "delete", key);
     return;
@@ -506,6 +510,7 @@ async function createShare(principal: Principal, body: { bucket?: string; key?: 
       download_count: 0,
     }),
   });
+  await dropIfFileDeleted(principal, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}`, `/shares?id=eq.${id}`);
   const sig = await hmacHex(text(shareSecret), `${id}.${exp}`);
   await activity(principal, owner.id, "share", key);
   return {
@@ -515,6 +520,18 @@ async function createShare(principal: Principal, body: { bucket?: string; key?: 
     maxDownloads,
     url: `${publicBase}/v1/shared?shareId=${encodeURIComponent(id)}&exp=${exp}&sig=${sig}`,
   };
+}
+
+/**
+ * Run after writing a share link or grant. PostgREST has no transaction here, so the file may have
+ * been deleted since it was checked, and the delete may have run before the row existed. Such a row
+ * is removed again: it would open whatever is uploaded under the same key next.
+ */
+async function dropIfFileDeleted(principal: Principal, file: string, row: string) {
+  const rows = await rest(principal.db.token, principal.db.key, `${file}&select=blob_id`);
+  if (rows?.[0]) return;
+  await rest(principal.db.token, principal.db.key, row, { method: "DELETE" });
+  throw new ApiError(404, "NoSuchKey", "Object not found");
 }
 
 /** Revoke one of the caller's share links, as the Node server does: later opens of it fail. */
@@ -590,6 +607,7 @@ async function parity(principal: Principal, req: Request, url: URL) {
         revoked_at: null,
       }),
     });
+    await dropIfFileDeleted(principal, where, `/grants?id=eq.${id}`);
     await activity(principal, owner.id, "invite", call.key);
     return json(201, { id, role: call.role, cid: call.cid });
   }

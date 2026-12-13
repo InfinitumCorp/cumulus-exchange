@@ -460,6 +460,45 @@ test("hosted Drive delete racing an overwrite or another delete leaves no bytes 
   assert.equal(state.blobs.size, 0);
 });
 
+test("hosted Drive leaves no share link or grant behind a file deleted while it is being shared", async (t) => {
+  const { state, tokenFor, call, logs } = await startHostedDrive(t);
+  const ada = await tokenFor(ADA);
+  const put = async () => {
+    const response = await call("PUT", "/v1/objects/drive/a.txt", ada, "drive.write", Buffer.from("1"), { "content-type": "text/plain" });
+    assert.equal(response.status, 200, `${response.text}\n${logs()}`);
+  };
+  const remove = async () => assert.equal((await call("DELETE", "/v1/objects/drive/a.txt", ada, "drive.write")).status, 204, logs());
+  const json = { "content-type": "application/json" };
+  const creators = {
+    shares: () => call("POST", "/v1/shares", ada, "drive.share", JSON.stringify({ bucket: "drive", key: "a.txt", ttlSeconds: 600 }), json),
+    grants: () => call("POST", "/v1/parity", ada, "drive.write", JSON.stringify({ op: "invite", bucket: "drive", key: "a.txt", cid: "cid_bob", role: "viewer" }), json),
+  };
+  for (const [table, create] of Object.entries(creators)) {
+    // The delete finishes between the file check and the insert.
+    await put();
+    state.insertTable = table;
+    state.beforeInsert = async () => {
+      state.beforeInsert = null;
+      await remove();
+    };
+    const late = await create();
+    assert.equal(state.beforeInsert, null, "the delete landed mid-create");
+    assert.equal(late.status, 404, `${table}: ${late.text}\n${logs()}`);
+    assert.equal(state[table].length, 0, `${table} row left for a deleted file`);
+
+    // The row is created after the delete's first sweep, while the file still exists.
+    await put();
+    state.beforeDelete = async (target) => {
+      if (target !== "objects") return;
+      state.beforeDelete = null;
+      assert.equal((await create()).status, 201, logs());
+    };
+    await remove();
+    assert.equal(state.beforeDelete, null, "the create landed mid-delete");
+    assert.equal(state[table].length, 0, `${table} row survived the delete`);
+  }
+});
+
 async function startHostedDrive(t) {
   const { publicKey, privateKey } = await generateKeyPair("ES256");
   const jwk = { ...(await exportJWK(publicKey)), kid: "k1", alg: "ES256", use: "sig" };
@@ -517,7 +556,7 @@ async function startHostedDrive(t) {
       // Column default from the migrations: the download claim filters on download_count=eq.0.
       if (table === "shares") body.download_count ??= 0;
       // Test hook and primary key: lets a test create the same object key first.
-      if (table === "objects" && state.beforeInsert) await state.beforeInsert();
+      if (table === (state.insertTable ?? "objects") && state.beforeInsert) await state.beforeInsert();
       if (table === "objects" && state.objects.some((row) => ["tenant_id", "bucket", "object_key"].every((field) => row[field] === body[field]))) {
         return send(res, 409, { code: "23505", message: "duplicate key value" });
       }
