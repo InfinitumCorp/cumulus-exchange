@@ -2,9 +2,11 @@
   "name": "cumulus-drive",
   "private": true,
   "type": "module",
-  "description": "Cumulus Drive storage. Local filesystem is the primary driver. Not deployed.",
+  "description": "Cumulus Drive storage. Local filesystem is the primary driver. Not deployed. The MIL edition is cloud/mil and is a separate process.",
   "scripts": {
     "test": "node --test test/*.test.mjs worker/test/*.test.mjs",
+    "test:mil": "node --test test/mil-*.test.mjs",
+    "start:mil": "node mil/main.mjs",
     "migrate": "node scripts/migrate.mjs",
     "licenses": "node scripts/check-licenses.mjs"
   },

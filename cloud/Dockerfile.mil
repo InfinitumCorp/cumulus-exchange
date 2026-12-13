@@ -1,0 +1,18 @@
+# Sovereign MIL image.
+# Build on a connected host, then `docker save` / `docker load` across the air gap.
+# The running process does not contact a public identity host, a hosted database, or a package registry.
+FROM node:22-alpine
+WORKDIR /srv
+COPY cloud/package.json cloud/package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+COPY cloud/src ./src
+COPY cloud/mil ./mil
+COPY cloud/migrations ./migrations
+COPY cloud/scripts/backup.mjs cloud/scripts/restore.mjs cloud/scripts/migrate.mjs cloud/scripts/check-licenses.mjs ./scripts/
+COPY src/lib/geo/hook.mjs src/lib/geo/match.mjs src/lib/geo/protobuf.mjs /src/lib/geo/
+RUN mkdir -p /data && chown node:node /data
+ENV NODE_ENV=production
+ENV CUMULUS_EDITION=mil
+USER node
+EXPOSE 8092
+CMD ["node", "mil/main.mjs"]

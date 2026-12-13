@@ -1,0 +1,15 @@
+*
+!cloud/package.json
+!cloud/package-lock.json
+!cloud/src
+!cloud/mil
+!cloud/migrations
+!cloud/scripts/backup.mjs
+!cloud/scripts/restore.mjs
+!cloud/scripts/migrate.mjs
+!cloud/scripts/check-licenses.mjs
+!src/lib/geo/hook.mjs
+!src/lib/geo/match.mjs
+!src/lib/geo/protobuf.mjs
+**/node_modules
+**/*.test.mjs
