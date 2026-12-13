@@ -528,6 +528,34 @@ test("hosted Drive lets the owner list and revoke Cumulus ID invites", async (t)
   assert.deepEqual(JSON.parse((await parity(ada, { op: "grants" })).text).grants, []);
 });
 
+test("hosted Drive answers the same GET parity reads as the Node server", async (t) => {
+  const { tokenFor, call, logs } = await startHostedDrive(t);
+  const ada = await tokenFor(ADA);
+  const bob = await tokenFor(BOB);
+  const text = { "content-type": "text/plain" };
+  const read = async (token, query) => {
+    const res = await call("GET", `/v1/parity?${query}`, token, "drive.read");
+    assert.equal(res.status, 200, `${query}: ${res.text}\n${logs()}`);
+    return JSON.parse(res.text);
+  };
+  for (const [body, keep] of [["one", "0"], ["two2", "1"]]) {
+    const put = await call("PUT", "/v1/objects/drive/a.txt", ada, "drive.write", Buffer.from(body), { ...text, "x-cumulus-keep-version": keep });
+    assert.equal(put.status, 200, `${put.text}\n${logs()}`);
+  }
+  const invite = await call("POST", "/v1/parity", ada, "drive.write", JSON.stringify({ op: "invite", bucket: "drive", key: "a.txt", cid: BOB, role: "viewer" }), { "content-type": "application/json" });
+  assert.equal(invite.status, 201, `${invite.text}\n${logs()}`);
+
+  const { versions } = await read(ada, "op=versions&bucket=drive&key=a.txt");
+  assert.equal(versions.length, 1);
+  assert.equal(Number(versions[0].size_bytes), 3);
+  assert.equal((await read(ada, "op=grants")).grants[0].grantee_cid, BOB);
+  assert.equal((await read(bob, "op=shared")).grants[0].object_key, "a.txt");
+  // Another account has no such file, and a GET never writes.
+  assert.equal((await call("GET", "/v1/parity?op=versions&bucket=drive&key=a.txt", bob, "drive.read")).status, 404);
+  assert.equal((await call("GET", "/v1/parity?op=trash&bucket=drive&key=a.txt", ada, "drive.write")).status, 405);
+  assert.equal((await call("GET", "/v1/objects/drive/a.txt", ada, "drive.read")).status, 200);
+});
+
 async function startHostedDrive(t) {
   const { publicKey, privateKey } = await generateKeyPair("ES256");
   const jwk = { ...(await exportJWK(publicKey)), kid: "k1", alg: "ES256", use: "sig" };

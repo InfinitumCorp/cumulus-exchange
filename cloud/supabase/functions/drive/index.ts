@@ -2,7 +2,7 @@ import { createRemoteJWKSet, jwtVerify } from "npm:jose@6.2.9";
 import { CID, CidError, cidAudiences, cidIssuer, cidJwksUrl, createCidVerifier } from "./cid.ts";
 import { functionPath } from "./path.ts";
 import { newTenantRow } from "./tenant.ts";
-import { ParityError, SECURITY_REPORT, isShareId, purposeAllows, hashSharePassword, parseParity, parseShareOptions, sharePasswordLimiter, sharePasswordMatches, uploadMeta, viewFilter, type UploadMeta } from "./parity.ts";
+import { PARITY_READ_OPS, ParityError, SECURITY_REPORT, isShareId, purposeAllows, hashSharePassword, parseParity, parseShareOptions, sharePasswordLimiter, sharePasswordMatches, uploadMeta, viewFilter, type UploadMeta } from "./parity.ts";
 
 /**
  * Cumulus Drive on Supabase Edge Functions.
@@ -561,8 +561,7 @@ async function parity(principal: Principal, req: Request, url: URL) {
     if (error instanceof ParityError) throw new ApiError(error.status, error.code, error.message);
     throw error;
   }
-  const reading = call.op === "activity" || call.op === "security" || call.op === "versions" || call.op === "shared" || call.op === "grants";
-  requirePurpose(principal, reading ? "parity.read" : "parity.write");
+  requirePurpose(principal, PARITY_READ_OPS.has(call.op) ? "parity.read" : "parity.write");
   if (call.op === "security") return json(200, SECURITY_REPORT);
   const owner = await tenant(principal);
   if (call.op === "activity") {

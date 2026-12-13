@@ -165,13 +165,16 @@ export function parseShareOptions(body: { ttlSeconds?: unknown; password?: unkno
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 
-/** Validate a parity call. GET carries op in the query; POST carries a JSON body. */
+/** Operations that only read (PARITY_READ_OPS in cloud/src/parity.mjs). Every other one changes data. */
+export const PARITY_READ_OPS: ReadonlySet<string> = new Set(["versions", "shared", "grants", "activity", "security"]);
+
+/** Validate a parity call. GET carries its fields in the query; POST carries a JSON body. */
 export function parseParity(method: string, query: URLSearchParams, body: Record<string, unknown> | null): ParityRequest {
   const reading = method === "GET";
   const op = reading ? query.get("op") ?? "" : text(body?.op);
-  if (reading) {
-    if (op === "activity" || op === "security") return { op };
-    throw new ParityError(404, "NotFound", "Unknown parity operation");
+  // GET only needs parity.read, so it may only read, as on the Node server.
+  if (reading && !PARITY_READ_OPS.has(op)) {
+    throw new ParityError(405, "MethodNotAllowed", "This parity operation needs POST");
   }
   if (op === "activity" || op === "security" || op === "shared" || op === "grants") return { op };
   if (op === "revoke-invite") {
@@ -179,8 +182,8 @@ export function parseParity(method: string, query: URLSearchParams, body: Record
     if (!GRANT_ID.test(id)) throw new ParityError(404, "NoSuchGrant", "Invite not found");
     return { op, id };
   }
-  const bucket = text(body?.bucket);
-  const key = text(body?.key);
+  const bucket = text(reading ? query.get("bucket") : body?.bucket);
+  const key = text(reading ? query.get("key") : body?.key);
   if (op === "invite") {
     const role = text(body?.role);
     const cid = text(body?.cid);
