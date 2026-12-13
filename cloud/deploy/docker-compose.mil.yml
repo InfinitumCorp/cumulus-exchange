@@ -1,0 +1,72 @@
+# Sovereign MIL edge. Air-gapped. No public identity host and no object-store SaaS.
+# Images must already be on the host:
+#   docker compose -f cloud/deploy/docker-compose.mil.yml up -d --pull never
+# Publish stays on loopback. Open a port on the enclave firewall only when this node serves a local network.
+name: cumulus-mil
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${CUMULUS_MIL_PG_USER:?set CUMULUS_MIL_PG_USER}
+      POSTGRES_PASSWORD: ${CUMULUS_MIL_PG_PASSWORD:?set CUMULUS_MIL_PG_PASSWORD}
+      POSTGRES_DB: ${CUMULUS_MIL_PG_DB:?set CUMULUS_MIL_PG_DB}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - mil-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 2s
+      timeout: 5s
+      retries: 40
+
+  drive:
+    build:
+      context: ../..
+      dockerfile: cloud/Dockerfile.mil
+    environment:
+      CUMULUS_EDITION: mil
+      CUMULUS_MIL_AIRGAP: "1"
+      CUMULUS_BIND: 0.0.0.0
+      CUMULUS_PORT: "8092"
+      CUMULUS_DATA_DIR: /data
+      CUMULUS_STORAGE_DRIVER: filesystem
+      CUMULUS_MIL_ALLOW_HOSTS: postgres
+      DATABASE_URL: postgres://${CUMULUS_MIL_PG_USER}:${CUMULUS_MIL_PG_PASSWORD}@postgres:5432/${CUMULUS_MIL_PG_DB}
+      CUMULUS_KMS_MASTER_KEY: ${CUMULUS_KMS_MASTER_KEY:?set CUMULUS_KMS_MASTER_KEY}
+      CUMULUS_BOOTSTRAP_TOKEN: ${CUMULUS_BOOTSTRAP_TOKEN:?set CUMULUS_BOOTSTRAP_TOKEN}
+      CUMULUS_SHARE_SECRET: ${CUMULUS_SHARE_SECRET:?set CUMULUS_SHARE_SECRET}
+      CUMULUS_MIL_TRANSFER_KEY: ${CUMULUS_MIL_TRANSFER_KEY:?set CUMULUS_MIL_TRANSFER_KEY}
+      CUMULUS_MIL_REGION: ${CUMULUS_MIL_REGION:?set CUMULUS_MIL_REGION}
+      CUMULUS_MIL_ROLE: ${CUMULUS_MIL_ROLE:?set CUMULUS_MIL_ROLE}
+      CUMULUS_MIL_SITE: ${CUMULUS_MIL_SITE:?set CUMULUS_MIL_SITE}
+      CUMULUS_MIL_CLASSIFICATION: ${CUMULUS_MIL_CLASSIFICATION:?set CUMULUS_MIL_CLASSIFICATION}
+      CUMULUS_ROOT_DOMAIN: ${CUMULUS_ROOT_DOMAIN:?set CUMULUS_ROOT_DOMAIN}
+      CUMULUS_MIL_ISSUER: ${CUMULUS_MIL_ISSUER:?set CUMULUS_MIL_ISSUER}
+      CUMULUS_MIL_AUDIENCE: ${CUMULUS_MIL_AUDIENCE:?set CUMULUS_MIL_AUDIENCE}
+      CUMULUS_PUBLIC_BASE_URL: ${CUMULUS_PUBLIC_BASE_URL:?set CUMULUS_PUBLIC_BASE_URL}
+      CUMULUS_CORS_ORIGINS: ${CUMULUS_CORS_ORIGINS:?set CUMULUS_CORS_ORIGINS}
+      CUMULUS_MIL_JWKS_FILE: /secrets/jwks.json
+    ports:
+      - "127.0.0.1:8092:8092"
+    volumes:
+      - mil-data:/data
+      - ${CUMULUS_MIL_JWKS_HOST_FILE:?set CUMULUS_MIL_JWKS_HOST_FILE}:/secrets/jwks.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8092/healthz').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  mil-pg:
+  mil-data:

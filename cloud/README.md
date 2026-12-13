@@ -97,3 +97,7 @@ node cloud/scripts/restore.mjs --sqlite <empty drive.sqlite> --blobs <blob dir> 
 `--database-url` replaces `--sqlite` for Postgres. A backup holds every table (tenants, objects, shares, versions, grants, activity) and the ciphertext of live objects and kept versions, with a SHA-256 manifest. It does not hold `CUMULUS_KMS_MASTER_KEY` or `CUMULUS_SHARE_SECRET`: restore with the same values or the blobs cannot be opened and old share links stop verifying. Restore refuses a database that already has tenants and checks every file against the manifest before writing anything.
 
 The live Supabase hostname and project ref are refused unless `CUMULUS_ALLOW_SUPABASE=I-understand-this-touches-prod`. That variable is not set anywhere in this repository.
+
+## MIL edition
+
+Government-region, forward-edge, and air-gapped operation live in `cloud/mil/`. That process does not start from `src/main.mjs`, does not default to `cumuluscloud.app`, and does not change the commercial `/healthz` body. Operator steps are in `cloud/mil/README.md`. `CUMULUS_ALLOW_SUPABASE` is refused there.
