@@ -87,12 +87,14 @@ Do not point these at the live project unless that swap has been explicitly appr
 
 A CID string is not a credential. Callers need a JWT bound to a tenant, plus `x-cumulus-purpose` (`drive.read`, `drive.write`, or `drive.share`). Cumulus://ID mode (the default) requires an ES256 `at+jwt` access token for one of `CID_AUDIENCES` whose session `/userinfo` still accepts, and uses its `sub` as the tenant. Keycloak mode requires an RS256 token with an `exp` whose `cid` claim is present. The Edge Function requires an Auth token whose `sub` has a row in `cumulus.identities`. The Node Supabase verifier, which is not the Worker path, still requires `app_metadata.cid`.
 
-## Backup and restore (filesystem driver)
+## Backup and restore
 
 ```sh
 node cloud/scripts/backup.mjs backup --sqlite <drive.sqlite> --blobs <blob dir> --dir <backup dir>
 node cloud/scripts/restore.mjs --sqlite <empty drive.sqlite> --blobs <blob dir> --dir <backup dir>
 ```
+
+With `CUMULUS_STORAGE_DRIVER=s3`, leave `--blobs` out: both commands take the same `CUMULUS_S3_*` variables as the server, `backup` reads the blobs from the bucket and `restore` writes them to it (creating the bucket if it is missing). The keys come from the environment only.
 
 `--database-url` replaces `--sqlite` for Postgres. A backup holds every table (tenants, objects, shares, versions, grants, activity) and the ciphertext of live objects and kept versions, with a SHA-256 manifest. It does not hold `CUMULUS_KMS_MASTER_KEY` or `CUMULUS_SHARE_SECRET`: restore with the same values or the blobs cannot be opened and old share links stop verifying. Restore refuses a database that already has tenants and checks every file against the manifest before writing anything. A backup can run while the server is writing: the tables are read as one snapshot, and if a delete or overwrite removes a blob before it is copied, the backup starts again from a new snapshot (10 attempts). `backup` refuses a `--sqlite` file that does not exist, and a database with no tenants never replaces a backup that has some.
 
