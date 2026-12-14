@@ -537,11 +537,22 @@ export async function lastBackupSeconds(dir) {
   }
 }
 
+/**
+ * Node passes the request line's target through unchecked, and some (e.g. "//[") do not parse.
+ * Call this inside the handler's try: a throw outside it would stop the process.
+ */
+function requestUrl(target) {
+  try {
+    return new URL(target || "/", "http://127.0.0.1");
+  } catch {
+    throw new HttpError(400, "InvalidRequest", "Request target is not valid");
+  }
+}
+
 export function createHandler(drive, options) {
   const metrics = options.metrics;
   const allowlist = options.corsOrigins ?? [];
   return async function handle(req, res) {
-    const url = new URL(req.url || "/", "http://127.0.0.1");
     const origin = Array.isArray(req.headers.origin) ? req.headers.origin[0] : req.headers.origin;
     const cors = corsHeaders(origin, allowlist);
     const writeHead = res.writeHead.bind(res);
@@ -554,7 +565,7 @@ export function createHandler(drive, options) {
     }
     let status = 500;
     try {
-      status = await route(drive, options, req, res, url);
+      status = await route(drive, options, req, res, requestUrl(req.url));
     } catch (error) {
       status = error instanceof HttpError ? error.status : 500;
       if (error instanceof HttpError && error.quota) metrics?.quotaDenied();
