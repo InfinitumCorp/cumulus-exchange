@@ -631,6 +631,10 @@ async function parity(principal: Principal, req: Request, url: URL) {
     await activity(principal, owner.id, "version", call.key);
     return json(200, { ok: true });
   }
+  if (call.op === "delete-version") {
+    await deleteVersion(principal, owner.id, where, call.versionId, call.bucket, call.key);
+    return json(200, { ok: true });
+  }
   const patch = call.op === "star"
     ? { starred: call.starred }
     : { trashed_at: call.op === "trash" ? new Date().toISOString() : null };
@@ -658,6 +662,26 @@ async function revokeInvite(principal: Principal, tenantId: string, grantId: str
     headers: { prefer: "return=minimal" },
     body: JSON.stringify({ revoked_at: new Date().toISOString() }),
   });
+}
+
+/**
+ * Removes one kept version, freeing its history slot and bytes. Removing the row is the claim:
+ * only the request that removes it releases anything, and a restore that finds it gone undoes
+ * its swap (see restoreVersion).
+ */
+async function deleteVersion(principal: Principal, tenantId: string, where: string, versionId: string, bucket: string, key: string) {
+  const { token, key: apikey } = principal.db;
+  const at = `/versions?id=eq.${encodeURIComponent(versionId)}&tenant_id=eq.${tenantId}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}`;
+  const [version] = (await rest(token, apikey, `${at}&select=blob_id,size_bytes`)) ?? [];
+  if (!version) throw new ApiError(404, "NoSuchVersion", "Version not found");
+  const live = await rest(token, apikey, `${where}&select=blob_id`);
+  if (live?.[0]?.blob_id === version.blob_id) throw new ApiError(409, "VersionInUse", "This version is the current file");
+  const removed = await rest(token, apikey, at, { method: "DELETE", headers: { prefer: "return=representation" } });
+  if (!removed?.length) throw new ApiError(404, "NoSuchVersion", "Version not found");
+  const others = await rest(token, apikey, `/versions?tenant_id=eq.${tenantId}&blob_id=eq.${encodeURIComponent(version.blob_id)}&select=id`);
+  if (others?.length) return;
+  await retainBytes(tenantId, -Number(version.size_bytes));
+  await s3("DELETE", `tenants/${tenantId}/${version.blob_id}`).catch(() => undefined);
 }
 
 type ObjectBytes = { size_bytes: number | string; blob_id: string; sha256: string; plaintext_sha256: string; content_type: string; envelope_json: string; created_at: string };
@@ -706,7 +730,21 @@ async function restoreVersion(principal: Principal, tenantId: string, where: str
     }
     throw error;
   }
-  await dropRow(version.id);
+  const dropped = await rest(token, apikey, `/versions?id=eq.${encodeURIComponent(version.id)}`, {
+    method: "DELETE",
+    headers: { prefer: "return=representation" },
+  });
+  if (copyId && !dropped?.length) {
+    // delete-version removed it while this restore ran, and its bytes go with it: put the
+    // replaced file back rather than leave the file pointing at them.
+    const reverted = await rest(token, apikey, `${where}&blob_id=eq.${encodeURIComponent(version.blob_id)}`, {
+      method: "PATCH",
+      headers: { prefer: "return=representation" },
+      body: JSON.stringify(fields(current)),
+    });
+    if (reverted?.length) await dropRow(copyId).catch(() => undefined);
+    throw new ApiError(404, "NoSuchVersion", "Version not found");
+  }
 }
 
 /** Best effort: an activity row that fails to write never fails the Drive call. */

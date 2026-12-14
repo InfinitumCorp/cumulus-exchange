@@ -71,7 +71,7 @@ export type ParityRequest =
   | { op: "star"; bucket: string; key: string; starred: boolean }
   | { op: "trash" | "restore"; bucket: string; key: string }
   | { op: "versions"; bucket: string; key: string }
-  | { op: "restore-version"; bucket: string; key: string; versionId: string }
+  | { op: "restore-version" | "delete-version"; bucket: string; key: string; versionId: string }
   | { op: "activity" }
   | { op: "security" }
   | { op: "shared" }
@@ -191,7 +191,7 @@ export function parseParity(method: string, query: URLSearchParams, body: Record
     if (!CID.test(cid)) throw new ParityError(400, "InvalidCid", "Cumulus://ID is not valid");
     return { op, bucket, key, cid, role };
   }
-  if (op === "restore-version") {
+  if (op === "restore-version" || op === "delete-version") {
     const versionId = text(body?.versionId);
     if (!VERSION_ID.test(versionId)) throw new ParityError(400, "NoSuchVersion", "Version not found");
     return { op, bucket, key, versionId };

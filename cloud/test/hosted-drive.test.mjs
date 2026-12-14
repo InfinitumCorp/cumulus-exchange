@@ -403,6 +403,46 @@ test("hosted Drive keeps the version when a restore cannot swap the file", async
   assert.notEqual(state.versions[0].blob_id, object.blob_id);
 });
 
+test("hosted Drive removes a kept version and survives a restore racing the removal", async (t) => {
+  const { state, tokenFor, call, logs } = await startHostedDrive(t);
+  const ada = await tokenFor(ADA);
+  const put = async (body) => {
+    const response = await call("PUT", "/v1/objects/drive/v.txt", ada, "drive.write", Buffer.from(body), {
+      "content-type": "text/plain",
+      "x-cumulus-keep-version": "1",
+    });
+    assert.equal(response.status, 200, `${response.text}\n${logs()}`);
+  };
+  const parity = (op, versionId) =>
+    call("POST", "/v1/parity", ada, "drive.write", Buffer.from(JSON.stringify({ op, bucket: "drive", key: "v.txt", versionId })), { "content-type": "application/json" });
+  const read = async () => (await call("GET", "/v1/objects/drive/v.txt", ada, "drive.read")).text;
+  // The mock has no insert trigger, so used_bytes holds only what the function charges itself.
+  await put("first");
+  await put("second!");
+  await put("third");
+  const charged = state.tenants[0].used_bytes;
+  const [first, second] = state.versions.map((row) => row.id);
+
+  assert.equal((await parity("delete-version", first)).status, 200, logs());
+  assert.equal((await parity("delete-version", first)).status, 404);
+  assert.equal(state.versions.length, 1);
+  assert.equal(state.blobs.size, 2);
+  assert.equal(state.tenants[0].used_bytes, charged - "first".length);
+
+  // The version is removed after the restore has read it and before the restore swaps the file.
+  state.beforePatch = async (table) => {
+    if (table !== "objects") return;
+    state.beforePatch = null;
+    assert.equal((await parity("delete-version", second)).status, 200, logs());
+  };
+  const restored = await parity("restore-version", second);
+  assert.equal(restored.status, 404, `${restored.text}\n${logs()}`);
+  assert.equal(await read(), "third", logs());
+  assert.equal(state.versions.length, 0, "no copy is left behind");
+  assert.equal(state.blobs.size, 1);
+  assert.equal(state.tenants[0].used_bytes, charged - "first".length - "second!".length);
+});
+
 test("hosted Drive does not lose or miscount bytes when writes to one key race", async (t) => {
   const { state, tokenFor, call, logs } = await startHostedDrive(t);
   const ada = await tokenFor(ADA);

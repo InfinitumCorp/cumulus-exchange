@@ -84,7 +84,7 @@ async function activity(drive, tenantId, action, objectKey) {
 export const PARITY_READ_OPS = new Set(["versions", "shared", "grants", "activity", "security"]);
 
 /** Operations on one file. Each needs a valid bucket and key. */
-const FILE_OPS = new Set(["trash", "restore", "star", "versions", "restore-version", "invite"]);
+const FILE_OPS = new Set(["trash", "restore", "star", "versions", "restore-version", "delete-version", "invite"]);
 const VERSION_ID = /^ver_[0-9a-f]{16}$/;
 
 /**
@@ -99,7 +99,7 @@ export async function runParity(drive, tenant, payload) {
     // Same rules as the hosted Drive function. Each operation below then requires the file to exist.
     assertBucket(bucket);
     assertKey(key);
-    if (op === "restore-version" && !(typeof payload.versionId === "string" && VERSION_ID.test(payload.versionId))) {
+    if ((op === "restore-version" || op === "delete-version") && !(typeof payload.versionId === "string" && VERSION_ID.test(payload.versionId))) {
       throw new HttpError(400, "NoSuchVersion", "Version not found");
     }
   }
@@ -188,6 +188,33 @@ export async function runParity(drive, tenant, payload) {
       await q("delete from versions where id = $1 and tenant_id = $2", [version.id, tenant.id]);
     });
     await activity(drive, tenant.id, "version", key);
+    return { status: 200, body: { ok: true } };
+  }
+  if (op === "delete-version") {
+    // The way to free a history slot (20 per file) or its bytes without deleting the file.
+    let unused = null;
+    await drive.db.transaction(async (q) => {
+      const [current] = await q(
+        "select blob_id from objects where tenant_id = $1 and bucket = $2 and object_key = $3",
+        [tenant.id, bucket, key],
+      );
+      if (!current) throw new HttpError(404, "NoSuchKey", "Object not found");
+      const [version] = await q(
+        "select blob_id, size_bytes from versions where id = $1 and tenant_id = $2 and bucket = $3 and object_key = $4",
+        [payload.versionId, tenant.id, bucket, key],
+      );
+      if (!version) throw new HttpError(404, "NoSuchVersion", "Version not found");
+      if (version.blob_id === current.blob_id) throw new HttpError(409, "VersionInUse", "This version is the current file");
+      await q("delete from versions where id = $1 and tenant_id = $2", [payload.versionId, tenant.id]);
+      const others = await q("select id from versions where tenant_id = $1 and blob_id = $2", [tenant.id, version.blob_id]);
+      if (others.length) return;
+      await q(
+        "update tenants set used_bytes = case when used_bytes > $2 then used_bytes - $2 else 0 end where id = $1",
+        [tenant.id, num(version.size_bytes)],
+      );
+      unused = version.blob_id;
+    });
+    if (unused) await drive.storage.delete(tenant.id, unused).catch(() => undefined);
     return { status: 200, body: { ok: true } };
   }
   if (op === "invite") {
