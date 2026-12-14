@@ -1,4 +1,4 @@
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { atomicWrite } from "../src/atomic.mjs";
@@ -124,6 +124,24 @@ async function snapshot({ db, storage, outDir }) {
 }
 
 /**
+ * A database with no tenants has nothing to back up. Writing it over a backup that has some (a wrong
+ * --database-url, or a database that was recreated empty) would destroy the only copy of the tables.
+ */
+async function refuseEmptyOverBackup(dump, outDir) {
+  if (dump.tenants.length > 0) return;
+  let previous;
+  try {
+    previous = JSON.parse(await readFile(path.join(outDir, "tables.json"), "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT") return;
+    throw error;
+  }
+  if (previous?.tenants?.length) {
+    throw new Error(`This database has no tenants but the backup in ${outDir} does; nothing was replaced. Check the database, or use another --dir`);
+  }
+}
+
+/**
  * Copy metadata and ciphertext blobs (live objects and kept versions). The master key is not included.
  * Safe to run while the server is writing.
  * @param {{ db: { dump: Function }, storage: { get: Function }, outDir: string }} input
@@ -131,6 +149,7 @@ async function snapshot({ db, storage, outDir }) {
 export async function backupDrive({ db, storage, outDir }) {
   await mkdir(outDir, { recursive: true, mode: 0o700 });
   const { dump, files } = await snapshot({ db, storage, outDir });
+  await refuseEmptyOverBackup(dump, outDir);
   const tables = `${JSON.stringify(dump)}\n`;
   await atomicWrite(path.join(outDir, "tables.json"), tables);
   files.push({ path: "tables.json", sha256: sha256(Buffer.from(tables)), bytes: Buffer.byteLength(tables) });
@@ -207,6 +226,14 @@ async function main() {
   if (!map.get("--blobs") || !map.get("--dir") || (!map.get("--sqlite") && !map.get("--database-url"))) {
     console.error("Usage: node backup.mjs backup|restore --sqlite <file> --blobs <dir> --dir <backup>");
     process.exit(2);
+  }
+  // Opening a SQLite path creates it, so a mistyped one would be "backed up" as an empty Drive.
+  if (command === "backup" && !map.get("--database-url")) {
+    const file = await stat(map.get("--sqlite")).catch(() => null);
+    if (!file?.isFile()) {
+      console.error(`No database file at ${map.get("--sqlite")}; nothing was backed up`);
+      process.exit(1);
+    }
   }
   const db = await openDatabase({ sqlitePath: map.get("--sqlite"), databaseUrl: map.get("--database-url") });
   const storage = createFilesystemDriver(map.get("--blobs"));
