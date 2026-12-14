@@ -145,8 +145,9 @@ export function createDrive(options) {
           }
           await q(
             `update objects set size_bytes = $1, blob_id = $2, sha256 = $3, plaintext_sha256 = $4,
-             content_type = $5, envelope_json = $6, created_at = $7, trashed_at = null
-             where tenant_id = $8 and bucket = $9 and object_key = $10`,
+             content_type = $5, envelope_json = $6, created_at = $7, trashed_at = null,
+             sealed_name = coalesce($8, sealed_name), preview_class = coalesce($9, preview_class)
+             where tenant_id = $10 and bucket = $11 and object_key = $12`,
             [
               plaintext.length,
               blobId,
@@ -155,6 +156,8 @@ export function createDrive(options) {
               contentType,
               JSON.stringify(sealed.envelope),
               now().toISOString(),
+              extras.sealedName || null,
+              extras.previewClass || null,
               tenant.id,
               bucket,
               objectKey,
@@ -164,8 +167,8 @@ export function createDrive(options) {
           await q(
             `insert into objects (
               tenant_id, bucket, object_key, size_bytes, blob_id, sha256, plaintext_sha256,
-              content_type, envelope_json, created_at
-            ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+              content_type, envelope_json, created_at, sealed_name, preview_class
+            ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
             [
               tenant.id,
               bucket,
@@ -177,6 +180,8 @@ export function createDrive(options) {
               contentType,
               JSON.stringify(sealed.envelope),
               now().toISOString(),
+              extras.sealedName || null,
+              extras.previewClass || null,
             ],
           );
         }
@@ -191,12 +196,6 @@ export function createDrive(options) {
       throw error;
     }
     if (previousBlob) await storage.delete(tenant.id, previousBlob).catch(() => undefined);
-    if (extras.sealedName || extras.previewClass) {
-      await db.query(
-        "update objects set sealed_name = $4, preview_class = $5 where tenant_id = $1 and bucket = $2 and object_key = $3",
-        [tenant.id, bucket, objectKey, extras.sealedName || null, extras.previewClass || null],
-      );
-    }
     await recordActivity(tenant.id, "upload", objectKey);
     return { size: plaintext.length, sha256: sha256(plaintext) };
   }
