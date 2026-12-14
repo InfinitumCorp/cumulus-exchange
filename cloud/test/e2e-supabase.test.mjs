@@ -251,6 +251,17 @@ async function assertTenantWritesDenied(claims, token, tenantId, maxBytes) {
        on conflict (id) do update set max_bytes = excluded.max_bytes, used_bytes = excluded.used_bytes`,
       [tenantId, new Date().toISOString()],
     );
+    // Drive rows are written only by the function: a direct write could forge quota accounting.
+    await expectPrivilegeDenied(
+      client,
+      `insert into cumulus.objects (tenant_id, bucket, object_key, size_bytes, blob_id, sha256, plaintext_sha256, content_type, envelope_json, created_at)
+       values ($1, 'docs', 'forged', -1000, 'forged', 's', 'p', 'text/plain', '{}', 'now')`,
+      [tenantId],
+    );
+    for (const table of ["objects", "shares", "versions", "grants", "activity"]) {
+      await expectPrivilegeDenied(client, `delete from cumulus.${table} where tenant_id = $1`, [tenantId]);
+      await expectPrivilegeDenied(client, `update cumulus.${table} set tenant_id = tenant_id where tenant_id = $1`, [tenantId]);
+    }
     await client.query("rollback");
     const still = await client.query("select max_bytes, used_bytes from cumulus.tenants where id = $1", [tenantId]);
     assert.equal(Number(still.rows[0].max_bytes), maxBytes);

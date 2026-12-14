@@ -10,9 +10,10 @@ import { PARITY_READ_OPS, ParityError, SECURITY_REPORT, isShareId, purposeAllows
  * checks the Cumulus ID access token itself (see ./cid.ts); the verified sub is the cid.
  * PostgREST does not accept Cumulus ID tokens, so metadata calls use the service role,
  * and every query is filtered by the tenant row that matches the verified cid.
- * CUMULUS_AUTH_MODE=supabase (opt-in): Supabase Auth JWTs. Metadata goes through
+ * CUMULUS_AUTH_MODE=supabase (opt-in): Supabase Auth JWTs. Metadata is read through
  * PostgREST as the user so row level security applies, and cid is loaded from
- * cumulus.identities by the verified JWT sub.
+ * cumulus.identities by the verified JWT sub. Writes use the service role: users
+ * cannot write Drive rows directly.
  * The project-wide access token hook is not enabled. A cid claim on a Supabase token is ignored.
  * Blob keys match the Node S3 driver: tenants/<tenantId>/<blobId>
  * in the private bucket cumulus-drive. This file is not deployed by CI.
@@ -75,7 +76,7 @@ function cidVerifier() {
   });
 }
 
-/** `db` is the bearer and apikey for PostgREST: the user's own token in supabase mode, the service role in cid mode. */
+/** `db` is the bearer and apikey for PostgREST reads: the user's own token in supabase mode, the service role in cid mode. */
 type Principal = { cid: string; sub: string; purpose: string; hint: string | null; db: { token: string; key: string } };
 
 Deno.serve(async (req) => {
@@ -920,10 +921,16 @@ function fileHeaders(contentType: string): Record<string, string> {
   return headers;
 }
 
+/**
+ * PostgREST. `token` and `apikey` are used for reads; every write goes as service_role, because
+ * authenticated has SELECT only (migration 20261214180000). Callers filter writes by tenant.
+ */
 async function rest(token: string, apikey: string, path: string, init: RequestInit = {}) {
+  const write = (init.method ?? "GET") !== "GET";
+  if (write && !serviceKey) throw new ApiError(500, "Config", "Drive writes are not configured");
   const headers = new Headers(init.headers);
-  headers.set("authorization", `Bearer ${token}`);
-  headers.set("apikey", apikey);
+  headers.set("authorization", `Bearer ${write ? serviceKey : token}`);
+  headers.set("apikey", write ? serviceKey : apikey);
   headers.set("accept-profile", "cumulus");
   headers.set("content-profile", "cumulus");
   headers.set("accept", "application/json");
