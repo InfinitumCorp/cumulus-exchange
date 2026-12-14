@@ -449,9 +449,13 @@ export function fileHeaders(contentType) {
   return headers;
 }
 
+/**
+ * Responses carry decrypted files, signed share links and account data. A stored copy would outlive
+ * a revoke, a delete, a download limit or sign-out, so no cache may keep one.
+ */
 function send(res, status, body, headers = {}) {
   const payload = Buffer.isBuffer(body) ? body : Buffer.from(body);
-  res.writeHead(status, { "content-length": String(payload.length), ...headers });
+  res.writeHead(status, { "cache-control": "private, no-store", "content-length": String(payload.length), ...headers });
   res.end(payload);
 }
 

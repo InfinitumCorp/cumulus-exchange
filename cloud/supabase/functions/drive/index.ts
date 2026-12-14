@@ -130,6 +130,8 @@ function decodePart(part: string): string {
 }
 
 const JSON_CAP = 1_048_576;
+/** No cache may keep a decrypted file, a signed share link or account data (as cloud/src/drive.mjs). */
+const NO_STORE = "private, no-store";
 
 /**
  * The request body, refused as soon as it passes `max` bytes (declared or streamed), so an
@@ -913,7 +915,7 @@ const INLINE_TYPES = /^(image\/(png|jpeg|gif|webp|avif)|application\/pdf|text\/p
 
 function fileHeaders(contentType: string): Record<string, string> {
   const type = String(contentType || "").split(";")[0].trim().toLowerCase();
-  const headers: Record<string, string> = { "content-type": contentType || "application/octet-stream", "x-content-type-options": "nosniff" };
+  const headers: Record<string, string> = { "content-type": contentType || "application/octet-stream", "x-content-type-options": "nosniff", "cache-control": NO_STORE };
   if (!INLINE_TYPES.test(type)) headers["content-disposition"] = "attachment";
   return headers;
 }
@@ -1037,7 +1039,7 @@ async function sha256(bytes: Uint8Array) {
 }
 
 function json(status: number, body: unknown) {
-  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": NO_STORE } });
 }
 
 /** Web Crypto and fetch take ArrayBuffer-backed bytes; copy only if a view ever sits on shared memory. */

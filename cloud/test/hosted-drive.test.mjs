@@ -21,6 +21,8 @@ test("hosted Drive keeps versions, grants a Cumulus ID, and limits a password sh
   assert.equal(first.status, 200, `${first.text}\n${logOf()}`);
   const read = await call("GET", "/v1/objects/drive/hello.txt", ada, "drive.read");
   assert.equal(read.text, "one");
+  assert.equal(read.headers.get("cache-control"), "private, no-store");
+  assert.equal(first.headers.get("cache-control"), "private, no-store");
   const hidden = await call("GET", "/v1/objects/drive/hello.txt", bob, "drive.read");
   assert.equal(hidden.status, 404);
 
@@ -77,6 +79,7 @@ test("hosted Drive keeps versions, grants a Cumulus ID, and limits a password sh
   assert.equal(denied.status, 401);
   const opened = await fetch(`${drive}${link.pathname}${link.search}&password=share-secret`);
   assert.equal(opened.status, 200);
+  assert.equal(opened.headers.get("cache-control"), "private, no-store");
   assert.equal(await opened.text(), "one");
   const limited = await fetch(`${drive}${link.pathname}${link.search}&password=share-secret`);
   assert.equal(limited.status, 403);
@@ -829,7 +832,7 @@ async function startHostedDrive(t) {
       body,
     });
     const raw = Buffer.from(await response.arrayBuffer());
-    return { status: response.status, raw, text: raw.toString("utf8") };
+    return { status: response.status, headers: response.headers, raw, text: raw.toString("utf8") };
   }
   return { state, tokenFor, call, drive, logs: () => logs };
 
