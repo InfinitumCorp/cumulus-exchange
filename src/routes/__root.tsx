@@ -18,7 +18,7 @@ export const Route = createRootRoute({
         content:
           "Cumulus://Cloud. Cumulus Drive. License opted-in datasets, keep 85 percent, and settle a soulbound CDAT on a Firmament preview ledger.",
       },
-      { name: "theme-color", content: "#111820" },
+      { name: "theme-color", content: "#141414" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
       { name: "apple-mobile-web-app-title", content: "Cumulus://Cloud" },

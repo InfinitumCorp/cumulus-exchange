@@ -244,6 +244,58 @@ test("hosted Drive gives a share download back when the stored bytes cannot be r
   }
 });
 
+test("hosted Drive serves the current file when an overwrite or delete lands mid-download", async (t) => {
+  const { state, tokenFor, call, drive, logs } = await startHostedDrive(t);
+  const ada = await tokenFor(ADA);
+  const bob = await tokenFor(BOB);
+  const put = async (text) => {
+    const res = await call("PUT", "/v1/objects/drive/moving.txt", ada, "drive.write", Buffer.from(text), { "content-type": "text/plain" });
+    assert.equal(res.status, 200, `${res.text}\n${logs()}`);
+  };
+  await put("v0");
+  const json = { "content-type": "application/json" };
+  const invite = await call("POST", "/v1/parity", ada, "drive.write", Buffer.from(JSON.stringify({ op: "invite", bucket: "drive", key: "moving.txt", cid: BOB, role: "viewer" })), json);
+  assert.equal(invite.status, 201, invite.text);
+  const made = await call("POST", "/v1/shares", ada, "drive.share", Buffer.from(JSON.stringify({ bucket: "drive", key: "moving.txt", ttlSeconds: 120, maxDownloads: 4 })), json);
+  assert.equal(made.status, 201, made.text);
+  const link = new URL(JSON.parse(made.text).url);
+  const count = () => state.shares[0].download_count;
+
+  /** Runs `change` after the function has read the row and before it reads the blob. */
+  const during = (change) => {
+    state.beforeBlobGet = async () => {
+      state.beforeBlobGet = null;
+      await change();
+    };
+  };
+  const readers = {
+    owner: () => call("GET", "/v1/objects/drive/moving.txt", ada, "drive.read"),
+    grantee: () => call("GET", "/v1/objects/drive/moving.txt", bob, "drive.read"),
+    link: async () => {
+      const response = await fetch(`${drive}${link.pathname}${link.search}`);
+      return { status: response.status, text: await response.text() };
+    },
+  };
+  let version = 0;
+  for (const [name, read] of Object.entries(readers)) {
+    const next = `v${++version}`;
+    during(() => put(next));
+    const res = await read();
+    assert.equal(res.status, 200, `${name}: ${res.text}\n${logs()}`);
+    assert.equal(res.text, next, name);
+    assert.equal(state.beforeBlobGet, null, "the overwrite landed mid-request");
+  }
+  assert.equal(count(), 1);
+
+  during(async () => {
+    const res = await call("DELETE", "/v1/objects/drive/moving.txt", ada, "drive.write");
+    assert.equal(res.status, 204, res.text);
+  });
+  const gone = await readers.link();
+  assert.equal(gone.status, 404, `${gone.text}\n${logs()}`);
+  assert.equal(JSON.parse(gone.text).error.code, "NoSuchKey");
+});
+
 /**
  * Boots the Supabase Drive edge function under Deno against an in-process mock of the Cumulus ID
  * issuer, PostgREST and S3. The function always listens on :8000, so every test that uses this
@@ -349,6 +401,46 @@ test("hosted Drive keeps the version when a restore cannot swap the file", async
   assert.equal(state.versions.length, 1);
   assert.notEqual(state.versions[0].id, kept.id);
   assert.notEqual(state.versions[0].blob_id, object.blob_id);
+});
+
+test("hosted Drive removes a kept version and survives a restore racing the removal", async (t) => {
+  const { state, tokenFor, call, logs } = await startHostedDrive(t);
+  const ada = await tokenFor(ADA);
+  const put = async (body) => {
+    const response = await call("PUT", "/v1/objects/drive/v.txt", ada, "drive.write", Buffer.from(body), {
+      "content-type": "text/plain",
+      "x-cumulus-keep-version": "1",
+    });
+    assert.equal(response.status, 200, `${response.text}\n${logs()}`);
+  };
+  const parity = (op, versionId) =>
+    call("POST", "/v1/parity", ada, "drive.write", Buffer.from(JSON.stringify({ op, bucket: "drive", key: "v.txt", versionId })), { "content-type": "application/json" });
+  const read = async () => (await call("GET", "/v1/objects/drive/v.txt", ada, "drive.read")).text;
+  // The mock has no insert trigger, so used_bytes holds only what the function charges itself.
+  await put("first");
+  await put("second!");
+  await put("third");
+  const charged = state.tenants[0].used_bytes;
+  const [first, second] = state.versions.map((row) => row.id);
+
+  assert.equal((await parity("delete-version", first)).status, 200, logs());
+  assert.equal((await parity("delete-version", first)).status, 404);
+  assert.equal(state.versions.length, 1);
+  assert.equal(state.blobs.size, 2);
+  assert.equal(state.tenants[0].used_bytes, charged - "first".length);
+
+  // The version is removed after the restore has read it and before the restore swaps the file.
+  state.beforePatch = async (table) => {
+    if (table !== "objects") return;
+    state.beforePatch = null;
+    assert.equal((await parity("delete-version", second)).status, 200, logs());
+  };
+  const restored = await parity("restore-version", second);
+  assert.equal(restored.status, 404, `${restored.text}\n${logs()}`);
+  assert.equal(await read(), "third", logs());
+  assert.equal(state.versions.length, 0, "no copy is left behind");
+  assert.equal(state.blobs.size, 1);
+  assert.equal(state.tenants[0].used_bytes, charged - "first".length - "second!".length);
 });
 
 test("hosted Drive does not lose or miscount bytes when writes to one key race", async (t) => {
@@ -528,6 +620,34 @@ test("hosted Drive lets the owner list and revoke Cumulus ID invites", async (t)
   assert.deepEqual(JSON.parse((await parity(ada, { op: "grants" })).text).grants, []);
 });
 
+test("hosted Drive answers the same GET parity reads as the Node server", async (t) => {
+  const { tokenFor, call, logs } = await startHostedDrive(t);
+  const ada = await tokenFor(ADA);
+  const bob = await tokenFor(BOB);
+  const text = { "content-type": "text/plain" };
+  const read = async (token, query) => {
+    const res = await call("GET", `/v1/parity?${query}`, token, "drive.read");
+    assert.equal(res.status, 200, `${query}: ${res.text}\n${logs()}`);
+    return JSON.parse(res.text);
+  };
+  for (const [body, keep] of [["one", "0"], ["two2", "1"]]) {
+    const put = await call("PUT", "/v1/objects/drive/a.txt", ada, "drive.write", Buffer.from(body), { ...text, "x-cumulus-keep-version": keep });
+    assert.equal(put.status, 200, `${put.text}\n${logs()}`);
+  }
+  const invite = await call("POST", "/v1/parity", ada, "drive.write", JSON.stringify({ op: "invite", bucket: "drive", key: "a.txt", cid: BOB, role: "viewer" }), { "content-type": "application/json" });
+  assert.equal(invite.status, 201, `${invite.text}\n${logs()}`);
+
+  const { versions } = await read(ada, "op=versions&bucket=drive&key=a.txt");
+  assert.equal(versions.length, 1);
+  assert.equal(Number(versions[0].size_bytes), 3);
+  assert.equal((await read(ada, "op=grants")).grants[0].grantee_cid, BOB);
+  assert.equal((await read(bob, "op=shared")).grants[0].object_key, "a.txt");
+  // Another account has no such file, and a GET never writes.
+  assert.equal((await call("GET", "/v1/parity?op=versions&bucket=drive&key=a.txt", bob, "drive.read")).status, 404);
+  assert.equal((await call("GET", "/v1/parity?op=trash&bucket=drive&key=a.txt", ada, "drive.write")).status, 405);
+  assert.equal((await call("GET", "/v1/objects/drive/a.txt", ada, "drive.read")).status, 200);
+});
+
 async function startHostedDrive(t) {
   const { publicKey, privateKey } = await generateKeyPair("ES256");
   const jwk = { ...(await exportJWK(publicKey)), kid: "k1", alg: "ES256", use: "sig" };
@@ -552,6 +672,8 @@ async function startHostedDrive(t) {
       if (req.method === "GET") {
         // Test hook: answer a blob read with a storage error or altered bytes.
         if (state.blobFault === "error") return send(res, 500, "");
+        // Test hook: runs before a blob is looked up, i.e. after the function has read the row.
+        if (state.beforeBlobGet) await state.beforeBlobGet();
         if (state.blobFault === "corrupt") return send(res, 200, "not the stored ciphertext");
         const body = state.blobs.get(url.pathname);
         if (!body) return send(res, 404, "");

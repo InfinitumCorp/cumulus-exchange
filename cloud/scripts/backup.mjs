@@ -82,23 +82,55 @@ function manifestKey(relative) {
   return relative.split(/[\\/]+/).filter((part) => part && part !== ".").join("/");
 }
 
+/** How many fresh snapshots a backup takes before giving up on a Drive that keeps changing. */
+const SNAPSHOT_ATTEMPTS = 10;
+
+/**
+ * One table snapshot and a verified copy of every blob it names. A running server removes blobs on
+ * delete and overwrite; when that happens before a blob is copied, start again from a new snapshot
+ * (blobs never change, so those already copied are kept). A blob that is missing while the database
+ * still names it is real damage and fails the backup.
+ */
+async function snapshot({ db, storage, outDir }) {
+  const copied = new Map();
+  let dump = await db.dump();
+  for (let attempt = 1; attempt <= SNAPSHOT_ATTEMPTS; attempt++) {
+    const files = [];
+    let newer = null;
+    for (const row of blobRows(dump)) {
+      const relative = blobPath(row);
+      if (!copied.has(relative)) {
+        let bytes;
+        try {
+          bytes = await storage.get(row.tenant_id, row.blob_id);
+        } catch (error) {
+          const latest = await db.dump();
+          if (blobRows(latest).some((other) => blobPath(other) === relative)) throw error;
+          newer = latest;
+          break;
+        }
+        if (sha256(bytes) !== row.sha256) {
+          throw new Error(`Checksum mismatch for blob ${row.blob_id}`);
+        }
+        await atomicWrite(path.join(outDir, relative), bytes);
+        copied.set(relative, { path: relative, sha256: sha256(bytes), bytes: bytes.length });
+      }
+      files.push(copied.get(relative));
+    }
+    if (!newer) return { dump, files };
+    dump = newer;
+  }
+  throw new Error(`Drive kept changing during ${SNAPSHOT_ATTEMPTS} backup attempts; run the backup again`);
+}
+
 /**
  * Copy metadata and ciphertext blobs (live objects and kept versions). The master key is not included.
+ * Safe to run while the server is writing.
  * @param {{ db: { dump: Function }, storage: { get: Function }, outDir: string }} input
  */
 export async function backupDrive({ db, storage, outDir }) {
-  const dump = await db.dump();
   await mkdir(outDir, { recursive: true, mode: 0o700 });
-  const files = [];
-  for (const row of blobRows(dump)) {
-    const bytes = await storage.get(row.tenant_id, row.blob_id);
-    if (sha256(bytes) !== row.sha256) {
-      throw new Error(`Checksum mismatch for blob ${row.blob_id}`);
-    }
-    const relative = blobPath(row);
-    await atomicWrite(path.join(outDir, relative), bytes);
-    files.push({ path: relative, sha256: sha256(bytes), bytes: bytes.length });
-  }
+  const { dump, files } = await snapshot({ db, storage, outDir });
   const tables = `${JSON.stringify(dump)}\n`;
   await atomicWrite(path.join(outDir, "tables.json"), tables);
   files.push({ path: "tables.json", sha256: sha256(Buffer.from(tables)), bytes: Buffer.byteLength(tables) });

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ParityError, hashSharePassword, isShareId, parseParity, parseShareOptions, sharePasswordLimiter, sharePasswordMatches, uploadMeta, viewFilter } from "../supabase/functions/drive/parity.ts";
+import { PARITY_READ_OPS as NODE_READ_OPS } from "../src/parity.mjs";
+import { PARITY_READ_OPS, ParityError, hashSharePassword, isShareId, parseParity, parseShareOptions, sharePasswordLimiter, sharePasswordMatches, uploadMeta, viewFilter } from "../supabase/functions/drive/parity.ts";
 
 // A plain getter, so values a real Headers object would refuse still reach the parser.
 const headers = (entries) => {
@@ -33,6 +34,9 @@ test("parity calls are validated before anything touches the database", () => {
   assert.deepEqual(parseParity("GET", q("op=activity"), null), { op: "activity" });
   assert.deepEqual(parseParity("GET", q("op=security"), null), { op: "security" });
   assert.throws(() => parseParity("GET", q("op=trash"), null), ParityError);
+  assert.deepEqual(parseParity("GET", q("op=versions&bucket=drive&key=a.txt"), null), { op: "versions", bucket: "drive", key: "a.txt" });
+  assert.deepEqual(parseParity("GET", q("op=shared"), null), { op: "shared" });
+  assert.deepEqual(parseParity("GET", q("op=grants"), null), { op: "grants" });
   assert.deepEqual(parseParity("POST", q(""), { op: "star", bucket: "drive", key: "a.txt", starred: 1 }), { op: "star", bucket: "drive", key: "a.txt", starred: true });
   assert.deepEqual(parseParity("POST", q(""), { op: "star", bucket: "drive", key: "a.txt", starred: 0 }), { op: "star", bucket: "drive", key: "a.txt", starred: false });
   assert.deepEqual(parseParity("POST", q(""), { op: "trash", bucket: "drive", key: "a.txt" }), { op: "trash", bucket: "drive", key: "a.txt" });
@@ -195,4 +199,12 @@ test("the Node server reads upload metadata headers exactly as the Edge Function
   }
   // A repeated header arrives as an array on Node: the first value is read.
   assert.equal(node({ "x-cumulus-preview-class": ["image", "pdf"] }).previewClass, "image");
+});
+
+test("GET reads the same operations as the Node server and refuses every operation that writes", () => {
+  assert.deepEqual([...PARITY_READ_OPS].sort(), [...NODE_READ_OPS].sort());
+  for (const op of ["star", "trash", "restore", "restore-version", "invite", "revoke-invite", ""]) {
+    const query = new URLSearchParams({ op, bucket: "drive", key: "a.txt", starred: "1", cid: "cid_bob", role: "viewer", id: "gr_0123456789abcdef" });
+    assert.throws(() => parseParity("GET", query, null), (error) => error instanceof ParityError && error.status === 405, op);
+  }
 });

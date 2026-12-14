@@ -297,17 +297,23 @@ function repository(query, transaction, close, kind) {
         bytes: usage.usedBytes,
       };
     },
+    /** Every table as of one moment: writes that land while it runs are in none of them. */
     async dump() {
-      return {
-        tenants: (await query("select * from tenants order by id")).map(tenantRow),
-        objects: (await query("select * from objects order by blob_id")).map(objectRow),
-        shares: await query("select * from shares order by id"),
-        // Version blobs are live ciphertext too, and grants/activity are user data: a backup without
-        // them silently loses every kept version and every "shared with me" grant on restore.
-        versions: (await query("select * from versions order by id")).map(objectRow),
-        grants: await query("select * from grants order by id"),
-        activity: await query("select * from activity order by id"),
-      };
+      return transaction(async (q) => {
+        // Postgres reads committed data per statement by default, so six selects could mix states.
+        // A SQLite transaction already reads from one snapshot.
+        if (kind === "postgres") await q("set transaction isolation level repeatable read");
+        return {
+          tenants: (await q("select * from tenants order by id")).map(tenantRow),
+          objects: (await q("select * from objects order by blob_id")).map(objectRow),
+          shares: await q("select * from shares order by id"),
+          // Version blobs are live ciphertext too, and grants/activity are user data: a backup without
+          // them silently loses every kept version and every "shared with me" grant on restore.
+          versions: (await q("select * from versions order by id")).map(objectRow),
+          grants: await q("select * from grants order by id"),
+          activity: await q("select * from activity order by id"),
+        };
+      });
     },
     async isEmpty() {
       const counts = await this.counts();

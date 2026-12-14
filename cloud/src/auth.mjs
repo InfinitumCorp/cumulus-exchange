@@ -34,6 +34,20 @@ export function safeEqual(left, right) {
   return timingSafeEqual(a, b);
 }
 
+// A key set we cannot fetch or read is our outage (503), not a bad token (401): clients would
+// otherwise sign people out, and /metrics would count an authentication failure.
+function guardKeys(keys) {
+  return async (header, token) => {
+    try {
+      return await keys(header, token);
+    } catch (error) {
+      // These two are about the token's own `kid`.
+      if (error?.code === "ERR_JWKS_NO_MATCHING_KEY" || error?.code === "ERR_JWKS_MULTIPLE_MATCHING_KEYS") throw error;
+      throw new HttpError(503, "ServiceUnavailable", "Sign-in keys could not be loaded");
+    }
+  };
+}
+
 export function cidFromSupabasePayload(payload) {
   const cid = payload?.app_metadata?.cid;
   if (typeof cid !== "string" || !CID.test(cid)) {
@@ -79,7 +93,7 @@ export function createCidVerifier({
   }
   if (!Array.isArray(audiences) || audiences.length === 0) throw new Error("CID audiences are required");
   const oidc = `${base}/protocol/openid-connect`;
-  const keys = jwks ? createLocalJWKSet(jwks) : createRemoteJWKSet(new URL(jwksUrl || `${oidc}/certs`));
+  const keys = guardKeys(jwks ? createLocalJWKSet(jwks) : createRemoteJWKSet(new URL(jwksUrl || `${oidc}/certs`)));
   const cache = new Map();
 
   async function verifySignature(token) {
@@ -93,7 +107,8 @@ export function createCidVerifier({
         requiredClaims: ["sub", "exp"],
         currentDate: new Date(now()),
       }));
-    } catch {
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
       throw new HttpError(401, "InvalidToken", "Cumulus ID token was rejected");
     }
     if (typeof payload.sub !== "string" || !CID.test(payload.sub)) {
@@ -148,7 +163,7 @@ export function createCidVerifier({
  * cid from cumulus.identities, and the project-wide access token hook is off.
  */
 export function createSupabaseVerifier({ issuer, jwksUrl }) {
-  const keys = createRemoteJWKSet(new URL(jwksUrl));
+  const keys = guardKeys(createRemoteJWKSet(new URL(jwksUrl)));
   return async function verifyJwt(token) {
     let payload;
     try {
@@ -159,7 +174,8 @@ export function createSupabaseVerifier({ issuer, jwksUrl }) {
         requiredClaims: ["exp"],
       });
       payload = result.payload;
-    } catch {
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
       throw new HttpError(401, "InvalidToken", "Supabase token was rejected");
     }
     return cidFromSupabasePayload(payload);
@@ -167,7 +183,7 @@ export function createSupabaseVerifier({ issuer, jwksUrl }) {
 }
 
 export function createKeycloakVerifier({ issuer, audience, jwks, jwksUrl }) {
-  const keys = jwksUrl ? createRemoteJWKSet(new URL(jwksUrl)) : createLocalJWKSet(jwks);
+  const keys = guardKeys(jwksUrl ? createRemoteJWKSet(new URL(jwksUrl)) : createLocalJWKSet(jwks));
   return async function verifyJwt(token) {
     let payload;
     try {
@@ -178,7 +194,8 @@ export function createKeycloakVerifier({ issuer, audience, jwks, jwksUrl }) {
         requiredClaims: ["exp"],
       });
       payload = result.payload;
-    } catch {
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
       throw new HttpError(401, "InvalidToken", "Keycloak token was rejected");
     }
     if (typeof payload.cid !== "string" || !CID.test(payload.cid)) {

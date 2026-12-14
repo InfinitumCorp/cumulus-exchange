@@ -1,8 +1,8 @@
 import { createRemoteJWKSet, jwtVerify } from "npm:jose@6.2.9";
-import { CID, CidError, cidAudiences, cidIssuer, cidJwksUrl, createCidVerifier } from "./cid.ts";
+import { CID, CidError, cidAudiences, cidIssuer, cidJwksUrl, createCidVerifier, guardKeys } from "./cid.ts";
 import { functionPath } from "./path.ts";
 import { newTenantRow } from "./tenant.ts";
-import { ParityError, SECURITY_REPORT, isShareId, purposeAllows, hashSharePassword, parseParity, parseShareOptions, sharePasswordLimiter, sharePasswordMatches, uploadMeta, viewFilter, type UploadMeta } from "./parity.ts";
+import { PARITY_READ_OPS, ParityError, SECURITY_REPORT, isShareId, purposeAllows, hashSharePassword, parseParity, parseShareOptions, sharePasswordLimiter, sharePasswordMatches, uploadMeta, viewFilter, type UploadMeta } from "./parity.ts";
 
 /**
  * Cumulus Drive on Supabase Edge Functions.
@@ -62,7 +62,7 @@ const publicBase = (Deno.env.get("CUMULUS_PUBLIC_BASE_URL") ?? "https://drive.cu
 for (const value of [restUrl, s3Endpoint, jwksUrl, issuer]) refuseLive(value);
 const authMode = Deno.env.get("CUMULUS_AUTH_MODE") || "cid";
 if (authMode !== "cid" && authMode !== "supabase") throw new Error("CUMULUS_AUTH_MODE must be cid or supabase");
-const jwks = authMode === "supabase" && jwksUrl ? createRemoteJWKSet(new URL(jwksUrl)) : null;
+const jwks = authMode === "supabase" && jwksUrl ? guardKeys(createRemoteJWKSet(new URL(jwksUrl))) : null;
 const verifyCid = authMode === "cid" ? cidVerifier() : null;
 
 function cidVerifier() {
@@ -216,7 +216,8 @@ async function verify(req: Request): Promise<Principal> {
   try {
     // requiredClaims exp, as the Node verifier: a token with no expiry would be valid forever.
     payload = (await jwtVerify(token, jwks, { issuer, algorithms: ["ES256", "RS256"], requiredClaims: ["exp"] })).payload;
-  } catch {
+  } catch (error) {
+    if (error instanceof CidError) throw new ApiError(error.status, error.code, error.message);
     throw new ApiError(401, "InvalidToken", "Supabase token was rejected");
   }
   const sub = typeof payload.sub === "string" ? payload.sub : "";
@@ -299,7 +300,7 @@ async function putObject(principal: Principal, bucket: string, key: string, byte
             principal.db.key,
             `/versions?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=id`,
           );
-          if ((history ?? []).length >= 20) throw new ApiError(409, "VersionLimit", "Version history is capped at 20");
+          if ((history ?? []).length >= 20) throw new ApiError(409, "VersionLimit", "Version history is capped at 20; delete an earlier version in History first");
         }
         // Kept version: the old bytes stay on disk, so the new bytes are all extra. Plain overwrite:
         // only the difference. A charge that does not fit is refused (403 QuotaExceeded) before
@@ -402,7 +403,9 @@ async function download(principal: Principal, bucket: string, key: string) {
   assertKey(key);
   const owner = await tenant(principal);
   const rows = await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=blob_id,envelope_json,content_type,sha256,plaintext_sha256`);
-  if (rows?.[0]) return await plaintextResponse(owner.id, rows[0]);
+  const own = await serveCurrent(owner.id, async () => (rows?.[0] ? rows[0] : undefined), async () =>
+    (await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=blob_id,envelope_json,content_type,sha256,plaintext_sha256`))?.[0]);
+  if (own) return own;
   // One person can hold grants on the same bucket/key from several owners: serve the newest grant
   // whose file is still live, not whichever came first (that owner may have trashed or removed it).
   const grants = ((await rest(
@@ -411,12 +414,13 @@ async function download(principal: Principal, bucket: string, key: string) {
     `/grants?grantee_cid=eq.${encodeURIComponent(principal.cid)}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&revoked_at=is.null&select=tenant_id&order=created_at.desc&limit=50`,
   )) ?? []) as { tenant_id: string }[];
   for (const tenantId of new Set(grants.map((grant) => grant.tenant_id))) {
-    const sharedRows = await rest(
+    const readShared = async () => (await rest(
       serviceKey,
       serviceKey,
       `/objects?tenant_id=eq.${encodeURIComponent(tenantId)}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&trashed_at=is.null&select=blob_id,envelope_json,content_type,sha256,plaintext_sha256`,
-    );
-    if (sharedRows?.[0]) return await plaintextResponse(tenantId, sharedRows[0]);
+    ))?.[0];
+    const served = await serveCurrent(tenantId, readShared);
+    if (served) return served;
   }
   throw new ApiError(404, "NoSuchKey", "Object not found");
 }
@@ -561,8 +565,7 @@ async function parity(principal: Principal, req: Request, url: URL) {
     if (error instanceof ParityError) throw new ApiError(error.status, error.code, error.message);
     throw error;
   }
-  const reading = call.op === "activity" || call.op === "security" || call.op === "versions" || call.op === "shared" || call.op === "grants";
-  requirePurpose(principal, reading ? "parity.read" : "parity.write");
+  requirePurpose(principal, PARITY_READ_OPS.has(call.op) ? "parity.read" : "parity.write");
   if (call.op === "security") return json(200, SECURITY_REPORT);
   const owner = await tenant(principal);
   if (call.op === "activity") {
@@ -628,6 +631,10 @@ async function parity(principal: Principal, req: Request, url: URL) {
     await activity(principal, owner.id, "version", call.key);
     return json(200, { ok: true });
   }
+  if (call.op === "delete-version") {
+    await deleteVersion(principal, owner.id, where, call.versionId, call.bucket, call.key);
+    return json(200, { ok: true });
+  }
   const patch = call.op === "star"
     ? { starred: call.starred }
     : { trashed_at: call.op === "trash" ? new Date().toISOString() : null };
@@ -655,6 +662,26 @@ async function revokeInvite(principal: Principal, tenantId: string, grantId: str
     headers: { prefer: "return=minimal" },
     body: JSON.stringify({ revoked_at: new Date().toISOString() }),
   });
+}
+
+/**
+ * Removes one kept version, freeing its history slot and bytes. Removing the row is the claim:
+ * only the request that removes it releases anything, and a restore that finds it gone undoes
+ * its swap (see restoreVersion).
+ */
+async function deleteVersion(principal: Principal, tenantId: string, where: string, versionId: string, bucket: string, key: string) {
+  const { token, key: apikey } = principal.db;
+  const at = `/versions?id=eq.${encodeURIComponent(versionId)}&tenant_id=eq.${tenantId}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}`;
+  const [version] = (await rest(token, apikey, `${at}&select=blob_id,size_bytes`)) ?? [];
+  if (!version) throw new ApiError(404, "NoSuchVersion", "Version not found");
+  const live = await rest(token, apikey, `${where}&select=blob_id`);
+  if (live?.[0]?.blob_id === version.blob_id) throw new ApiError(409, "VersionInUse", "This version is the current file");
+  const removed = await rest(token, apikey, at, { method: "DELETE", headers: { prefer: "return=representation" } });
+  if (!removed?.length) throw new ApiError(404, "NoSuchVersion", "Version not found");
+  const others = await rest(token, apikey, `/versions?tenant_id=eq.${tenantId}&blob_id=eq.${encodeURIComponent(version.blob_id)}&select=id`);
+  if (others?.length) return;
+  await retainBytes(tenantId, -Number(version.size_bytes));
+  await s3("DELETE", `tenants/${tenantId}/${version.blob_id}`).catch(() => undefined);
 }
 
 type ObjectBytes = { size_bytes: number | string; blob_id: string; sha256: string; plaintext_sha256: string; content_type: string; envelope_json: string; created_at: string };
@@ -703,7 +730,21 @@ async function restoreVersion(principal: Principal, tenantId: string, where: str
     }
     throw error;
   }
-  await dropRow(version.id);
+  const dropped = await rest(token, apikey, `/versions?id=eq.${encodeURIComponent(version.id)}`, {
+    method: "DELETE",
+    headers: { prefer: "return=representation" },
+  });
+  if (copyId && !dropped?.length) {
+    // delete-version removed it while this restore ran, and its bytes go with it: put the
+    // replaced file back rather than leave the file pointing at them.
+    const reverted = await rest(token, apikey, `${where}&blob_id=eq.${encodeURIComponent(version.blob_id)}`, {
+      method: "PATCH",
+      headers: { prefer: "return=representation" },
+      body: JSON.stringify(fields(current)),
+    });
+    if (reverted?.length) await dropRow(copyId).catch(() => undefined);
+    throw new ApiError(404, "NoSuchVersion", "Version not found");
+  }
 }
 
 /** Best effort: an activity row that fails to write never fails the Drive call. */
@@ -772,7 +813,9 @@ async function shared(req: Request, url: URL) {
   // is built in full before it is returned, so any failure here (file gone, storage down,
   // checksum or decryption error) served no byte and the claimed download is given back.
   try {
-    return await plaintextResponse(share.tenant_id, await readLive());
+    const served = await serveCurrent(share.tenant_id, readLive);
+    if (!served) throw new ApiError(404, "NoSuchKey", "Object not found");
+    return served;
   } catch (error) {
     // A failed refund must not hide why the download failed; the link just stays stricter.
     if (claimed) await refundShareDownload(shareId).catch(() => undefined);
@@ -828,7 +871,30 @@ async function refundShareDownload(shareId: string) {
   }
 }
 
-async function plaintextResponse(tenantId: string, row: { blob_id: string; envelope_json: string; content_type: string; sha256: string; plaintext_sha256: string }) {
+type StoredRow = { blob_id: string; envelope_json: string; content_type: string; sha256: string; plaintext_sha256: string };
+
+/**
+ * Serves the file a row points at, or null when there is no row. An overwrite or delete can remove
+ * the blob between reading the row and reading its bytes; when the row has moved on, serve what it
+ * points at now. Same rule as readObject in cloud/src/drive.mjs. `first` is the initial read when
+ * it differs from `read` (the row was already fetched).
+ */
+async function serveCurrent(tenantId: string, first: () => Promise<StoredRow | undefined>, read = first): Promise<Response | null> {
+  let row = await first();
+  for (let attempt = 1; row; attempt++) {
+    try {
+      return await plaintextResponse(tenantId, row);
+    } catch (error) {
+      if (attempt >= 5) throw error;
+      const latest = await read();
+      if (latest && latest.blob_id === row.blob_id) throw error;
+      row = latest;
+    }
+  }
+  return null;
+}
+
+async function plaintextResponse(tenantId: string, row: StoredRow) {
   const ciphertext = await s3("GET", `tenants/${tenantId}/${row.blob_id}`);
   if ((await sha256(ciphertext)) !== row.sha256) throw new ApiError(500, "ChecksumMismatch", "Stored bytes failed the checksum");
   const envelope = JSON.parse(row.envelope_json);

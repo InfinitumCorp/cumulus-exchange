@@ -5,12 +5,20 @@ import { HttpError } from "./errors.mjs";
 import { LIMITS } from "./limits.mjs";
 import { authenticate, requirePurpose } from "./auth.mjs";
 import { createEnvelope, sha256, signShare, verifyShare } from "./crypto.mjs";
-import { PARITY_READ_OPS, hashSharePassword, readGranted, runParity, sharePasswordMatches, uploadMeta } from "./parity.mjs";
+import {
+  PARITY_READ_OPS,
+  hashSharePassword,
+  readGranted,
+  runParity,
+  sharePasswordMatches,
+  uploadMeta,
+  assertBucket,
+  assertKey,
+} from "./parity.mjs";
 import { log } from "./log.mjs";
 import { corsHeaders } from "./config.mjs";
 import { applyGeoHook, requestHint } from "../../src/lib/geo/hook.mjs";
 
-const BUCKET = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
 const NAME = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
 const CID = /^cid_[a-z0-9_-]{1,64}$/;
 
@@ -18,24 +26,6 @@ function num(value) {
   const n = typeof value === "bigint" ? Number(value) : Number(value);
   if (!Number.isSafeInteger(n)) throw new Error("Integer out of range");
   return n;
-}
-
-function assertBucket(bucket) {
-  if (typeof bucket !== "string" || !BUCKET.test(bucket) || bucket.includes("..")) {
-    throw new HttpError(400, "InvalidBucketName", "Bucket name is not allowed");
-  }
-}
-
-function assertKey(key) {
-  if (typeof key !== "string" || key.length === 0 || key.length > 1024) {
-    throw new HttpError(400, "InvalidObjectName", "Object key is empty or too long");
-  }
-  if (key.includes("\0") || key.includes("\\") || key.startsWith("/")) {
-    throw new HttpError(400, "InvalidObjectName", "Object key is not allowed");
-  }
-  if (key.split("/").some((part) => part === "" || part === "." || part === "..")) {
-    throw new HttpError(400, "InvalidObjectName", "Object key is not allowed");
-  }
 }
 
 function newId(prefix) {
@@ -111,7 +101,7 @@ export function createDrive(options) {
             [tenant.id, bucket, objectKey],
           );
           if (num(versionRows[0].n) >= 20) {
-            throw new HttpError(409, "VersionLimit", "Version history is capped at 20");
+            throw new HttpError(409, "VersionLimit", "Version history is capped at 20; delete an earlier version in History first");
           }
         }
         const tenantRows = await q("select * from tenants where id = $1", [tenant.id]);
@@ -155,8 +145,9 @@ export function createDrive(options) {
           }
           await q(
             `update objects set size_bytes = $1, blob_id = $2, sha256 = $3, plaintext_sha256 = $4,
-             content_type = $5, envelope_json = $6, created_at = $7, trashed_at = null
-             where tenant_id = $8 and bucket = $9 and object_key = $10`,
+             content_type = $5, envelope_json = $6, created_at = $7, trashed_at = null,
+             sealed_name = coalesce($8, sealed_name), preview_class = coalesce($9, preview_class)
+             where tenant_id = $10 and bucket = $11 and object_key = $12`,
             [
               plaintext.length,
               blobId,
@@ -165,6 +156,8 @@ export function createDrive(options) {
               contentType,
               JSON.stringify(sealed.envelope),
               now().toISOString(),
+              extras.sealedName || null,
+              extras.previewClass || null,
               tenant.id,
               bucket,
               objectKey,
@@ -174,8 +167,8 @@ export function createDrive(options) {
           await q(
             `insert into objects (
               tenant_id, bucket, object_key, size_bytes, blob_id, sha256, plaintext_sha256,
-              content_type, envelope_json, created_at
-            ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+              content_type, envelope_json, created_at, sealed_name, preview_class
+            ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
             [
               tenant.id,
               bucket,
@@ -187,6 +180,8 @@ export function createDrive(options) {
               contentType,
               JSON.stringify(sealed.envelope),
               now().toISOString(),
+              extras.sealedName || null,
+              extras.previewClass || null,
             ],
           );
         }
@@ -201,21 +196,32 @@ export function createDrive(options) {
       throw error;
     }
     if (previousBlob) await storage.delete(tenant.id, previousBlob).catch(() => undefined);
-    if (extras.sealedName || extras.previewClass) {
-      await db.query(
-        "update objects set sealed_name = $4, preview_class = $5 where tenant_id = $1 and bucket = $2 and object_key = $3",
-        [tenant.id, bucket, objectKey, extras.sealedName || null, extras.previewClass || null],
-      );
-    }
     await recordActivity(tenant.id, "upload", objectKey);
     return { size: plaintext.length, sha256: sha256(plaintext) };
   }
 
   /** @param {{ skipTrashed?: boolean }} [opts] skipTrashed: a trashed object reads as missing. */
   async function readObject(tenantId, bucket, objectKey, opts = {}) {
-    const row = await db.getObject(tenantId, bucket, objectKey);
-    if (!row || (opts.skipTrashed && row.trashed_at)) throw new HttpError(404, "NoSuchKey", "Object not found");
-    const ciphertext = await storage.get(tenantId, row.blob_id);
+    const liveRow = async () => {
+      const found = await db.getObject(tenantId, bucket, objectKey);
+      if (!found || (opts.skipTrashed && found.trashed_at)) throw new HttpError(404, "NoSuchKey", "Object not found");
+      return found;
+    };
+    let row = await liveRow();
+    let ciphertext;
+    // An overwrite or delete can remove the blob between reading the row and reading its bytes.
+    // When the row has moved on, serve what it points at now (a deleted file is a 404).
+    for (let attempt = 1; ; attempt++) {
+      try {
+        ciphertext = await storage.get(tenantId, row.blob_id);
+        break;
+      } catch (error) {
+        if (attempt >= 5) throw error;
+        const latest = await liveRow();
+        if (latest.blob_id === row.blob_id) throw error;
+        row = latest;
+      }
+    }
     if (sha256(ciphertext) !== row.sha256) {
       throw new HttpError(500, "ChecksumMismatch", "Stored bytes failed the checksum");
     }
@@ -391,9 +397,12 @@ export function createDrive(options) {
       return await readObject(share.tenant_id, share.bucket, share.object_key, { skipTrashed: true });
     } catch (error) {
       // A failed refund must not hide why the download failed; the link just stays stricter.
-      await db
-        .query("update shares set download_count = download_count - 1 where id = $1 and download_count > 0", [share.id])
-        .catch(() => undefined);
+      // try/catch, not .catch(): the SQLite query is synchronous and returns no promise.
+      try {
+        await db.query("update shares set download_count = download_count - 1 where id = $1 and download_count > 0", [share.id]);
+      } catch {
+        // Keep the download error.
+      }
       throw error;
     }
   }
@@ -527,11 +536,22 @@ export async function lastBackupSeconds(dir) {
   }
 }
 
+/**
+ * Node passes the request line's target through unchecked, and some (e.g. "//[") do not parse.
+ * Call this inside the handler's try: a throw outside it would stop the process.
+ */
+function requestUrl(target) {
+  try {
+    return new URL(target || "/", "http://127.0.0.1");
+  } catch {
+    throw new HttpError(400, "InvalidRequest", "Request target is not valid");
+  }
+}
+
 export function createHandler(drive, options) {
   const metrics = options.metrics;
   const allowlist = options.corsOrigins ?? [];
   return async function handle(req, res) {
-    const url = new URL(req.url || "/", "http://127.0.0.1");
     const origin = Array.isArray(req.headers.origin) ? req.headers.origin[0] : req.headers.origin;
     const cors = corsHeaders(origin, allowlist);
     const writeHead = res.writeHead.bind(res);
@@ -544,12 +564,12 @@ export function createHandler(drive, options) {
     }
     let status = 500;
     try {
-      status = await route(drive, options, req, res, url);
+      status = await route(drive, options, req, res, requestUrl(req.url));
     } catch (error) {
       status = error instanceof HttpError ? error.status : 500;
       if (error instanceof HttpError && error.quota) metrics?.quotaDenied();
-      if (!(error instanceof HttpError) || error.status === 401) metrics?.authFailure();
-      if (!(error instanceof HttpError)) {
+      if (status === 401) metrics?.authFailure();
+      if (status >= 500) {
         log("error", "drive error", applyGeoHook({ err: error.message }, requestHint(req), options.geo));
       }
       if (!res.headersSent) {

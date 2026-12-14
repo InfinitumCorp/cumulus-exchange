@@ -7,12 +7,12 @@
 @import "leaflet.markercluster/dist/MarkerCluster.Default.css";
 
 @theme {
-  --color-ink: #111820;
+  --color-ink: #141414;
   --color-paper: #ffffff;
-  --color-muted: #52606b;
-  --color-line: #d6dce1;
-  --color-accent: #2454dd;
-  --color-wash: #f3f5f7;
+  --color-muted: #555555;
+  --color-line: #d9d9d9;
+  --color-accent: #000000;
+  --color-wash: #f4f4f4;
   --font-sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   --radius: 0px;
@@ -661,4 +661,48 @@ body {
     transition: none !important;
     animation: none !important;
   }
+}
+/* Black, white and grey only. Blueprint and Leaflet ship blue links, focus rings,
+   switches and table selections; these unlayered rules replace them. */
+:root {
+  --bp-intent-primary-rest: #141414;
+  --bp-intent-primary-hover: #000000;
+  --bp-intent-primary-active: #000000;
+}
+
+a,
+a:hover,
+a > .bp6-code,
+a > .bp6-running-text code,
+.leaflet-container a {
+  color: var(--color-ink);
+}
+
+a {
+  text-decoration: underline;
+}
+
+:focus {
+  outline-color: var(--color-muted);
+}
+
+.bp6-table-selection-region,
+.bp6-table-focus-region {
+  border-color: var(--color-ink);
+  background-color: rgba(0, 0, 0, 0.06);
+}
+
+.bp6-html-select .bp6-icon {
+  color: var(--color-muted);
+}
+
+.bp6-table-resize-handle,
+.bp6-table-resize-handle.bp6-table-dragging,
+.bp6-table-resize-guides .bp6-table-horizontal-guide,
+.bp6-table-resize-guides .bp6-table-vertical-guide {
+  background-color: var(--color-muted);
+}
+
+.bp6-table-header.bp6-table-header-selected::before {
+  background-image: linear-gradient(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.06));
 }
