@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { driveHeaders, driveObjectUrl, previewShareHref, refusalReason } from "./drive-client.ts";
+import { driveHeaders, driveObjectUrl, parseVersions, previewShareHref, refusalReason } from "./drive-client.ts";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -41,4 +41,26 @@ test("share links are served through this app's Drive proxy", () => {
   // Anything else is left as given.
   assert.equal(previewShareHref("https://cloud.cumuluscloud.app/v1/objects/x"), "https://cloud.cumuluscloud.app/v1/objects/x");
   assert.equal(previewShareHref("/v1/shared/extra"), "/v1/shared/extra");
+});
+
+test("version lists keep the server order and drop rows that cannot be acted on", () => {
+  assert.deepEqual(
+    parseVersions({
+      versions: [
+        { id: "ver_b", size_bytes: 12, content_type: "text/plain", created_at: "2026-12-14T04:00:00.000Z" },
+        { id: "ver_a", size_bytes: "7", created_at: null },
+        { id: "", size_bytes: 1 },
+        null,
+      ],
+    }),
+    [
+      { id: "ver_b", sizeBytes: 12, createdAt: "2026-12-14T04:00:00.000Z" },
+      { id: "ver_a", sizeBytes: 7, createdAt: "" },
+    ],
+  );
+  assert.deepEqual(parseVersions({ versions: [] }), []);
+});
+
+test("a reply that is not a version list is not an empty history", () => {
+  for (const body of [null, undefined, {}, { versions: "none" }, "<html>"]) assert.equal(parseVersions(body), null);
 });

@@ -101,7 +101,7 @@ export function createDrive(options) {
             [tenant.id, bucket, objectKey],
           );
           if (num(versionRows[0].n) >= 20) {
-            throw new HttpError(409, "VersionLimit", "Version history is capped at 20");
+            throw new HttpError(409, "VersionLimit", "Version history is capped at 20; delete an earlier version in History first");
           }
         }
         const tenantRows = await q("select * from tenants where id = $1", [tenant.id]);

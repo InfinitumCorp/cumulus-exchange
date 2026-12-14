@@ -6,6 +6,8 @@ import {
   DRIVE_BUCKET,
   driveHeaders,
   driveObjectUrl,
+  type FileVersion,
+  parseVersions,
   previewShareHref,
   refusalReason,
 } from "@/lib/exchange/drive-client";
@@ -99,10 +101,13 @@ function CloudDriveView() {
   const [note, setNote] = useState("");
   const [showNote, setShowNote] = useState(false);
   const [folderName, setFolderName] = useState("");
+  const [history, setHistory] = useState<{ key: string; label: string; versions: FileVersion[] } | null>(null);
 
   // Only the newest listing may land: switching views quickly must not let a slower,
   // older response overwrite the view the person is now looking at.
   const loadGeneration = useRef(0);
+  // Same for History: a slow reply must not replace the panel of a file opened after it.
+  const historyGeneration = useRef(0);
   // keepNotice: the reload after an action must not wipe that action's own message
   // ("X is stored.", "X was deleted.").
   const load = useCallback(async (access: string, nextView: string, driveKey: CryptoKey | null, keepNotice = false) => {
@@ -209,8 +214,14 @@ function CloudDriveView() {
       setNotice("That upload was refused.");
       return;
     }
-    setNotice(response.ok ? `${file.name} is stored.` : "That upload was refused.");
-    if (response.ok) await load(token, view, key, true);
+    if (!response.ok) {
+      // A refusal says why (version limit, quota, file cap); a server fault stays generic.
+      setNotice(response.status < 500 ? await refusalReason(response, "That upload was refused.") : "That upload was refused.");
+      return;
+    }
+    setNotice(`${file.name} is stored.`);
+    if (history?.key === objectKey) closeHistory(); // the overwrite added a version the panel lacks
+    await load(token, view, key, true);
   }
 
   async function downloadBytes(objectKey: string, name = "", previewClass: string | null = null) {
@@ -313,6 +324,33 @@ function CloudDriveView() {
     return response.json().catch(() => ({}));
   }
 
+  function closeHistory() {
+    historyGeneration.current += 1;
+    setHistory(null);
+  }
+
+  async function openHistory(fileKey: string, label: string) {
+    const generation = ++historyGeneration.current;
+    const body = await parity("versions", { key: fileKey });
+    if (body === null || generation !== historyGeneration.current) return; // refused: parity already said why
+    const versions = parseVersions(body);
+    if (!versions) {
+      setNotice("That Drive action was refused.");
+      return;
+    }
+    setHistory({ key: fileKey, label, versions });
+    setNotice(versions.length ? "" : "No earlier version.");
+  }
+
+  async function changeVersion(op: "restore-version" | "delete-version", versionId: string) {
+    if (!token || !history) return;
+    if (op === "delete-version" && !window.confirm(`Delete this earlier version of ${history.label}? This cannot be undone.`)) return;
+    if ((await parity(op, { key: history.key, versionId })) === null) return;
+    await openHistory(history.key, history.label);
+    await load(token, view, key, true);
+    setNotice(op === "restore-version" ? `${history.label} was restored.` : "That version was deleted.");
+  }
+
   async function showActivity() {
     if (!token) return;
     const read = async (op: string) => {
@@ -380,7 +418,7 @@ function CloudDriveView() {
         </button>
         <button className="btn" type="button" onClick={() => setShowNote((value) => !value)}>Note</button>
         {(["files", "photos", "starred", "trash"] as const).map((item) => (
-          <button key={item} className="btn" type="button" onClick={() => { setView(item); if (token) void load(token, item, key); }}>
+          <button key={item} className="btn" type="button" onClick={() => { setView(item); closeHistory(); if (token) void load(token, item, key); }}>
             {item[0].toUpperCase() + item.slice(1)}
           </button>
         ))}
@@ -415,6 +453,35 @@ function CloudDriveView() {
           {preview.kind === "text" || preview.kind === "note" ? <pre className="mono">{preview.text}</pre> : null}
         </div>
       ) : null}
+      {history && history.versions.length > 0 ? (
+        <div className="card">
+          <p className="row-title">Earlier versions of {history.label}</p>
+          <HTMLTable compact striped className="drive-table">
+            <thead>
+              <tr>
+                <th>Saved</th>
+                <th>Size</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {history.versions.map((version) => (
+                <tr key={version.id}>
+                  <td>{version.createdAt.slice(0, 16).replace("T", " ")} UTC</td>
+                  <td>{formatBytes(version.sizeBytes)}</td>
+                  <td>
+                    <div className="actions">
+                      <button className="btn" type="button" onClick={() => void changeVersion("restore-version", version.id)}>Restore version</button>
+                      <button className="btn" type="button" onClick={() => void changeVersion("delete-version", version.id)}>Delete version</button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </HTMLTable>
+          <button className="btn" type="button" onClick={closeHistory}>Close</button>
+        </div>
+      ) : null}
       <HTMLTable compact striped className="drive-table">
         <thead>
           <tr>
@@ -447,16 +514,12 @@ function CloudDriveView() {
                   <button className="btn" type="button" onClick={() => { void (async () => { if (await parity(view === "trash" ? "restore" : "trash", { key: object.object_key }) && token) await load(token, view, key); })(); }}>{view === "trash" ? "Restore" : "Trash"}</button>
                   <button className="btn" type="button" onClick={() => void parity("invite", { key: object.object_key, cid: invite, role: "viewer" })}>Invite</button>
                   <button className="btn" type="button" onClick={() => { void share(object.object_key); setNotice("Mail delivery is deferred. The share link is the handoff."); }}>Mail</button>
-                  <button className="btn" type="button" onClick={async () => {
-                    const body = await parity("versions", { key: object.object_key }, "drive.write");
-                    if (body === null) return; // refused: parity already said why
-                    const count = (body as { versions?: unknown[] } | null)?.versions?.length ?? 0;
-                    setNotice(count ? `${count} earlier version${count === 1 ? "" : "s"}.` : "No earlier version.");
-                  }}>History</button>
+                  <button className="btn" type="button" onClick={() => void openHistory(object.object_key, object.label)}>History</button>
                   <button className="btn" type="button" onClick={async () => {
                     if (!token) return;
                     const response = await fetch(driveObjectUrl(DRIVE_BUCKET, object.object_key), { method: "DELETE", headers: driveHeaders(token, "drive.write") }).catch(() => null);
                     setNotice(response?.ok ? `${object.label} was deleted.` : "Delete failed.");
+                    if (response?.ok && history?.key === object.object_key) closeHistory();
                     if (response?.ok) await load(token, view, key, true);
                   }}>Delete</button>
                 </div>

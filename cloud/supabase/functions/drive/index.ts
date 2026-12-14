@@ -300,7 +300,7 @@ async function putObject(principal: Principal, bucket: string, key: string, byte
             principal.db.key,
             `/versions?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=id`,
           );
-          if ((history ?? []).length >= 20) throw new ApiError(409, "VersionLimit", "Version history is capped at 20");
+          if ((history ?? []).length >= 20) throw new ApiError(409, "VersionLimit", "Version history is capped at 20; delete an earlier version in History first");
         }
         // Kept version: the old bytes stay on disk, so the new bytes are all extra. Plain overwrite:
         // only the difference. A charge that does not fit is refused (403 QuotaExceeded) before
