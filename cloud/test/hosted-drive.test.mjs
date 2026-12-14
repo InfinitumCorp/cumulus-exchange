@@ -21,6 +21,8 @@ test("hosted Drive keeps versions, grants a Cumulus ID, and limits a password sh
   assert.equal(first.status, 200, `${first.text}\n${logOf()}`);
   const read = await call("GET", "/v1/objects/drive/hello.txt", ada, "drive.read");
   assert.equal(read.text, "one");
+  assert.equal(read.headers.get("cache-control"), "private, no-store");
+  assert.equal(first.headers.get("cache-control"), "private, no-store");
   const hidden = await call("GET", "/v1/objects/drive/hello.txt", bob, "drive.read");
   assert.equal(hidden.status, 404);
 
@@ -77,6 +79,7 @@ test("hosted Drive keeps versions, grants a Cumulus ID, and limits a password sh
   assert.equal(denied.status, 401);
   const opened = await fetch(`${drive}${link.pathname}${link.search}&password=share-secret`);
   assert.equal(opened.status, 200);
+  assert.equal(opened.headers.get("cache-control"), "private, no-store");
   assert.equal(await opened.text(), "one");
   const limited = await fetch(`${drive}${link.pathname}${link.search}&password=share-secret`);
   assert.equal(limited.status, 403);
@@ -648,10 +651,35 @@ test("hosted Drive answers the same GET parity reads as the Node server", async 
   assert.equal((await call("GET", "/v1/objects/drive/a.txt", ada, "drive.read")).status, 200);
 });
 
-async function startHostedDrive(t) {
+test("hosted Drive in supabase mode reads as the user and writes as the service role", async (t) => {
+  const { state, tokenFor, call, logs: logOf } = await startHostedDrive(t, { authMode: "supabase" });
+  const sub = "11111111-2222-4333-8444-555555555555";
+  state.identities.push({ user_id: sub, cid: ADA });
+  state.tenants.push({ id: "tn_ada", name: "ada", cid: ADA, used_bytes: 0, max_bytes: 1000, max_objects: 5 });
+  const ada = await tokenFor(sub);
+  const put = async (body) => call("PUT", "/v1/objects/drive/hello.txt", ada, "drive.write", Buffer.from(body), {
+    "content-type": "text/plain",
+    "x-cumulus-keep-version": "1",
+  });
+  const first = await put("one");
+  assert.equal(first.status, 200, `${first.text}\n${logOf()}`);
+  const second = await put("two");
+  assert.equal(second.status, 200, `${second.text}\n${logOf()}`);
+  const read = await call("GET", "/v1/objects/drive/hello.txt", ada, "drive.read");
+  assert.equal(read.text, "two");
+  const removed = await call("DELETE", "/v1/objects/drive/hello.txt", ada, "drive.write");
+  assert.equal(removed.status, 204, `${removed.text}\n${logOf()}`);
+  const writes = state.requests.filter((request) => request.method !== "GET");
+  assert.ok(writes.length > 4);
+  assert.deepEqual(writes.filter((request) => request.bearer !== "service-role-test"), []);
+  // Reads stay on the user's token, so row level security still applies to them.
+  assert.ok(state.requests.some((request) => request.method === "GET" && request.table === "objects" && request.bearer === ada));
+});
+
+async function startHostedDrive(t, { authMode = "cid" } = {}) {
   const { publicKey, privateKey } = await generateKeyPair("ES256");
   const jwk = { ...(await exportJWK(publicKey)), kid: "k1", alg: "ES256", use: "sig" };
-  const state = { tenants: [], objects: [], versions: [], shares: [], grants: [], activity: [], blobs: new Map() };
+  const state = { tenants: [], objects: [], versions: [], shares: [], grants: [], activity: [], identities: [], requests: [], blobs: new Map() };
   const mock = createServer(async (req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
     const chunks = [];
@@ -699,6 +727,7 @@ async function startHostedDrive(t) {
     }
     if (!url.pathname.startsWith("/rest/v1/")) return send(res, 404, { message: "missing" });
     const table = url.pathname.slice("/rest/v1/".length);
+    state.requests.push({ method: req.method, table, bearer: (req.headers.authorization ?? "").slice(7) });
     const rows = state[table];
     if (!rows) return send(res, 404, { message: `no ${table}` });
     if (req.method === "POST") {
@@ -779,7 +808,10 @@ async function startHostedDrive(t) {
       cwd: fileURLToPath(new URL("..", import.meta.url)),
       env: {
         ...process.env,
-        CUMULUS_AUTH_MODE: "cid",
+        CUMULUS_AUTH_MODE: authMode,
+        CUMULUS_JWKS_URL: `${issuer}/protocol/openid-connect/certs`,
+        CUMULUS_JWT_ISSUER: issuer,
+        CUMULUS_ANON_KEY: "anon-test",
         CID_ISSUER: issuer,
         CID_AUDIENCES: "cumulus-cloud",
         CUMULUS_REST_URL: `http://127.0.0.1:${mockPort}/rest/v1`,
@@ -829,7 +861,7 @@ async function startHostedDrive(t) {
       body,
     });
     const raw = Buffer.from(await response.arrayBuffer());
-    return { status: response.status, raw, text: raw.toString("utf8") };
+    return { status: response.status, headers: response.headers, raw, text: raw.toString("utf8") };
   }
   return { state, tokenFor, call, drive, logs: () => logs };
 

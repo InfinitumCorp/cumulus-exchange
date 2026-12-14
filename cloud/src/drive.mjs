@@ -449,9 +449,13 @@ export function fileHeaders(contentType) {
   return headers;
 }
 
+/**
+ * Responses carry decrypted files, signed share links and account data. A stored copy would outlive
+ * a revoke, a delete, a download limit or sign-out, so no cache may keep one.
+ */
 function send(res, status, body, headers = {}) {
   const payload = Buffer.isBuffer(body) ? body : Buffer.from(body);
-  res.writeHead(status, { "content-length": String(payload.length), ...headers });
+  res.writeHead(status, { "cache-control": "private, no-store", "content-length": String(payload.length), ...headers });
   res.end(payload);
 }
 
@@ -548,6 +552,22 @@ function requestUrl(target) {
   }
 }
 
+/**
+ * True when the raw request path has a "." or ".." segment in any spelling. The URL parser resolves
+ * those (and "%2e", and "\\" as a separator) without saying so, which would reach a different object
+ * than the one named, so this looks at the target before parsing. Dots inside a name ("v1..2.pdf")
+ * and in the query string are not segments.
+ */
+function hasDotSegment(target) {
+  return target
+    .split(/[?#]/, 1)[0]
+    .replace(/[\t\n\r]/g, "")
+    .replace(/%2e/gi, ".")
+    .replace(/%2f|%5c|\\/gi, "/")
+    .split("/")
+    .some((part) => part === "." || part === "..");
+}
+
 export function createHandler(drive, options) {
   const metrics = options.metrics;
   const allowlist = options.corsOrigins ?? [];
@@ -584,7 +604,7 @@ export function createHandler(drive, options) {
 }
 
 async function route(drive, options, req, res, url) {
-  if ((req.url || "").includes("..") || /%2e%2e/i.test(req.url || "")) {
+  if (hasDotSegment(req.url || "")) {
     throw new HttpError(400, "InvalidObjectName", "Object key is not allowed");
   }
   if (req.method === "GET" && url.pathname === "/healthz") {
