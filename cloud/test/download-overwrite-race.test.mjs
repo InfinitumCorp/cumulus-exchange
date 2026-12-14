@@ -90,7 +90,7 @@ test("a storage failure on an unchanged file is still reported, not retried away
 });
 
 test("a grantee's retry does not serve a file overwritten and then trashed mid-request", async (t) => {
-  const { fx, send, put, readers, during } = await setup(t);
+  const { send, put, readers, during } = await setup(t);
   during(async () => {
     await put("v1");
     const res = await send("ada", "POST", "/v1/parity", "drive.write", JSON.stringify({ op: "trash", bucket: "drive", key: "moving.txt" }));
