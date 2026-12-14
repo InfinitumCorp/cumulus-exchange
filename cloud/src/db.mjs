@@ -184,10 +184,18 @@ async function openPostgres(databaseUrl) {
   const Pool = imported.default?.Pool ?? imported.Pool;
   const pool = new Pool({ connectionString: databaseUrl });
   const sql = await readFile(migrationPath, "utf8");
-  await pool.query(sql);
-  for (const statement of PARITY_DDL.split(";").map((part) => part.trim()).filter(Boolean)) {
-    const sql = /^alter table/i.test(statement) ? statement.replace("add column", "add column if not exists") : statement;
-    await pool.query(qualify(sql));
+  // "if not exists" does not stop two processes creating the same schema at once (one fails on a
+  // duplicate key), so starters take turns. Closing the connection releases the lock.
+  const migrator = await pool.connect();
+  try {
+    await migrator.query("select pg_advisory_lock(hashtext('cumulus.drive.schema'))");
+    await migrator.query(sql);
+    for (const statement of PARITY_DDL.split(";").map((part) => part.trim()).filter(Boolean)) {
+      const ddl = /^alter table/i.test(statement) ? statement.replace("add column", "add column if not exists") : statement;
+      await migrator.query(qualify(ddl));
+    }
+  } finally {
+    migrator.release(true);
   }
   const locked = chainLock();
 
@@ -205,11 +213,18 @@ async function openPostgres(databaseUrl) {
   }
 
   const query = (text, params) => onClient((q) => q(text, params));
-  const transaction = (fn) =>
+  // Transactions read usage and write it back, so they must not overlap. chainLock orders them within
+  // this process; the advisory lock does the same across every process on this database (a second
+  // replica, or both sides of a rolling restart). It is released at commit or rollback.
+  const transaction = (fn, { snapshot = false } = {}) =>
     locked(() =>
       onClient(async (q) => {
         await q("begin");
         try {
+          // A snapshot only reads, so it takes no lock and does not hold up writers. Postgres reads
+          // committed data per statement by default, hence repeatable read for one consistent view.
+          if (snapshot) await q("set transaction isolation level repeatable read");
+          else await q("select pg_advisory_xact_lock(hashtext('cumulus.drive'))");
           const result = await fn(q);
           await q("commit");
           return result;
@@ -299,10 +314,8 @@ function repository(query, transaction, close, kind) {
     },
     /** Every table as of one moment: writes that land while it runs are in none of them. */
     async dump() {
+      // A SQLite transaction already reads from one snapshot and ignores the option.
       return transaction(async (q) => {
-        // Postgres reads committed data per statement by default, so six selects could mix states.
-        // A SQLite transaction already reads from one snapshot.
-        if (kind === "postgres") await q("set transaction isolation level repeatable read");
         return {
           tenants: (await q("select * from tenants order by id")).map(tenantRow),
           objects: (await q("select * from objects order by blob_id")).map(objectRow),
@@ -313,7 +326,7 @@ function repository(query, transaction, close, kind) {
           grants: await q("select * from grants order by id"),
           activity: await q("select * from activity order by id"),
         };
-      });
+      }, { snapshot: true });
     },
     async isEmpty() {
       const counts = await this.counts();
