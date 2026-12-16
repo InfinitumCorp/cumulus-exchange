@@ -38,8 +38,17 @@ test("the owner can list and revoke Cumulus ID invites", async (t) => {
   const invite = (cid) => parity(ada, { op: "invite", bucket: "drive", key: "a.txt", cid, role: "viewer" });
   const first = await invite("cid_bob");
   assert.equal(first.status, 201);
-  assert.equal((await invite("cid_bob")).status, 201);
+  const again = await parity(ada, { op: "invite", bucket: "drive", key: "a.txt", cid: "cid_bob", role: "editor" });
+  assert.deepEqual([again.status, again.body.id, again.body.role], [201, first.body.id, "editor"]);
   assert.equal((await invite("cid_eve")).status, 201);
+  const once = (await parity(bob, { op: "shared" })).body.grants;
+  assert.deepEqual(once.map((grant) => [grant.id, grant.role]), [[first.body.id, "editor"]]);
+  // A second row, as stored before repeat invites were merged: revoking must take both.
+  await fx.app.drive.db.query(
+    `insert into grants (id, tenant_id, bucket, object_key, grantee_cid, role, created_at, revoked_at)
+     select $1, tenant_id, bucket, object_key, grantee_cid, role, created_at, revoked_at from grants where id = $2`,
+    ["gr_00000000000000aa", first.body.id],
+  );
   const listed = await call(fx.port, { method: "GET", path: "/v1/parity?op=grants", headers: headers(ada, "drive.read") });
   assert.equal(JSON.parse(listed.body.toString("utf8")).grants.length, 3);
   assert.deepEqual((await parity(bob, { op: "grants" })).body.grants, [], "a grantee does not list the owner's invites");

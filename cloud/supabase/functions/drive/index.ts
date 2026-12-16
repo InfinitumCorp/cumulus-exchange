@@ -610,6 +610,16 @@ async function parity(principal: Principal, req: Request, url: URL) {
     // A file in its owner's trash is not shared while it is there; invite after restoring it.
     if (rows[0].trashed_at) throw new ApiError(404, "NoSuchKey", "Object not found");
     if (call.cid === principal.cid) throw new ApiError(400, "InvalidCid", "Cannot invite the owner");
+    // Inviting someone again changes their role. A second row would list the file twice.
+    const [live] = (await rest(principal.db.token, principal.db.key, `/grants?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(call.bucket)}&object_key=eq.${encodeURIComponent(call.key)}&grantee_cid=eq.${encodeURIComponent(call.cid)}&revoked_at=is.null`, {
+      method: "PATCH",
+      headers: { prefer: "return=representation" },
+      body: JSON.stringify({ role: call.role }),
+    })) ?? [];
+    if (live) {
+      await activity(principal, owner.id, "invite", call.key);
+      return json(201, { id: live.id, role: call.role, cid: call.cid });
+    }
     const id = `gr_${hex(crypto.getRandomValues(new Uint8Array(8)))}`;
     await rest(principal.db.token, principal.db.key, "/grants", {
       method: "POST",

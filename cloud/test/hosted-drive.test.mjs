@@ -595,7 +595,7 @@ test("hosted Drive leaves no share link or grant behind a file deleted while it 
 });
 
 test("hosted Drive lets the owner list and revoke Cumulus ID invites", async (t) => {
-  const { tokenFor, call, logs } = await startHostedDrive(t);
+  const { tokenFor, call, logs, state } = await startHostedDrive(t);
   const ada = await tokenFor(ADA);
   const bob = await tokenFor(BOB);
   const json = { "content-type": "application/json" };
@@ -605,7 +605,12 @@ test("hosted Drive lets the owner list and revoke Cumulus ID invites", async (t)
   const invite = { op: "invite", bucket: "drive", key: "a.txt", cid: BOB, role: "viewer" };
   const first = await parity(ada, invite);
   assert.equal(first.status, 201, `${first.text}\n${logs()}`);
-  assert.equal((await parity(ada, invite)).status, 201);
+  const again = await parity(ada, { ...invite, role: "editor" });
+  assert.equal(again.status, 201, `${again.text}\n${logs()}`);
+  assert.equal(JSON.parse(again.text).id, JSON.parse(first.text).id, "a repeat invite keeps its id");
+  assert.deepEqual(state.grants.map((row) => row.role), ["editor"]);
+  // A second row, as stored before repeat invites were merged: revoking must take both.
+  state.grants.push({ ...state.grants[0], id: "gr_00000000000000aa" });
   const listed = JSON.parse((await parity(ada, { op: "grants" }, "drive.read")).text).grants;
   assert.equal(listed.length, 2);
   assert.equal(listed[0].grantee_cid, BOB);
