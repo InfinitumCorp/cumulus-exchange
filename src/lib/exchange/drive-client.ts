@@ -59,3 +59,25 @@ export function parseVersions(body: unknown): FileVersion[] | null {
     return [{ id, sizeBytes: Number.isFinite(sizeBytes) && sizeBytes >= 0 ? sizeBytes : 0, createdAt: typeof at === "string" ? at : "" }];
   });
 }
+
+export type Invite = { id: string; bucket: string; key: string; cid: string; role: string };
+
+/**
+ * The owner's live invites from a parity `grants` reply, newest first as the server sends them.
+ * One row per person and file: revoking withdraws every invite of that person to that file, so a
+ * second invite is not a separate thing to show. null for anything that is not a grant list, so a
+ * garbled reply is never shown as "No one is invited."
+ */
+export function parseInvites(body: unknown): Invite[] | null {
+  const rows = (body as { grants?: unknown } | null | undefined)?.grants;
+  if (!Array.isArray(rows)) return null;
+  const seen = new Set<string>();
+  return rows.flatMap((row) => {
+    const { id, bucket, object_key: key, grantee_cid: cid, role } = (row ?? {}) as Record<string, unknown>;
+    if (typeof id !== "string" || !id || typeof bucket !== "string" || typeof key !== "string" || typeof cid !== "string") return [];
+    const pair = JSON.stringify([bucket, key, cid]);
+    if (seen.has(pair)) return [];
+    seen.add(pair);
+    return [{ id, bucket, key, cid, role: typeof role === "string" ? role : "" }];
+  });
+}

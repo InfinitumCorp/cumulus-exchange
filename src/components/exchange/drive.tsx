@@ -7,6 +7,8 @@ import {
   driveHeaders,
   driveObjectUrl,
   type FileVersion,
+  type Invite,
+  parseInvites,
   parseVersions,
   previewShareHref,
   refusalReason,
@@ -102,12 +104,15 @@ function CloudDriveView() {
   const [showNote, setShowNote] = useState(false);
   const [folderName, setFolderName] = useState("");
   const [history, setHistory] = useState<{ key: string; label: string; versions: FileVersion[] } | null>(null);
+  const [invites, setInvites] = useState<Invite[] | null>(null);
 
   // Only the newest listing may land: switching views quickly must not let a slower,
   // older response overwrite the view the person is now looking at.
   const loadGeneration = useRef(0);
   // Same for History: a slow reply must not replace the panel of a file opened after it.
   const historyGeneration = useRef(0);
+  // And for Invites: a slow reply must not reopen a closed panel or bring back a revoked row.
+  const invitesGeneration = useRef(0);
   // keepNotice: the reload after an action must not wipe that action's own message
   // ("X is stored.", "X was deleted.").
   const load = useCallback(async (access: string, nextView: string, driveKey: CryptoKey | null, keepNotice = false) => {
@@ -351,6 +356,43 @@ function CloudDriveView() {
     setNotice(op === "restore-version" ? `${history.label} was restored.` : "That version was deleted.");
   }
 
+  function closeInvites() {
+    invitesGeneration.current += 1;
+    setInvites(null);
+  }
+
+  async function openInvites() {
+    if (!token) return;
+    const generation = ++invitesGeneration.current;
+    const response = await fetch(`${DRIVE_API}/v1/parity?op=grants`, { headers: driveHeaders(token, "drive.read") }).catch(() => null);
+    const found = response?.ok ? parseInvites(await response.json().catch(() => null)) : null;
+    if (generation !== invitesGeneration.current) return;
+    if (!found) {
+      setInvites(null);
+      setNotice("Drive could not list your invites.");
+      return;
+    }
+    setInvites(found);
+    setNotice(found.length ? "" : "No one is invited.");
+  }
+
+  async function sendInvite(object: Listed) {
+    const cid = invite.trim();
+    if (!cid) {
+      setNotice("Enter a Cumulus ID to invite.");
+      return;
+    }
+    if ((await parity("invite", { key: object.object_key, cid, role: "viewer" })) === null) return;
+    if (invites) await openInvites();
+    setNotice(`${cid} can now view ${object.label}.`);
+  }
+
+  async function revokeInvite(entry: Invite, label: string) {
+    if ((await parity("revoke-invite", { id: entry.id })) === null) return;
+    await openInvites();
+    setNotice(`${entry.cid} can no longer view ${label}.`);
+  }
+
   async function showActivity() {
     if (!token) return;
     const read = async (op: string) => {
@@ -423,6 +465,7 @@ function CloudDriveView() {
           </button>
         ))}
         <button className="btn" type="button" onClick={() => void showActivity()}>Activity</button>
+        <button className="btn" type="button" onClick={() => void openInvites()}>Invites</button>
         {prefix ? <button className="btn" type="button" onClick={() => setPrefix(prefix.replace(/[^/]+\/$/, ""))}>Up</button> : null}
       </div>
       <div className="filters">
@@ -482,6 +525,38 @@ function CloudDriveView() {
           <button className="btn" type="button" onClick={closeHistory}>Close</button>
         </div>
       ) : null}
+      {invites && invites.length > 0 ? (
+        <div className="card">
+          <p className="row-title">People you invited</p>
+          <HTMLTable compact striped className="drive-table">
+            <thead>
+              <tr>
+                <th>File</th>
+                <th>Cumulus ID</th>
+                <th>Role</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {invites.map((entry) => {
+                // The listing has the readable (unsealed) name; a file outside this view shows its key.
+                const label = (entry.bucket === DRIVE_BUCKET ? objects.find((object) => object.object_key === entry.key)?.label : undefined) ?? entry.key;
+                return (
+                  <tr key={entry.id}>
+                    <td>{label}</td>
+                    <td className="mono">{entry.cid}</td>
+                    <td>{entry.role}</td>
+                    <td>
+                      <button className="btn" type="button" onClick={() => void revokeInvite(entry, label)}>Revoke invite</button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </HTMLTable>
+          <button className="btn" type="button" onClick={closeInvites}>Close</button>
+        </div>
+      ) : null}
       <HTMLTable compact striped className="drive-table">
         <thead>
           <tr>
@@ -512,7 +587,7 @@ function CloudDriveView() {
                   <button className="btn" type="button" onClick={() => void share(object.object_key)}>Share</button>
                   <button className="btn" type="button" onClick={() => { void (async () => { if (await parity("star", { key: object.object_key, starred: object.starred ? 0 : 1 }) && token) await load(token, view, key); })(); }}>Star</button>
                   <button className="btn" type="button" onClick={() => { void (async () => { if (await parity(view === "trash" ? "restore" : "trash", { key: object.object_key }) && token) await load(token, view, key); })(); }}>{view === "trash" ? "Restore" : "Trash"}</button>
-                  <button className="btn" type="button" onClick={() => void parity("invite", { key: object.object_key, cid: invite, role: "viewer" })}>Invite</button>
+                  <button className="btn" type="button" onClick={() => void sendInvite(object)}>Invite</button>
                   <button className="btn" type="button" onClick={() => { void share(object.object_key); setNotice("Mail delivery is deferred. The share link is the handoff."); }}>Mail</button>
                   <button className="btn" type="button" onClick={() => void openHistory(object.object_key, object.label)}>History</button>
                   <button className="btn" type="button" onClick={async () => {
@@ -520,6 +595,7 @@ function CloudDriveView() {
                     const response = await fetch(driveObjectUrl(DRIVE_BUCKET, object.object_key), { method: "DELETE", headers: driveHeaders(token, "drive.write") }).catch(() => null);
                     setNotice(response?.ok ? `${object.label} was deleted.` : "Delete failed.");
                     if (response?.ok && history?.key === object.object_key) closeHistory();
+                    if (response?.ok && invites) closeInvites();
                     if (response?.ok) await load(token, view, key, true);
                   }}>Delete</button>
                 </div>
