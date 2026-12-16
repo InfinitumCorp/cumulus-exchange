@@ -676,6 +676,35 @@ test("hosted Drive in supabase mode reads as the user and writes as the service 
   assert.ok(state.requests.some((request) => request.method === "GET" && request.table === "objects" && request.bearer === ada));
 });
 
+test("hosted Drive lists past the PostgREST row cap", async (t) => {
+  const { state, tokenFor, call, logs } = await startHostedDrive(t);
+  const ada = await tokenFor(ADA);
+  const bob = await tokenFor(BOB);
+  const json = { "content-type": "application/json" };
+  const names = ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"];
+  for (const name of names) {
+    const put = await call("PUT", `/v1/objects/drive/${name}`, ada, "drive.write", Buffer.from("1"), { "content-type": "text/plain" });
+    assert.equal(put.status, 200, `${put.text}\n${logs()}`);
+    const invite = await call("POST", "/v1/parity", ada, "drive.write", JSON.stringify({ op: "invite", bucket: "drive", key: name, cid: BOB, role: "viewer" }), json);
+    assert.equal(invite.status, 201, `${invite.text}\n${logs()}`);
+  }
+  // PostgREST answers at most max_rows rows (1000 by default) and does not say more exist.
+  state.maxRows = 2;
+  const get = async (path, token) => {
+    const res = await call("GET", path, token, "drive.read");
+    assert.equal(res.status, 200, `${path}: ${res.text}\n${logs()}`);
+    return JSON.parse(res.text);
+  };
+  const keys = (rows) => rows.map((row) => row.object_key).sort();
+  assert.deepEqual(keys((await get("/v1/objects/drive", ada)).objects), names);
+  assert.deepEqual(keys((await get("/v1/parity?op=grants", ada)).grants), names);
+  assert.deepEqual(keys((await get("/v1/parity?op=shared", bob)).grants), names);
+  // Every trashed file is left out of "shared", including those past the first page.
+  for (const row of state.objects) if (row.object_key !== "a.txt") row.trashed_at = new Date().toISOString();
+  assert.deepEqual(keys((await get("/v1/parity?op=shared", bob)).grants), ["a.txt"]);
+  assert.deepEqual(keys((await get("/v1/objects/drive?view=trash", ada)).objects), names.slice(1));
+});
+
 async function startHostedDrive(t, { authMode = "cid" } = {}) {
   const { publicKey, privateKey } = await generateKeyPair("ES256");
   const jwk = { ...(await exportJWK(publicKey)), kid: "k1", alg: "ES256", use: "sig" };
@@ -754,8 +783,10 @@ async function startHostedDrive(t, { authMode = "cid" } = {}) {
     const matched = state[table].filter((row) => matches(row, url.searchParams));
     if (req.method === "GET") {
       const ordered = orderRows(matched, url.searchParams.get("order"));
-      const limit = Number(url.searchParams.get("limit"));
-      return send(res, 200, Number.isInteger(limit) && limit > 0 ? ordered.slice(0, limit) : ordered);
+      const offset = Number(url.searchParams.get("offset") ?? 0);
+      const asked = Number(url.searchParams.get("limit")) || Infinity;
+      // Test hook: state.maxRows is PostgREST's max_rows, a cap on every answer.
+      return send(res, 200, ordered.slice(offset, offset + Math.min(asked, state.maxRows ?? Infinity)));
     }
     if (req.method === "PATCH") {
       // Test hook: answer a PATCH with a database error without applying it.
@@ -869,7 +900,7 @@ async function startHostedDrive(t, { authMode = "cid" } = {}) {
 
 function matches(row, params) {
   for (const [key, value] of params) {
-    if (key === "select" || key === "order" || key === "limit" || key === "on_conflict") continue;
+    if (key === "select" || key === "order" || key === "limit" || key === "offset" || key === "on_conflict") continue;
     if (value.startsWith("eq.")) {
       if (String(row[key] ?? "") !== value.slice(3)) return false;
     } else if (value === "is.null") {
@@ -885,10 +916,13 @@ function matches(row, params) {
 
 function orderRows(rows, order) {
   if (!order) return rows;
-  const [field, direction] = order.split(".");
+  const columns = order.split(",").map((part) => part.split("."));
   return [...rows].sort((left, right) => {
-    const diff = String(left[field] ?? "").localeCompare(String(right[field] ?? ""));
-    return direction === "desc" ? -diff : diff;
+    for (const [field, direction] of columns) {
+      const diff = String(left[field] ?? "").localeCompare(String(right[field] ?? ""));
+      if (diff) return direction === "desc" ? -diff : diff;
+    }
+    return 0;
   });
 }
 
