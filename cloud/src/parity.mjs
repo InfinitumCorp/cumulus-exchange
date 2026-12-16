@@ -302,14 +302,16 @@ export async function runParity(drive, tenant, payload) {
   throw new HttpError(404, "NotFound", "Unknown parity operation");
 }
 
-export async function readGranted(drive, cid, bucket, key) {
+/** @param {string | null} [grantId] read the file this one invite names, not the newest grant's. */
+export async function readGranted(drive, cid, bucket, key, grantId = null) {
   // One person can hold grants on the same bucket/key from several owners. Serve the newest grant
   // whose file is still live, rather than whichever row came first (that one may be trashed or gone).
   const rows = await drive.db.query(
     `select tenant_id, role from grants
      where grantee_cid = $1 and bucket = $2 and object_key = $3 and revoked_at is null
+     ${grantId === null ? "" : "and id = $4"}
      order by created_at desc`,
-    [cid, bucket, key],
+    grantId === null ? [cid, bucket, key] : [cid, bucket, key, grantId],
   );
   const seen = new Set();
   for (const grant of rows) {

@@ -81,3 +81,29 @@ export function parseInvites(body: unknown): Invite[] | null {
     return [{ id, bucket, key, cid, role: typeof role === "string" ? role : "" }];
   });
 }
+
+export type SharedFile = { id: string; bucket: string; key: string; role: string };
+
+/**
+ * Files other people invited the caller to, from a parity `shared` reply, newest invite first.
+ * One row per owner and file, since a second invite to it opens the same thing. null for anything
+ * that is not a grant list, so a garbled reply is never shown as "Nothing is shared with you."
+ */
+export function parseShared(body: unknown): SharedFile[] | null {
+  const rows = (body as { grants?: unknown } | null | undefined)?.grants;
+  if (!Array.isArray(rows)) return null;
+  const seen = new Set<string>();
+  return rows.flatMap((row) => {
+    const { id, tenant_id: owner, bucket, object_key: key, role } = (row ?? {}) as Record<string, unknown>;
+    if (typeof id !== "string" || !id || typeof bucket !== "string" || typeof key !== "string") return [];
+    const file = JSON.stringify([owner, bucket, key]);
+    if (seen.has(file)) return [];
+    seen.add(file);
+    return [{ id, bucket, key, role: typeof role === "string" ? role : "" }];
+  });
+}
+
+/** The download URL for one shared file: the invite id keeps the caller's own file of that name out. */
+export function sharedObjectUrl(file: SharedFile): string {
+  return `${driveObjectUrl(file.bucket, file.key)}?grant=${encodeURIComponent(file.id)}`;
+}

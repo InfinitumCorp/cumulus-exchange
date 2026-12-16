@@ -9,9 +9,12 @@ import {
   type FileVersion,
   type Invite,
   parseInvites,
+  parseShared,
   parseVersions,
   previewShareHref,
   refusalReason,
+  type SharedFile,
+  sharedObjectUrl,
 } from "@/lib/exchange/drive-client";
 import { nameMatches, openedMediaType, previewClassFor } from "@/lib/drive/preview-class";
 import { deriveDriveKey, openContent, openName, SEAL_MEDIA_TYPE, sealContent, sealName, toArrayBuffer } from "@/lib/drive/seal";
@@ -105,6 +108,7 @@ function CloudDriveView() {
   const [folderName, setFolderName] = useState("");
   const [history, setHistory] = useState<{ key: string; label: string; versions: FileVersion[] } | null>(null);
   const [invites, setInvites] = useState<Invite[] | null>(null);
+  const [shared, setShared] = useState<SharedFile[] | null>(null);
 
   // Only the newest listing may land: switching views quickly must not let a slower,
   // older response overwrite the view the person is now looking at.
@@ -113,6 +117,7 @@ function CloudDriveView() {
   const historyGeneration = useRef(0);
   // And for Invites: a slow reply must not reopen a closed panel or bring back a revoked row.
   const invitesGeneration = useRef(0);
+  const sharedGeneration = useRef(0);
   // keepNotice: the reload after an action must not wipe that action's own message
   // ("X is stored.", "X was deleted.").
   const load = useCallback(async (access: string, nextView: string, driveKey: CryptoKey | null, keepNotice = false) => {
@@ -237,10 +242,8 @@ function CloudDriveView() {
     const bytes = await response.arrayBuffer().then((buffer) => new Uint8Array(buffer), () => null);
     if (!bytes) return null;
     const type = response.headers.get("content-type") || "application/octet-stream";
-    // Sealed: the declared type, or the full CMLS v1 header (a plain file that merely
-    // starts with "CM" is not sealed). A file that will not open is a failed download.
-    const sealed = type === SEAL_MEDIA_TYPE || (bytes.length > 4 && bytes[0] === 0x43 && bytes[1] === 0x4d && bytes[2] === 0x4c && bytes[3] === 0x53 && bytes[4] === 1);
-    if (key && sealed) {
+    // A file that will not open is a failed download.
+    if (key && isSealed(type, bytes)) {
       try {
         // The server only saw the sealed type: take the opened type from the name so
         // sealed PDFs and videos preview (script-capable types stay octet-stream).
@@ -393,6 +396,44 @@ function CloudDriveView() {
     setNotice(`${entry.cid} can no longer view ${label}.`);
   }
 
+  function closeShared() {
+    sharedGeneration.current += 1;
+    setShared(null);
+  }
+
+  async function openShared() {
+    if (!token) return;
+    const generation = ++sharedGeneration.current;
+    const response = await fetch(`${DRIVE_API}/v1/parity?op=shared`, { headers: driveHeaders(token, "drive.read") }).catch(() => null);
+    const found = response?.ok ? parseShared(await response.json().catch(() => null)) : null;
+    if (generation !== sharedGeneration.current) return;
+    if (!found) {
+      setShared(null);
+      setNotice("Drive could not list the files shared with you.");
+      return;
+    }
+    setShared(found);
+    setNotice(found.length ? "" : "Nothing is shared with you.");
+  }
+
+  async function downloadShared(file: SharedFile) {
+    if (!token) return;
+    const name = file.key.slice(file.key.lastIndexOf("/") + 1) || "download";
+    const response = await fetch(sharedObjectUrl(file), { headers: driveHeaders(token, "drive.read") }).catch(() => null);
+    const bytes = response?.ok ? await response.arrayBuffer().then((buffer) => new Uint8Array(buffer), () => null) : null;
+    if (!response || !bytes) {
+      setNotice("Download failed.");
+      return;
+    }
+    const type = response.headers.get("content-type") || "application/octet-stream";
+    // The owner's passphrase never reaches this person, so sealed bytes would save as noise.
+    if (isSealed(type, bytes)) {
+      setNotice("That file is sealed with its owner's Drive passphrase and cannot be opened here.");
+      return;
+    }
+    saveBlob(bytes, name, type);
+  }
+
   async function showActivity() {
     if (!token) return;
     const read = async (op: string) => {
@@ -466,6 +507,7 @@ function CloudDriveView() {
         ))}
         <button className="btn" type="button" onClick={() => void showActivity()}>Activity</button>
         <button className="btn" type="button" onClick={() => void openInvites()}>Invites</button>
+        <button className="btn" type="button" onClick={() => void openShared()}>Shared with me</button>
         {prefix ? <button className="btn" type="button" onClick={() => setPrefix(prefix.replace(/[^/]+\/$/, ""))}>Up</button> : null}
       </div>
       <div className="filters">
@@ -555,6 +597,32 @@ function CloudDriveView() {
             </tbody>
           </HTMLTable>
           <button className="btn" type="button" onClick={closeInvites}>Close</button>
+        </div>
+      ) : null}
+      {shared && shared.length > 0 ? (
+        <div className="card">
+          <p className="row-title">Shared with you</p>
+          <HTMLTable compact striped className="drive-table">
+            <thead>
+              <tr>
+                <th>File</th>
+                <th>Role</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shared.map((file) => (
+                <tr key={file.id}>
+                  <td>{file.key}</td>
+                  <td>{file.role}</td>
+                  <td>
+                    <button className="btn" type="button" onClick={() => void downloadShared(file)}>Download shared file</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </HTMLTable>
+          <button className="btn" type="button" onClick={closeShared}>Close</button>
         </div>
       ) : null}
       <HTMLTable compact striped className="drive-table">
@@ -924,6 +992,11 @@ function SessionDriveView() {
       )}
     </section>
   );
+}
+
+/** Sealed: the declared type, or the full CMLS v1 header (a plain file that merely starts with "CM" is not). */
+function isSealed(type: string, bytes: Uint8Array) {
+  return type === SEAL_MEDIA_TYPE || (bytes.length > 4 && bytes[0] === 0x43 && bytes[1] === 0x4d && bytes[2] === 0x4c && bytes[3] === 0x53 && bytes[4] === 1);
 }
 
 function formatBytes(bytes: number) {

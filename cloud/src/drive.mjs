@@ -768,12 +768,19 @@ async function route(drive, options, req, res, url) {
   if (req.method === "GET" && located.key !== null) {
     requirePurpose(principal, purposeValue, "object.get");
     let body;
-    try {
-      body = await drive.readObject(tenant.id, located.bucket, located.key);
-    } catch (error) {
-      if (!(error instanceof HttpError) || error.status !== 404) throw error;
-      body = await readGranted(drive, principal.cid, located.bucket, located.key);
-      if (!body) throw error;
+    const grantId = url.searchParams.get("grant");
+    if (grantId !== null) {
+      // "Shared with me" names the invite, so the caller's own file under the same key is not served instead.
+      body = await readGranted(drive, principal.cid, located.bucket, located.key, grantId);
+      if (!body) throw new HttpError(404, "NoSuchKey", "Object not found");
+    } else {
+      try {
+        body = await drive.readObject(tenant.id, located.bucket, located.key);
+      } catch (error) {
+        if (!(error instanceof HttpError) || error.status !== 404) throw error;
+        body = await readGranted(drive, principal.cid, located.bucket, located.key);
+        if (!body) throw error;
+      }
     }
     send(res, 200, body.plaintext, { ...fileHeaders(body.contentType), etag: `"${sha256(body.plaintext)}"` });
     return 200;

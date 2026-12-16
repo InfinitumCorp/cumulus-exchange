@@ -616,9 +616,23 @@ test("hosted Drive lets the owner list and revoke Cumulus ID invites", async (t)
   assert.equal(stranger.status, 404, stranger.text);
   assert.equal((await call("GET", "/v1/objects/drive/a.txt", bob, "drive.read")).status, 200);
 
+  // With the invite's id the grantee gets that file, not their own of the same name.
+  const own = await call("PUT", "/v1/objects/drive/a.txt", bob, "drive.write", Buffer.from("2"), { "content-type": "text/plain" });
+  assert.equal(own.status, 200, `${own.text}\n${logs()}`);
+  const get = (token, query) => call("GET", `/v1/objects/drive/a.txt${query}`, token, "drive.read");
+  assert.equal((await get(bob, "")).text, "2");
+  const shared = await get(bob, `?grant=${id}`);
+  assert.equal(shared.status, 200, `${shared.text}\n${logs()}`);
+  assert.equal(shared.text, "1");
+  assert.equal((await get(ada, `?grant=${id}`)).status, 404, "the invite is not the owner's to read through");
+  assert.equal((await get(bob, "?grant=gr_nope")).status, 404);
+  assert.equal((await get(bob, "?grant=")).status, 404);
+  assert.equal((await call("DELETE", "/v1/objects/drive/a.txt", bob, "drive.write")).status, 204);
+
   const revoked = await parity(ada, { op: "revoke-invite", id });
   assert.equal(revoked.status, 200, `${revoked.text}\n${logs()}`);
   assert.equal((await call("GET", "/v1/objects/drive/a.txt", bob, "drive.read")).status, 404);
+  assert.equal((await get(bob, `?grant=${id}`)).status, 404);
   assert.deepEqual(JSON.parse((await parity(bob, { op: "shared" })).text).grants, []);
   assert.deepEqual(JSON.parse((await parity(ada, { op: "grants" })).text).grants, []);
 });
