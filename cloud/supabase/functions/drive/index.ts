@@ -433,8 +433,8 @@ async function listObjects(principal: Principal, bucket: string, view: string | 
   requirePurpose(principal, "object.list");
   assertBucket(bucket);
   const owner = await tenant(principal);
-  const rows = await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}${viewFilter(view)}&select=object_key,size_bytes,content_type,created_at,starred,trashed_at,preview_class,sealed_name&order=object_key.asc`);
-  return { objects: rows ?? [] };
+  const rows = await restAll(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}${viewFilter(view)}&select=object_key,size_bytes,content_type,created_at,starred,trashed_at,preview_class,sealed_name&order=object_key.asc`);
+  return { objects: rows };
 }
 
 async function deleteObject(principal: Principal, bucket: string, key: string) {
@@ -576,19 +576,19 @@ async function parity(principal: Principal, req: Request, url: URL) {
     return json(200, { events: events ?? [] });
   }
   if (call.op === "shared") {
-    const grants = ((await rest(serviceKey, serviceKey, `/grants?grantee_cid=eq.${encodeURIComponent(principal.cid)}&revoked_at=is.null&select=id,tenant_id,bucket,object_key,role&order=created_at.desc`)) ?? []) as { tenant_id: string; bucket: string; object_key: string }[];
+    const grants = (await restAll(serviceKey, serviceKey, `/grants?grantee_cid=eq.${encodeURIComponent(principal.cid)}&revoked_at=is.null&select=id,tenant_id,bucket,object_key,role&order=created_at.desc,id.asc`)) as { tenant_id: string; bucket: string; object_key: string }[];
     // A file in its owner's trash is not shared while it is there, so it is not listed (or named).
     const trashed = new Set<string>();
     for (const tenantId of new Set(grants.map((g) => g.tenant_id))) {
-      const rows = await rest(serviceKey, serviceKey, `/objects?tenant_id=eq.${encodeURIComponent(tenantId)}&trashed_at=not.is.null&select=bucket,object_key`);
-      for (const row of rows ?? []) trashed.add(`${tenantId}\n${row.bucket}\n${row.object_key}`);
+      const rows = await restAll(serviceKey, serviceKey, `/objects?tenant_id=eq.${encodeURIComponent(tenantId)}&trashed_at=not.is.null&select=bucket,object_key&order=bucket.asc,object_key.asc`);
+      for (const row of rows) trashed.add(`${tenantId}\n${row.bucket}\n${row.object_key}`);
     }
     return json(200, { grants: grants.filter((g) => !trashed.has(`${g.tenant_id}\n${g.bucket}\n${g.object_key}`)) });
   }
   if (call.op === "grants") {
     // The owner's live invites, so each one can be withdrawn (see cloud/src/parity.mjs).
-    const grants = await rest(principal.db.token, principal.db.key, `/grants?tenant_id=eq.${owner.id}&revoked_at=is.null&select=id,bucket,object_key,grantee_cid,role,created_at&order=created_at.desc`);
-    return json(200, { grants: grants ?? [] });
+    const grants = await restAll(principal.db.token, principal.db.key, `/grants?tenant_id=eq.${owner.id}&revoked_at=is.null&select=id,bucket,object_key,grantee_cid,role,created_at&order=created_at.desc,id.asc`);
+    return json(200, { grants });
   }
   if (call.op === "revoke-invite") {
     await revokeInvite(principal, owner.id, call.id);
@@ -919,6 +919,21 @@ function fileHeaders(contentType: string): Record<string, string> {
   const headers: Record<string, string> = { "content-type": contentType || "application/octet-stream", "x-content-type-options": "nosniff", "cache-control": NO_STORE };
   if (!INLINE_TYPES.test(type)) headers["content-disposition"] = "attachment";
   return headers;
+}
+
+/**
+ * Every row of a list read. PostgREST answers with at most `max_rows` rows (1000 by default) and
+ * does not say that more exist, so ask for what follows until an answer comes back empty. `path`
+ * needs an `order` that is unique per row, or pages could overlap.
+ */
+async function restAll(token: string, apikey: string, path: string) {
+  const all = [];
+  for (;;) {
+    const offset: number = all.length;
+    const page = (await rest(token, apikey, `${path}&offset=${offset}`)) ?? [];
+    if (!page.length) return all;
+    all.push(...page);
+  }
 }
 
 /**
