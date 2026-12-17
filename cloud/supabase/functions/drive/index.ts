@@ -98,7 +98,7 @@ Deno.serve(async (req) => {
     if (req.method === "PUT" && located.key) {
       return json(200, await putObject(principal, located.bucket, located.key, await readCapped(req, FILE_CAP, () => new ApiError(413, "EntityTooLarge", "Object exceeds the per-file cap")), uploadMeta(req.headers)));
     }
-    if (req.method === "GET" && located.key) return await download(principal, located.bucket, located.key);
+    if (req.method === "GET" && located.key) return await download(principal, located.bucket, located.key, url.searchParams.get("grant"));
     if (req.method === "GET" && !located.key) return json(200, await listObjects(principal, located.bucket, url.searchParams.get("view")));
     if (req.method === "DELETE" && located.key) {
       await deleteObject(principal, located.bucket, located.key);
@@ -400,21 +400,24 @@ function writeConflict() {
   return new ApiError(409, "WriteConflict", "The file changed during the upload; try again");
 }
 
-async function download(principal: Principal, bucket: string, key: string) {
+/** `grantId` reads the file that one invite names ("shared with me"), never the caller's own. */
+async function download(principal: Principal, bucket: string, key: string, grantId: string | null) {
   requirePurpose(principal, "object.get");
   assertBucket(bucket);
   assertKey(key);
-  const owner = await tenant(principal);
-  const rows = await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=blob_id,envelope_json,content_type,sha256,plaintext_sha256`);
-  const own = await serveCurrent(owner.id, async () => (rows?.[0] ? rows[0] : undefined), async () =>
-    (await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=blob_id,envelope_json,content_type,sha256,plaintext_sha256`))?.[0]);
-  if (own) return own;
+  if (grantId === null) {
+    const owner = await tenant(principal);
+    const rows = await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=blob_id,envelope_json,content_type,sha256,plaintext_sha256`);
+    const own = await serveCurrent(owner.id, async () => (rows?.[0] ? rows[0] : undefined), async () =>
+      (await rest(principal.db.token, principal.db.key, `/objects?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&select=blob_id,envelope_json,content_type,sha256,plaintext_sha256`))?.[0]);
+    if (own) return own;
+  }
   // One person can hold grants on the same bucket/key from several owners: serve the newest grant
   // whose file is still live, not whichever came first (that owner may have trashed or removed it).
   const grants = ((await rest(
     serviceKey,
     serviceKey,
-    `/grants?grantee_cid=eq.${encodeURIComponent(principal.cid)}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&revoked_at=is.null&select=tenant_id&order=created_at.desc&limit=50`,
+    `/grants?grantee_cid=eq.${encodeURIComponent(principal.cid)}&bucket=eq.${encodeURIComponent(bucket)}&object_key=eq.${encodeURIComponent(key)}&revoked_at=is.null${grantId === null ? "" : `&id=eq.${encodeURIComponent(grantId)}`}&select=tenant_id&order=created_at.desc&limit=50`,
   )) ?? []) as { tenant_id: string }[];
   for (const tenantId of new Set(grants.map((grant) => grant.tenant_id))) {
     const readShared = async () => (await rest(
@@ -607,6 +610,16 @@ async function parity(principal: Principal, req: Request, url: URL) {
     // A file in its owner's trash is not shared while it is there; invite after restoring it.
     if (rows[0].trashed_at) throw new ApiError(404, "NoSuchKey", "Object not found");
     if (call.cid === principal.cid) throw new ApiError(400, "InvalidCid", "Cannot invite the owner");
+    // Inviting someone again changes their role. A second row would list the file twice.
+    const [live] = (await rest(principal.db.token, principal.db.key, `/grants?tenant_id=eq.${owner.id}&bucket=eq.${encodeURIComponent(call.bucket)}&object_key=eq.${encodeURIComponent(call.key)}&grantee_cid=eq.${encodeURIComponent(call.cid)}&revoked_at=is.null`, {
+      method: "PATCH",
+      headers: { prefer: "return=representation" },
+      body: JSON.stringify({ role: call.role }),
+    })) ?? [];
+    if (live) {
+      await activity(principal, owner.id, "invite", call.key);
+      return json(201, { id: live.id, role: call.role, cid: call.cid });
+    }
     const id = `gr_${hex(crypto.getRandomValues(new Uint8Array(8)))}`;
     await rest(principal.db.token, principal.db.key, "/grants", {
       method: "POST",

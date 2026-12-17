@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { driveHeaders, driveObjectUrl, parseVersions, previewShareHref, refusalReason } from "./drive-client.ts";
+import { driveHeaders, driveObjectUrl, parseInvites, parseVersions, previewShareHref, refusalReason, parseShared, sharedObjectUrl } from "./drive-client.ts";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -63,4 +63,30 @@ test("version lists keep the server order and drop rows that cannot be acted on"
 
 test("a reply that is not a version list is not an empty history", () => {
   for (const body of [null, undefined, {}, { versions: "none" }, "<html>"]) assert.equal(parseVersions(body), null);
+});
+
+test("invites list one row per person and file; a garbled reply is not an empty list", () => {
+  const grant = (id: string, key: string, cid: string) => ({ id, bucket: "drive", object_key: key, grantee_cid: cid, role: "viewer", created_at: "2026-12-16T00:00:00Z" });
+  assert.deepEqual(
+    parseInvites({ grants: [grant("gr_3", "a.txt", "cid_b"), grant("gr_2", "a.txt", "cid_b"), grant("gr_1", "a.txt", "cid_c"), grant("gr_0", "b.txt", "cid_b"), { id: "gr_x" }, null] }),
+    [
+      { id: "gr_3", bucket: "drive", key: "a.txt", cid: "cid_b", role: "viewer" },
+      { id: "gr_1", bucket: "drive", key: "a.txt", cid: "cid_c", role: "viewer" },
+      { id: "gr_0", bucket: "drive", key: "b.txt", cid: "cid_b", role: "viewer" },
+    ],
+  );
+  assert.deepEqual(parseInvites({ grants: [] }), []);
+  for (const bad of [null, undefined, {}, { grants: "no" }, { error: { code: "AccessDenied" } }]) assert.equal(parseInvites(bad), null);
+});
+
+test("shared files list one row per owner and file, and download through their invite", () => {
+  const grant = (id: string, owner: string, key: string) => ({ id, tenant_id: owner, bucket: "drive", object_key: key, role: "viewer" });
+  const found = parseShared({ grants: [grant("gr_3", "tn_a", "a.txt"), grant("gr_2", "tn_a", "a.txt"), grant("gr_1", "tn_b", "a.txt"), { id: "gr_x" }, null] });
+  assert.deepEqual(found, [
+    { id: "gr_3", bucket: "drive", key: "a.txt", role: "viewer" },
+    { id: "gr_1", bucket: "drive", key: "a.txt", role: "viewer" },
+  ]);
+  assert.equal(sharedObjectUrl({ id: "gr_3", bucket: "drive", key: "docs/a b.txt", role: "viewer" }), "/api/drive/v1/objects/drive/docs%2Fa%20b.txt?grant=gr_3");
+  assert.deepEqual(parseShared({ grants: [] }), []);
+  for (const bad of [null, undefined, {}, { grants: "no" }, { error: { code: "AccessDenied" } }]) assert.equal(parseShared(bad), null);
 });

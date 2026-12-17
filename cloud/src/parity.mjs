@@ -225,7 +225,7 @@ export async function runParity(drive, tenant, payload) {
       throw new HttpError(400, "InvalidCid", "Cumulus://ID is not valid");
     }
     if (payload.cid === tenant.cid) throw new HttpError(400, "InvalidCid", "Cannot invite the owner");
-    const id = `gr_${randomBytes(8).toString("hex")}`;
+    let id = `gr_${randomBytes(8).toString("hex")}`;
     // Checked and written in one transaction, so a delete cannot land between the two and leave a
     // grant on whatever is uploaded under this key next.
     await drive.db.transaction(async (q) => {
@@ -235,6 +235,19 @@ export async function runParity(drive, tenant, payload) {
       );
       // A file in its owner's trash is not shared while it is there; invite after restoring it.
       if (!row || row.trashed_at) throw new HttpError(404, "NoSuchKey", "Object not found");
+      // Inviting someone again changes their role. A second row would list the file twice.
+      const live = await q(
+        "select id from grants where tenant_id = $1 and bucket = $2 and object_key = $3 and grantee_cid = $4 and revoked_at is null order by created_at desc",
+        [tenant.id, bucket, key, payload.cid],
+      );
+      if (live.length) {
+        id = live[0].id;
+        await q(
+          "update grants set role = $5 where tenant_id = $1 and bucket = $2 and object_key = $3 and grantee_cid = $4 and revoked_at is null",
+          [tenant.id, bucket, key, payload.cid, payload.role],
+        );
+        return;
+      }
       await q(
         `insert into grants (id, tenant_id, bucket, object_key, grantee_cid, role, created_at, revoked_at)
          values ($1, $2, $3, $4, $5, $6, $7, null)`,
@@ -302,14 +315,16 @@ export async function runParity(drive, tenant, payload) {
   throw new HttpError(404, "NotFound", "Unknown parity operation");
 }
 
-export async function readGranted(drive, cid, bucket, key) {
+/** @param {string | null} [grantId] read the file this one invite names, not the newest grant's. */
+export async function readGranted(drive, cid, bucket, key, grantId = null) {
   // One person can hold grants on the same bucket/key from several owners. Serve the newest grant
   // whose file is still live, rather than whichever row came first (that one may be trashed or gone).
   const rows = await drive.db.query(
     `select tenant_id, role from grants
      where grantee_cid = $1 and bucket = $2 and object_key = $3 and revoked_at is null
+     ${grantId === null ? "" : "and id = $4"}
      order by created_at desc`,
-    [cid, bucket, key],
+    grantId === null ? [cid, bucket, key] : [cid, bucket, key, grantId],
   );
   const seen = new Set();
   for (const grant of rows) {
