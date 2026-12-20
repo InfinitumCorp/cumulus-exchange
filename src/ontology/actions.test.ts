@@ -177,6 +177,20 @@ describe("ontology actions", () => {
     assert.equal(actions.execute(alice, "launch_rocket", {}).status, "invalid");
   });
 
+  it("treats inherited names in params as unknown, not declared", () => {
+    const { actions, store } = world();
+    const before = store.list("Order").length;
+    const evil = JSON.parse('{"__proto__": {"x": 1}, "constructor": "c", "toString": "t"}');
+    const r = actions.execute(alice, "cancel_order", { ...evil, order_id: "o1" }, { dryRun: false });
+    assert.equal(r.status, "invalid");
+    assert.ok(r.issues.some((i) => i.includes('unknown property "constructor"')));
+    assert.ok(r.issues.some((i) => i.includes('unknown property "toString"')));
+    assert.equal(store.list("Order").length, before);
+    const missing = actions.execute(alice, "cancel_order", { toString: "o1" });
+    assert.equal(missing.status, "invalid");
+    assert.ok(missing.issues.some((i) => i.includes('"order_id" is required')));
+  });
+
   it("enforces pre-conditions", () => {
     const { actions } = world();
     const issuesOf = (p: Record<string, unknown>, who: Principal = ops) => actions.execute(who, "place_order", p).issues.join(" | ");
