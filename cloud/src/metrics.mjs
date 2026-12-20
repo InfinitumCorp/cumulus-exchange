@@ -132,17 +132,16 @@ export function createMetrics() {
     render() {
       const lines = [];
       const groups = new Map();
-      const push = (sample) => {
+      const push = (sample, kind) => {
         // Group by the sanitized name: two raw names can collapse to one, and a repeated
         // HELP/TYPE block for the same metric fails the scrape.
         const name = safeMetricName(sample.name);
-        if (!groups.has(name)) groups.set(name, { rawName: sample.name, samples: [] });
+        if (!groups.has(name)) groups.set(name, { rawName: sample.name, kind, samples: [] });
         groups.get(name).samples.push(sample);
       };
-      for (const sample of gauges.values()) push(sample);
-      for (const sample of counters.values()) push(sample);
-      for (const [name, { rawName, samples }] of groups) {
-        const kind = name.endsWith("_total") ? "counter" : "gauge";
+      for (const sample of gauges.values()) push(sample, "gauge");
+      for (const sample of counters.values()) push(sample, "counter");
+      for (const [name, { rawName, kind, samples }] of groups) {
         lines.push(`# HELP ${name} ${(Object.hasOwn(HELP, rawName) ? HELP[rawName] : name)}`);
         lines.push(`# TYPE ${name} ${kind}`);
         const seen = new Set();

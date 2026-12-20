@@ -169,3 +169,12 @@ test("metric names matching Object.prototype members do not leak inherited HELP 
   assert.match(out, /^# HELP toString toString$/m);
   assert.doesNotMatch(out, /function|\[native code\]/);
 });
+
+test("render types a metric by how it was recorded, not by its name suffix", () => {
+  const m = createMetrics();
+  m.inc("custom_events", {}, 2);
+  m.set("custom_gauge_total", 3);
+  const out = m.render();
+  assert.match(out, /# TYPE custom_events counter\n/);
+  assert.match(out, /# TYPE custom_gauge_total gauge\n/);
+});
