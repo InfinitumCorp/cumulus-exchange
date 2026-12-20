@@ -241,3 +241,9 @@ test("pw field is dropped like pwd/password", () => {
   assert.equal("pw" in out, false);
   assert.equal(out.user, "bob");
 });
+
+test("fields ending in pw/pwd are dropped", () => {
+  const out = capture(() => log("info", "x", { db_pw: "a", adminPwd: "b", dbPW: "c", ok: 1 }));
+  assert.deepEqual(Object.keys(out).filter((k) => ["db_pw", "adminPwd", "dbPW"].includes(k)), []);
+  assert.equal(out.ok, 1);
+});
