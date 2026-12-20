@@ -71,17 +71,20 @@ export function createEnvelope(masterKey) {
       if (!envelope || envelope.v !== 1 || envelope.alg !== "AES-256-GCM") {
         throw new HttpError(500, "InvalidEnvelope", "Unsupported object envelope");
       }
-      const dek = unwrapDek(masterKey, envelope.wrappedDek);
+      let dek;
       try {
+        dek = unwrapDek(masterKey, envelope.wrappedDek);
         // A full 16-byte tag only: a short stored tag would weaken the GCM integrity check.
         const decipher = createDecipheriv("aes-256-gcm", dek, Buffer.from(envelope.nonce, "base64"), { authTagLength: 16 });
         decipher.setAAD(Buffer.from(aad));
         decipher.setAuthTag(Buffer.from(envelope.tag, "base64"));
         return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
-      } catch {
+      } catch (err) {
+        // A wrong master key or tampered wrapped key must surface as DecryptFailed, not a raw GCM error.
+        if (err instanceof HttpError && err.code === "InvalidEnvelope") throw err;
         throw new HttpError(500, "DecryptFailed", "Object could not be decrypted");
       } finally {
-        dek.fill(0);
+        dek?.fill(0);
       }
     },
   };

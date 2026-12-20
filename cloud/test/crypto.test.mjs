@@ -30,3 +30,11 @@ test("share signatures verify only with the same id and expiry", () => {
   assert.equal(verifyShare("secret", "s1", 101, sig), false);
   assert.equal(verifyShare("secret", "s1", 100, "x"), false);
 });
+
+test("opening with the wrong master key fails as DecryptFailed, not a raw GCM error", () => {
+  const { ciphertext, envelope } = createEnvelope(randomBytes(32)).seal(Buffer.from("hello"), "aad");
+  assert.throws(
+    () => createEnvelope(randomBytes(32)).open(ciphertext, envelope, "aad"),
+    (err) => err.name === "HttpError" && err.code === "DecryptFailed",
+  );
+});
