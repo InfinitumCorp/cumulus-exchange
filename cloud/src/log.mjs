@@ -41,7 +41,7 @@ function maskUserinfo(text) {
     .replace(/\b((?:proxy-)?authorization\s*:\s*)[^\r\n]+/gi, "$1[redacted]")
     .replace(/\b(x-(?:api-key|auth-token|access-token|amz-security-token)\s*:\s*)[^\r\n]+/gi, "$1[redacted]")
     .replace(/\b((?:bearer|basic)\s+)[\w.~+/=-]{8,}/gi, "$1[redacted]")
-    .replace(/\b((?:[\w-]*(?:password|passwd|pwd|pw|passphrase|secret|token|api[_-]?key|access[_-]?key|secret[_-]?key))\s*=\s*)(?:"[^"]*"|'[^']*'|[^\s&;,"']+)/gi, "$1[redacted]")
+    .replace(/\b((?:[\w-]*(?:password|passwd|pwd|pw|passphrase|secret|token|signature|api[_-]?key|access[_-]?key|secret[_-]?key))\s*=\s*)(?:"[^"]*"|'[^']*'|[^\s&;,"']+)/gi, "$1[redacted]")
     .replace(/\b((?:password|passwd|pwd|passphrase)\s*:\s+)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, "$1[redacted]")
     .replace(/("[\w-]*(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?key|secret[_-]?key|bearer|authorization|cookie|private[_-]?key|credentials?|auth|jwt|session[_-]?id)"\s*:\s*)(?:"(?:[^"\\]|\\.)*"|-?\d[\w.+-]*)/gi, '$1"[redacted]"');
 }

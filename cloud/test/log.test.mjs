@@ -259,3 +259,8 @@ test("fields ending in credentials/jwt/sessionid/bearer are dropped", () => {
   assert.deepEqual(Object.keys(out).filter((k) => ["dbCredentials", "id_jwt", "x_session_id", "authBearer"].includes(k)), []);
   assert.equal(out.ok, 1);
 });
+
+test("presigned URL signatures in text are masked", () => {
+  const out = capture(() => log("info", "x", { url: "https://b.s3.amazonaws.com/k?X-Amz-Expires=60&X-Amz-Signature=abcdef0123&ok=1" }));
+  assert.equal(out.url, "https://b.s3.amazonaws.com/k?X-Amz-Expires=60&X-Amz-Signature=[redacted]&ok=1");
+});
