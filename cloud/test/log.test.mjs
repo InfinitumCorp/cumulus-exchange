@@ -164,3 +164,8 @@ test("quoted key=value secrets containing spaces are fully masked", () => {
   assert.equal(out.dsn, "host=db password=[redacted] user=app");
   assert.equal(out.env, "TOKEN=[redacted] ok=1");
 });
+
+test("secrets in stringified JSON text are masked", () => {
+  const out = capture(() => log("info", "x", { body: '{"user":"a","password":"p \\"w\\" d","api_key": "k"}' }));
+  assert.equal(out.body, '{"user":"a","password":"[redacted]","api_key": "[redacted]"}');
+});
