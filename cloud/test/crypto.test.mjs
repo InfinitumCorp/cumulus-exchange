@@ -38,3 +38,13 @@ test("opening with the wrong master key fails as DecryptFailed, not a raw GCM er
     (err) => err.name === "HttpError" && err.code === "DecryptFailed",
   );
 });
+
+test("share verification rejects other ids, secrets and malformed signatures without throwing", () => {
+  const sig = signShare("secret", "s1", 100);
+  assert.equal(verifyShare("secret", "s2", 100, sig), false);
+  assert.equal(verifyShare("other", "s1", 100, sig), false);
+  assert.equal(verifyShare("secret", "s1", 100, sig.toUpperCase()), false);
+  assert.equal(verifyShare("secret", "s1", 100, "é".repeat(sig.length)), false);
+  assert.equal(verifyShare("secret", "s1", 100, ""), false);
+  assert.equal(verifyShare("secret", "s1", 100, null), false);
+});
