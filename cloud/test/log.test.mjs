@@ -223,3 +223,10 @@ test("secret_key, access_key and bearer fields/pairs in text are masked", () => 
   assert.equal(out.body, '{"secret_key":"[redacted]","accessKey":"[redacted]","bearer":"[redacted]","ok":"yes"}');
   assert.equal(out.kv, "access_key=[redacted] secret_key=[redacted]");
 });
+
+test("colon-style password/passphrase pairs in text are masked", () => {
+  const out = capture(() => log("info", "x", { a: "login failed password: hunter2 for bob", b: "Passphrase: 'two words' end", c: "password policy: strong" }));
+  assert.equal(out.a, "login failed password: [redacted] for bob");
+  assert.equal(out.b, "Passphrase: [redacted] end");
+  assert.equal(out.c, "password policy: strong");
+});
