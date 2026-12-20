@@ -274,3 +274,8 @@ test("authorization=, jwt= and session_id= pairs in text are masked", () => {
   const out = capture(() => log("info", "x", { url: "https://h/p?Authorization=Bearer%20abcdefghi&jwt=abc.def&session_id=zzz&ok=1" }));
   assert.equal(out.url, "https://h/p?Authorization=[redacted]&jwt=[redacted]&session_id=[redacted]&ok=1");
 });
+
+test("cookie=, private_key= and bearer= pairs in text are masked", () => {
+  const out = capture(() => log("info", "x", { url: "https://h/p?cookie=abc123&private_key=MIIE&bearer=xyz&ok=1" }));
+  assert.equal(out.url, "https://h/p?cookie=[redacted]&private_key=[redacted]&bearer=[redacted]&ok=1");
+});
