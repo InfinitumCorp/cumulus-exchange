@@ -20,7 +20,7 @@ function hostname(value, label) {
   return host;
 }
 
-function httpUrl(value, label) {
+function httpUrl(value, label, { bare = false } = {}) {
   let url;
   try {
     url = new URL(value);
@@ -29,6 +29,11 @@ function httpUrl(value, label) {
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") {
     throw new Error(`${label} must be http or https: ${value}`);
+  }
+  // Base URLs and issuers are concatenated with paths and compared as strings, so
+  // credentials, a query or a fragment would silently corrupt every derived URL.
+  if (bare && (url.username || url.password || url.search || url.hash)) {
+    throw new Error(`${label} must not contain credentials, a query or a fragment: ${value}`);
   }
 }
 
@@ -84,9 +89,9 @@ export function loadConfig(rawEnv = process.env) {
   const audience = env.CUMULUS_KEYCLOAK_AUDIENCE || `https://${idHost}`;
   const jwksUrl = env.CUMULUS_KEYCLOAK_JWKS_URL || `${issuer}/protocol/openid-connect/certs`;
   const publicBaseUrl = (env.CUMULUS_PUBLIC_BASE_URL || `https://${driveHost}`).replace(/\/+$/, "");
-  httpUrl(publicBaseUrl, "CUMULUS_PUBLIC_BASE_URL");
-  httpUrl(issuer, "CUMULUS_KEYCLOAK_ISSUER");
-  httpUrl(cidIssuer, "CID_ISSUER");
+  httpUrl(publicBaseUrl, "CUMULUS_PUBLIC_BASE_URL", { bare: true });
+  httpUrl(issuer, "CUMULUS_KEYCLOAK_ISSUER", { bare: true });
+  httpUrl(cidIssuer, "CID_ISSUER", { bare: true });
   httpUrl(jwksUrl, "CUMULUS_KEYCLOAK_JWKS_URL");
   const corsList = env.CUMULUS_CORS_ORIGINS?.split(",").some((item) => item.trim())
     ? env.CUMULUS_CORS_ORIGINS.split(",")

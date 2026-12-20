@@ -41,3 +41,12 @@ test("issuer and JWKS URLs must be http(s) URLs", () => {
   assert.throws(() => loadConfig({ CUMULUS_KEYCLOAK_ISSUER: "file:///etc/passwd" }), /CUMULUS_KEYCLOAK_ISSUER must be http or https/);
   assert.throws(() => loadConfig({ CID_ISSUER: "nonsense" }), /CID_ISSUER is not a URL/);
 });
+
+test("base URL and issuers reject credentials, query strings and fragments", () => {
+  for (const key of ["CUMULUS_PUBLIC_BASE_URL", "CUMULUS_KEYCLOAK_ISSUER", "CID_ISSUER"]) {
+    for (const bad of ["https://u:p@h.example.com", "https://h.example.com/x?a=1", "https://h.example.com/#f"]) {
+      assert.throws(() => loadConfig({ [key]: bad }), new RegExp(key), `${key}=${bad}`);
+    }
+  }
+  assert.equal(loadConfig({ CUMULUS_PUBLIC_BASE_URL: "https://h.example.com/base/" }).publicBaseUrl, "https://h.example.com/base");
+});
