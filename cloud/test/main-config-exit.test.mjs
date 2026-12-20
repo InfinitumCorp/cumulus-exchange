@@ -134,3 +134,10 @@ test("main exits 1 on a malformed CUMULUS_S3_ENDPOINT when the s3 driver is sele
   assert.match(result.stderr, /CUMULUS_S3_ENDPOINT/);
   assert.doesNotMatch(result.stderr, /\n\s+at /);
 });
+
+test("main exits 1 when CUMULUS_SUPABASE_URL is not an http(s) URL", () => {
+  const result = runMain({ CUMULUS_AUTH_MODE: "supabase", CUMULUS_SUPABASE_URL: "not-a-url" });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /CUMULUS_SUPABASE_URL is not a URL/);
+  assert.doesNotMatch(result.stderr, /\n\s+at /);
+});

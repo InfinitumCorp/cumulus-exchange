@@ -92,6 +92,13 @@ if (authMode === "supabase") {
     console.error("CUMULUS_SUPABASE_URL is required when CUMULUS_AUTH_MODE=supabase.");
     process.exit(1);
   }
+  // The URL is concatenated into the issuer and JWKS URL, so a malformed value must fail here.
+  try {
+    assertHttpUrl(env.CUMULUS_SUPABASE_URL, "CUMULUS_SUPABASE_URL");
+  } catch (error) {
+    console.error(error.message);
+    process.exit(1);
+  }
   refuseLiveSupabase(env.CUMULUS_SUPABASE_URL);
 }
 const supabaseUrl = env.CUMULUS_SUPABASE_URL?.replace(/\/+$/, "");
