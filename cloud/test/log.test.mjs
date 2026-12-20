@@ -321,3 +321,10 @@ test("quoted signature/pw keys in JSON-looking text are masked", () => {
   const out = capture(() => log("info", "x", { t: '{"signature": "abc", "pw": "p1", "ok": 1}' }));
   assert.equal(out.t, '{"signature": "[redacted]", "pw": "[redacted]", "ok": 1}');
 });
+
+test("URL passwords containing a slash are masked; host:port URLs are left alone", () => {
+  const out = capture(() => log("info", "x", { a: "postgres://u:pa/ss@host/db", b: "http://host:8080/a@b", c: "postgres://u:p@ss@host/db" }));
+  assert.equal(out.a, "postgres://u:[redacted]@host/db");
+  assert.equal(out.b, "http://host:8080/a@b");
+  assert.equal(out.c, "postgres://u:[redacted]@host/db");
+});
