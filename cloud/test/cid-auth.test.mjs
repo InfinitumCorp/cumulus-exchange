@@ -34,6 +34,15 @@ test("Cumulus://ID realm is the default issuer and CID_ISSUER names a mirror", (
   assert.deepEqual(loadConfig({ CID_AUDIENCES: "cumulus-cloud, scalvs" }).cidAudiences, ["cumulus-cloud", "scalvs"]);
 });
 
+test("blank CID_AUDIENCES falls back to the default audiences and does not alias them", () => {
+  for (const value of ["", "  ", ",", " , ,"]) {
+    assert.deepEqual(loadConfig({ CID_AUDIENCES: value }).cidAudiences, ["cumulus-cloud", "cumulus-exchange", "cumulus-mail"]);
+  }
+  const config = loadConfig({});
+  config.cidAudiences.push("x");
+  assert.equal(loadConfig({}).cidAudiences.length, 3);
+});
+
 test("cid verifier checks the access token against the JWKS, then asks userinfo and caches", async () => {
   const { jwks, sign } = await issuerKeys();
   const calls = [];

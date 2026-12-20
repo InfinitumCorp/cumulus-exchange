@@ -52,10 +52,12 @@ export function loadConfig(env = process.env) {
   // Cumulus://ID: people sign in there (OIDC realm issuer). CID_ISSUER points at a mirror.
   const cidIssuer = (env.CID_ISSUER || `https://${idHost}/realms/cumulus`).replace(/\/+$/, "");
   // Client ids whose access tokens (`aud`) Drive accepts: Cloud, the Exchange add-on and Mail.
-  const cidAudiences = (env.CID_AUDIENCES || DEFAULT_CID_AUDIENCES.join(","))
+  const configuredAudiences = (env.CID_AUDIENCES || "")
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);
+  // A blank or comma-only value must not leave Drive with no accepted audiences.
+  const cidAudiences = configuredAudiences.length ? configuredAudiences : [...DEFAULT_CID_AUDIENCES];
   const issuer = (env.CUMULUS_KEYCLOAK_ISSUER || `https://${idHost}/realms/cumulus`).replace(/\/+$/, "");
   const audience = env.CUMULUS_KEYCLOAK_AUDIENCE || `https://${idHost}`;
   const jwksUrl = env.CUMULUS_KEYCLOAK_JWKS_URL || `${issuer}/protocol/openid-connect/certs`;
