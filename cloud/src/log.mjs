@@ -24,7 +24,9 @@ function isSensitive(key) {
 /** Drops sensitive keys (also inside nested plain objects/arrays) and truncates long strings. */
 function scrub(value, depth = 0) {
   if (typeof value === "string") return value.length > 500 ? `${value.slice(0, 500)}…` : value;
-  if (depth >= 4 || value === null || typeof value !== "object") return value;
+  if (value === null || typeof value !== "object") return value;
+  // Past the depth cap, drop the subtree: returning it raw would let a nested credential through.
+  if (depth >= 4) return "[truncated]";
   if (Array.isArray(value)) return value.map((item) => scrub(item, depth + 1));
   const proto = Object.getPrototypeOf(value);
   // Null-prototype maps (parsed headers/queries) are plain data too and must be scrubbed.

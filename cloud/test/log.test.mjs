@@ -62,10 +62,23 @@ test("null-prototype objects are scrubbed like plain objects", () => {
 test("unserializable fields do not throw out of the logger", () => {
   const circular = {};
   circular.self = circular;
-  const deep = { a: { b: { c: { d: circular } } } };
-  for (const fields of [{ n: 10n }, deep, { toJSON() { throw new Error("x"); } }]) {
+  for (const fields of [{ n: 10n }, { toJSON() { throw new Error("x"); } }]) {
     const out = capture(() => log("info", "req", fields));
     assert.equal(out.msg, "req");
     assert.equal(out.fieldsDropped, true);
   }
+});
+
+test("credentials nested beyond the scrub depth cap are not logged", () => {
+  const out = capture(() => log("info", "deep", { a: { b: { c: { d: { password: "hunter2", ok: 1 } } } } }));
+  assert.ok(!JSON.stringify(out).includes("hunter2"));
+  assert.equal(out.a.b.c.d, "[truncated]");
+});
+
+test("circular references are cut at the depth cap instead of dropping the whole line's fields", () => {
+  const circular = { id: 1 };
+  circular.self = circular;
+  const out = capture(() => log("info", "req", { circular, kept: "yes" }));
+  assert.equal(out.kept, "yes");
+  assert.equal(out.fieldsDropped, undefined);
 });
