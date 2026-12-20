@@ -3,7 +3,7 @@ import path from "node:path";
 import { createServer, masterKeyFromEnv } from "./server.mjs";
 import { assertNotLiveSupabase } from "./guard.mjs";
 import { LIMITS } from "./limits.mjs";
-import { loadConfig } from "./config.mjs";
+import { loadConfig, parsePort } from "./config.mjs";
 import { log } from "./log.mjs";
 import { prepareGeo } from "./geo.mjs";
 import { installShutdown } from "./shutdown.mjs";
@@ -85,7 +85,7 @@ const app = await createServer({
   backupDir: env.CUMULUS_BACKUP_DIR ? path.resolve(env.CUMULUS_BACKUP_DIR) : undefined,
 });
 
-const port = Number(env.CUMULUS_PORT || 8092);
+const port = parsePort(env.CUMULUS_PORT);
 const bind = env.CUMULUS_BIND || "127.0.0.1";
 const server = http.createServer(app.handle);
 server.listen(port, bind, () => {

@@ -146,3 +146,16 @@ export function corsHeaders(requestOrigin, allowlist) {
     "access-control-max-age": "600",
   };
 }
+
+/**
+ * Listen port from CUMULUS_PORT. Unset or blank means `fallback`; anything that is not a whole
+ * number in 0-65535 throws a clear error instead of reaching `listen()` as NaN or a float.
+ */
+export function parsePort(value, fallback = 8092) {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (!text) return fallback;
+  if (!/^\d{1,5}$/.test(text) || Number(text) > 65535) {
+    throw new Error(`CUMULUS_PORT must be a whole number from 0 to 65535: ${text}`);
+  }
+  return Number(text);
+}
