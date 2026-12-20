@@ -132,3 +132,9 @@ test("bare auth, pwd and bearer fields are dropped", () => {
   const out = capture(() => log("info", "req", { auth: "a", Pwd: "p", bearer: "b", author: "kept" }));
   assert.deepEqual(Object.keys(out).filter((k) => !["ts", "level", "msg", "service"].includes(k)), ["author"]);
 });
+
+test("passwords embedded in URL userinfo are masked in string values", () => {
+  const out = capture(() => log("info", "req", { dsn: "postgres://app:s3cr3t@db:5432/x", note: "see https://example.com/a" }));
+  assert.equal(out.dsn, "postgres://app:[redacted]@db:5432/x");
+  assert.equal(out.note, "see https://example.com/a");
+});

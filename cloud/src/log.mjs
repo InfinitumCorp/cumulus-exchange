@@ -31,7 +31,11 @@ function isSensitive(key) {
 
 /** Drops sensitive keys (also inside nested plain objects/arrays) and truncates long strings. */
 function scrub(value, depth = 0) {
-  if (typeof value === "string") return value.length > 500 ? `${value.slice(0, 500)}…` : value;
+  if (typeof value === "string") {
+    // Connection strings and URLs may embed a password (`postgres://user:pw@host`); mask it before truncating.
+    const masked = value.replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]*):[^\s/@]*@/gi, "$1:[redacted]@");
+    return masked.length > 500 ? `${masked.slice(0, 500)}…` : masked;
+  }
   if (value === null || typeof value !== "object") return value;
   // Past the depth cap, drop the subtree: returning it raw would let a nested credential through.
   if (depth >= 4) return "[truncated]";
