@@ -328,3 +328,8 @@ test("URL passwords containing a slash are masked; host:port URLs are left alone
   assert.equal(out.b, "http://host:8080/a@b");
   assert.equal(out.c, "postgres://u:[redacted]@host/db");
 });
+
+test("quoted secret keys with null/boolean/array/flat-object values in JSON-looking text are masked", () => {
+  const out = capture(() => log("info", "x", { t: '{"password":null,"token":true,"secret":["a","b"],"auth":{"k":1},"ok":null}' }));
+  assert.equal(out.t, '{"password":"[redacted]","token":"[redacted]","secret":"[redacted]","auth":"[redacted]","ok":null}');
+});
