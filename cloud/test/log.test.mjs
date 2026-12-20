@@ -207,3 +207,8 @@ test("PEM private key blocks in text are masked, including truncated ones", () =
   assert.equal(out.msg, "bad key [redacted-private-key] after");
   assert.equal(out.cut, "k: [redacted-private-key]");
 });
+
+test("auth, jwt and sessionId fields in stringified JSON are masked", () => {
+  const out = capture(() => log("info", "x", { body: '{"auth":"abc","jwt":"def","sessionId":"s1","author":"bob"}' }));
+  assert.equal(out.body, '{"auth":"[redacted]","jwt":"[redacted]","sessionId":"[redacted]","author":"bob"}');
+});
