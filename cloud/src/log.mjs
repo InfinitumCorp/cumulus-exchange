@@ -28,9 +28,10 @@ function scrub(value, depth = 0) {
   // Past the depth cap, drop the subtree: returning it raw would let a nested credential through.
   if (depth >= 4) return "[truncated]";
   if (Array.isArray(value)) return value.map((item) => scrub(item, depth + 1));
-  const proto = Object.getPrototypeOf(value);
-  // Null-prototype maps (parsed headers/queries) are plain data too and must be scrubbed.
-  if (proto !== Object.prototype && proto !== null) return value;
+  // Class instances that serialise themselves (Date, URL, Buffer) are left to JSON.stringify; any
+  // other instance (e.g. a session or client object) has its own fields scrubbed like plain data,
+  // as does a null-prototype map (parsed headers/queries).
+  if (typeof value.toJSON === "function") return value;
   const out = {};
   for (const [key, inner] of Object.entries(value)) {
     if (!isSensitive(key)) out[key] = scrub(inner, depth + 1);

@@ -82,3 +82,16 @@ test("circular references are cut at the depth cap instead of dropping the whole
   assert.equal(out.kept, "yes");
   assert.equal(out.fieldsDropped, undefined);
 });
+
+test("class instances are scrubbed and self-serialising values are kept", () => {
+  class Session {
+    constructor() {
+      this.user = "u1";
+      this.accessToken = "secret-value";
+    }
+  }
+  const at = new Date(0);
+  const out = capture(() => log("info", "req", { session: new Session(), at }));
+  assert.deepEqual(out.session, { user: "u1" });
+  assert.equal(out.at, at.toISOString());
+});
