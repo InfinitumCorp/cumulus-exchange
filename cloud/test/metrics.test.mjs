@@ -99,3 +99,11 @@ test("labels that collide after sanitizing are rendered once", () => {
   m.inc("cumulus_http_requests_total", { "a-b": "1", a_b: "2" });
   assert.match(m.render(), /cumulus_http_requests_total\{a_b="1"\} 1/);
 });
+
+test("metric names invalid for Prometheus are sanitized at render", () => {
+  const m = createMetrics();
+  m.inc("bad-metric.total");
+  const out = m.render();
+  assert.match(out, /^bad_metric_total 1$/m);
+  assert.match(out, /^# TYPE bad_metric_total counter$/m);
+});

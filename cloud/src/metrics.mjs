@@ -46,6 +46,12 @@ function safeLabelName(name) {
   return /^[a-zA-Z_]/.test(cleaned) ? cleaned : `_${cleaned}`;
 }
 
+// Metric names must match [a-zA-Z_:][a-zA-Z0-9_:]*; an invalid one fails the whole scrape.
+function safeMetricName(name) {
+  const cleaned = String(name).replace(/[^a-zA-Z0-9_:]/g, "_");
+  return /^[a-zA-Z_:]/.test(cleaned) ? cleaned : `_${cleaned}`;
+}
+
 function formatLabels(labels) {
   const names = Object.keys(labels).sort();
   if (names.length === 0) return "";
@@ -118,9 +124,10 @@ export function createMetrics() {
       };
       for (const sample of gauges.values()) push(sample);
       for (const sample of counters.values()) push(sample);
-      for (const [name, samples] of groups) {
+      for (const [rawName, samples] of groups) {
+        const name = safeMetricName(rawName);
         const kind = name.endsWith("_total") ? "counter" : "gauge";
-        lines.push(`# HELP ${name} ${HELP[name] ?? name}`);
+        lines.push(`# HELP ${name} ${HELP[rawName] ?? name}`);
         lines.push(`# TYPE ${name} ${kind}`);
         for (const sample of samples) {
           lines.push(`${name}${formatLabels(sample.labels)} ${formatValue(sample.value)}`);
