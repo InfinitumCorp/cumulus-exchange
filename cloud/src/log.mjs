@@ -19,6 +19,7 @@ const REDACT = new Set([
   "sessionid",
   "auth",
   "pwd",
+  "pw",
   "bearer",
 ]);
 const REDACT_SUFFIX = ["token", "secret", "password", "passwd", "passphrase", "apikey", "privatekey", "secretkey", "accesskey", "authorization", "cookie"];

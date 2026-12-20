@@ -235,3 +235,9 @@ test("pw= and passphrase= pairs in text are masked", () => {
   const out = capture(() => log("info", "x", { kv: "pw=hunter2 passphrase=abc&ok=1 pwn=keep" }));
   assert.equal(out.kv, "pw=[redacted] passphrase=[redacted]&ok=1 pwn=keep");
 });
+
+test("pw field is dropped like pwd/password", () => {
+  const out = capture(() => log("info", "x", { pw: "hunter2", user: "bob" }));
+  assert.equal("pw" in out, false);
+  assert.equal(out.user, "bob");
+});
