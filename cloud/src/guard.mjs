@@ -22,7 +22,8 @@ export function assertNotLiveSupabase(value, env = process.env) {
 
 export function assertLoopbackEndpoint(endpoint) {
   const url = new URL(endpoint);
-  if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") {
+  // URL keeps the brackets on IPv6 hosts, so "[::1]" is the loopback spelling here.
+  if (!["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) {
     throw new Error("S3 container tests only accept a loopback endpoint");
   }
 }
