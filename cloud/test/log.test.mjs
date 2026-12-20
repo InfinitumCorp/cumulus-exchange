@@ -115,3 +115,10 @@ test("private keys, credentials, jwt and session ids are dropped", () => {
   );
   assert.deepEqual(Object.keys(out).filter((k) => !["ts", "level", "msg", "service"].includes(k)), ["kept"]);
 });
+
+test("proxy-authorization, passphrase, passwd and cookie-suffixed fields are dropped", () => {
+  const out = capture(() =>
+    log("info", "req", { "Proxy-Authorization": "a", passphrase: "p", db_passwd: "x", "x-session-cookie": "c", kept: "yes" }),
+  );
+  assert.deepEqual(Object.keys(out).filter((k) => !["ts", "level", "msg", "service"].includes(k)), ["kept"]);
+});

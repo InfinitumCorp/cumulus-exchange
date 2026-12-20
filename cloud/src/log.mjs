@@ -18,7 +18,7 @@ const REDACT = new Set([
   "jwt",
   "sessionid",
 ]);
-const REDACT_SUFFIX = ["token", "secret", "password", "apikey", "privatekey"];
+const REDACT_SUFFIX = ["token", "secret", "password", "passwd", "passphrase", "apikey", "privatekey", "authorization", "cookie"];
 
 /** Case- and separator-insensitive: `Authorization`, `access_token` and `clientSecret` are all sensitive. */
 function isSensitive(key) {
