@@ -370,6 +370,7 @@ describe("ontology metrics", () => {
     );
     assert.throws(() => computeMetric(store, "volume", { groupBy: ["nope"] }), /groupBy property "nope"/);
     assert.throws(() => computeMetric(store, "missing"), /Unknown metric/);
+    assert.throws(() => computeMetric(store, "volume", { groupBy: ["toString"] }), /groupBy property "toString"/);
   });
 });
 

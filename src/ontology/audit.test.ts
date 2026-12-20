@@ -76,4 +76,12 @@ describe("AuditLog", () => {
     snap[0]!.action = "tampered";
     assert.throws(() => AuditLog.fromSnapshot(snap), OntologyValidationError);
   });
+
+  it("hashes the JSON-normalised body so undefined fields survive snapshot verification", () => {
+    const log = new AuditLog();
+    log.append(body({ detail: undefined, planHash: undefined, params: { a: undefined, b: 1 } }));
+    assert.deepEqual(AuditLog.verify(log.list()), { ok: true });
+    const restored = AuditLog.fromSnapshot(log.snapshot());
+    assert.equal(restored.head, log.head);
+  });
 });
