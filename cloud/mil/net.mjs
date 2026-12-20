@@ -31,6 +31,7 @@ export function normalizeHost(value) {
   return String(value || "")
     .trim()
     .toLowerCase()
+    .replace(/^\[(.*)\]$/, "$1")
     .replace(/\.$/, "");
 }
 
