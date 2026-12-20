@@ -93,3 +93,9 @@ test("label names invalid for Prometheus are sanitized at render", () => {
   m.inc("cumulus_http_requests_total", { "bad-name": "a", "1st": "b" });
   assert.match(m.render(), /cumulus_http_requests_total\{_1st="b",bad_name="a"\} 1/);
 });
+
+test("labels that collide after sanitizing are rendered once", () => {
+  const m = createMetrics();
+  m.inc("cumulus_http_requests_total", { "a-b": "1", a_b: "2" });
+  assert.match(m.render(), /cumulus_http_requests_total\{a_b="1"\} 1/);
+});

@@ -49,7 +49,16 @@ function safeLabelName(name) {
 function formatLabels(labels) {
   const names = Object.keys(labels).sort();
   if (names.length === 0) return "";
-  return `{${names.map((name) => `${safeLabelName(name)}="${escapeLabel(labels[name])}"`).join(",")}}`;
+  // Sanitizing can map two names to one ("a-b" and "a_b"); duplicate label names fail the scrape, so first wins.
+  const seen = new Set();
+  const parts = [];
+  for (const name of names) {
+    const safe = safeLabelName(name);
+    if (seen.has(safe)) continue;
+    seen.add(safe);
+    parts.push(`${safe}="${escapeLabel(labels[name])}"`);
+  }
+  return `{${parts.join(",")}}`;
 }
 
 // Prometheus text format spells non-finite samples +Inf, -Inf and NaN; String(Infinity) is
