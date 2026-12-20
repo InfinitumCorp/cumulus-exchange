@@ -294,3 +294,8 @@ test("colon-style pairs without a space after the colon are masked", () => {
   const out = capture(() => log("info", "x", { t: "password:hunter2 api_key:k1 note:ok" }));
   assert.equal(out.t, "password:[redacted] api_key:[redacted] note:ok");
 });
+
+test("colon-style session_id/jwt/auth pairs in text are masked but author: is not", () => {
+  const out = capture(() => log("info", "x", { t: "session_id: abc jwt:xyz auth: q author: bob" }));
+  assert.equal(out.t, "session_id: [redacted] jwt:[redacted] auth: [redacted] author: bob");
+});
