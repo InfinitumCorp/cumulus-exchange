@@ -195,3 +195,8 @@ test("Authorization and API-key header text is masked regardless of scheme", () 
   assert.equal(out.c, "X-Api-Key: [redacted]");
   assert.equal(out.d, "Proxy-Authorization: [redacted]");
 });
+
+test("authorization, cookie and private-key fields in stringified JSON are masked", () => {
+  const out = capture(() => log("info", "x", { body: '{"Authorization":"Bearer abc","set-cookie":"sid=1","private_key":"-----BEGIN","ok":"yes"}' }));
+  assert.equal(out.body, '{"Authorization":"[redacted]","set-cookie":"[redacted]","private_key":"[redacted]","ok":"yes"}');
+});
