@@ -71,7 +71,13 @@ function formatLabels(labels) {
 // rejected by the scraper and fails the whole scrape.
 // Non-numeric input (undefined, null, junk strings) would print as "undefined" and break the scrape too.
 function formatValue(raw) {
-  const value = raw === null || raw === undefined || raw === "" ? NaN : Number(raw);
+  let value = NaN;
+  try {
+    // Number(Symbol()) and objects with a throwing valueOf would throw and fail the whole scrape.
+    if (raw !== null && raw !== undefined && raw !== "") value = Number(raw);
+  } catch {
+    value = NaN;
+  }
   if (Number.isNaN(value)) return "NaN";
   if (value === Infinity) return "+Inf";
   if (value === -Infinity) return "-Inf";

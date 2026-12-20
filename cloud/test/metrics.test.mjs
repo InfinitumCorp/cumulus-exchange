@@ -199,3 +199,12 @@ test("a name used as both gauge and counter renders a single TYPE block", () => 
   assert.match(out, /# TYPE clash gauge\n/);
   assert.doesNotMatch(out, /clash 2|clash 1\nclash 1/);
 });
+
+test("a gauge value that cannot be coerced to a number renders NaN instead of throwing", () => {
+  const m = createMetrics();
+  m.set("weird_symbol", Symbol("x"));
+  m.set("weird_object", { valueOf() { throw new Error("boom"); } });
+  const out = m.render();
+  assert.match(out, /^weird_symbol NaN$/m);
+  assert.match(out, /^weird_object NaN$/m);
+});
