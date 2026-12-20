@@ -159,3 +159,22 @@ export function parsePort(value, fallback = 8092) {
   }
   return Number(text);
 }
+
+/**
+ * Parse CUMULUS_KEYCLOAK_JWKS_JSON. Returns undefined when unset or blank; anything that is not a
+ * JSON object with a `keys` array throws a clear error instead of a bare SyntaxError stack trace.
+ */
+export function parseJwksJson(value) {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (!text) return undefined;
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error("CUMULUS_KEYCLOAK_JWKS_JSON must be valid JSON");
+  }
+  if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.keys)) {
+    throw new Error('CUMULUS_KEYCLOAK_JWKS_JSON must be a JWK set: {"keys": [...]}');
+  }
+  return parsed;
+}

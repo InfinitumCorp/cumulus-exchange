@@ -3,7 +3,7 @@ import path from "node:path";
 import { createServer, masterKeyFromEnv } from "./server.mjs";
 import { assertNotLiveSupabase } from "./guard.mjs";
 import { LIMITS } from "./limits.mjs";
-import { loadConfig, parsePort } from "./config.mjs";
+import { loadConfig, parseJwksJson, parsePort } from "./config.mjs";
 import { log } from "./log.mjs";
 import { prepareGeo } from "./geo.mjs";
 import { installShutdown } from "./shutdown.mjs";
@@ -29,6 +29,13 @@ try {
   port = parsePort(env.CUMULUS_PORT);
 } catch (error) {
   console.error(error instanceof Error ? error.message : "invalid CUMULUS_PORT");
+  process.exit(1);
+}
+let staticJwks;
+try {
+  staticJwks = parseJwksJson(env.CUMULUS_KEYCLOAK_JWKS_JSON);
+} catch (error) {
+  console.error(error instanceof Error ? error.message : "invalid CUMULUS_KEYCLOAK_JWKS_JSON");
   process.exit(1);
 }
 // People sign in with Cumulus ID. "keycloak" and "supabase" remain for deployments that opt in.
@@ -71,10 +78,10 @@ const app = await createServer({
   jwksUrl:
     authMode === "supabase"
       ? `${supabaseUrl}/auth/v1/.well-known/jwks.json`
-      : env.CUMULUS_KEYCLOAK_JWKS_JSON
+      : staticJwks
         ? undefined
         : config.jwksUrl,
-  jwks: authMode === "supabase" || !env.CUMULUS_KEYCLOAK_JWKS_JSON ? undefined : JSON.parse(env.CUMULUS_KEYCLOAK_JWKS_JSON),
+  jwks: authMode === "supabase" ? undefined : staticJwks,
   databaseUrl: env.DATABASE_URL,
   sqlitePath: env.DATABASE_URL ? undefined : path.join(dataDir, "drive.sqlite"),
   blobsDir: path.join(dataDir, "blobs"),
