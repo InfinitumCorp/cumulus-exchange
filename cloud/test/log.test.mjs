@@ -38,7 +38,7 @@ test("nested objects are scrubbed and long strings truncated", () => {
   assert.equal(out.big.length, 501);
 });
 
-test("names that merely contain "token" but do not end in it are kept", () => {
+test("names that merely contain token but do not end in it are kept", () => {
   const out = capture(() => log("info", "req", { tokenCount: 3, status: 200 }));
   assert.equal(out.tokenCount, 3);
   assert.equal(out.status, 200);
