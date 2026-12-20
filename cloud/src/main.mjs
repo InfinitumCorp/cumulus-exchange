@@ -117,38 +117,45 @@ try {
 }
 if (prepared?.warning) log("warn", "geo datasets unavailable", { err: prepared.warning });
 const geo = prepared?.index ? { enabled: true, index: prepared.index } : null;
-const app = await createServer({
-  config,
-  masterKey,
-  bootstrapToken: env.CUMULUS_BOOTSTRAP_TOKEN,
-  shareSecret: env.CUMULUS_SHARE_SECRET,
-  authMode,
-  issuer: authMode === "supabase" ? `${supabaseUrl}/auth/v1` : config.issuer,
-  audience: config.audience,
-  jwksUrl:
-    authMode === "supabase"
-      ? `${supabaseUrl}/auth/v1/.well-known/jwks.json`
-      : staticJwks
-        ? undefined
-        : config.jwksUrl,
-  jwks: authMode === "supabase" ? undefined : staticJwks,
-  databaseUrl: env.DATABASE_URL,
-  sqlitePath: env.DATABASE_URL ? undefined : path.join(dataDir, "drive.sqlite"),
-  blobsDir: path.join(dataDir, "blobs"),
-  storageDriver,
-  s3: {
-    endpoint: env.CUMULUS_S3_ENDPOINT,
-    region: env.CUMULUS_S3_REGION || "us-east-1",
-    bucket: env.CUMULUS_S3_BUCKET,
-    accessKeyId: env.CUMULUS_S3_ACCESS_KEY,
-    secretAccessKey: env.CUMULUS_S3_SECRET_KEY,
-    loopbackOnly: false,
-  },
-  limits: LIMITS,
-  geo,
-  // Where `node scripts/backup.mjs backup --dir` writes; /metrics reports its manifest's time.
-  backupDir: env.CUMULUS_BACKUP_DIR ? path.resolve(env.CUMULUS_BACKUP_DIR) : undefined,
-});
+// An unreachable database or unusable storage target fails here; report it without a stack trace.
+let app;
+try {
+  app = await createServer({
+    config,
+    masterKey,
+    bootstrapToken: env.CUMULUS_BOOTSTRAP_TOKEN,
+    shareSecret: env.CUMULUS_SHARE_SECRET,
+    authMode,
+    issuer: authMode === "supabase" ? `${supabaseUrl}/auth/v1` : config.issuer,
+    audience: config.audience,
+    jwksUrl:
+      authMode === "supabase"
+        ? `${supabaseUrl}/auth/v1/.well-known/jwks.json`
+        : staticJwks
+          ? undefined
+          : config.jwksUrl,
+    jwks: authMode === "supabase" ? undefined : staticJwks,
+    databaseUrl: env.DATABASE_URL,
+    sqlitePath: env.DATABASE_URL ? undefined : path.join(dataDir, "drive.sqlite"),
+    blobsDir: path.join(dataDir, "blobs"),
+    storageDriver,
+    s3: {
+      endpoint: env.CUMULUS_S3_ENDPOINT,
+      region: env.CUMULUS_S3_REGION || "us-east-1",
+      bucket: env.CUMULUS_S3_BUCKET,
+      accessKeyId: env.CUMULUS_S3_ACCESS_KEY,
+      secretAccessKey: env.CUMULUS_S3_SECRET_KEY,
+      loopbackOnly: false,
+    },
+    limits: LIMITS,
+    geo,
+    // Where `node scripts/backup.mjs backup --dir` writes; /metrics reports its manifest's time.
+    backupDir: env.CUMULUS_BACKUP_DIR ? path.resolve(env.CUMULUS_BACKUP_DIR) : undefined,
+  });
+} catch (error) {
+  console.error(`cumulus-drive could not start: ${error instanceof Error ? error.message : String(error)}`);
+  process.exit(1);
+}
 
 const bind = env.CUMULUS_BIND || "127.0.0.1";
 const server = http.createServer(app.handle);

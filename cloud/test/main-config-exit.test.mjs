@@ -141,3 +141,10 @@ test("main exits 1 when CUMULUS_SUPABASE_URL is not an http(s) URL", () => {
   assert.match(result.stderr, /CUMULUS_SUPABASE_URL is not a URL/);
   assert.doesNotMatch(result.stderr, /\n\s+at /);
 });
+
+test("main exits 1 with a clear message when the database is unreachable at startup", () => {
+  const result = runMain({ DATABASE_URL: "postgres://u:p@127.0.0.1:1/db" });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /cumulus-drive could not start: .*ECONNREFUSED/);
+  assert.doesNotMatch(result.stderr, /\n\s+at /);
+});
