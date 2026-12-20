@@ -212,3 +212,8 @@ test("auth, jwt and sessionId fields in stringified JSON are masked", () => {
   const out = capture(() => log("info", "x", { body: '{"auth":"abc","jwt":"def","sessionId":"s1","author":"bob"}' }));
   assert.equal(out.body, '{"auth":"[redacted]","jwt":"[redacted]","sessionId":"[redacted]","author":"bob"}');
 });
+
+test("numeric values of sensitive fields in stringified JSON are masked", () => {
+  const out = capture(() => log("info", "x", { body: '{"pin_token":123456,"password": 9876,"count":5}' }));
+  assert.equal(out.body, '{"pin_token":"[redacted]","password": "[redacted]","count":5}');
+});
