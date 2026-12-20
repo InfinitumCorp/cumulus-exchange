@@ -33,8 +33,8 @@ function aggregate(def: MetricDefinition, objs: OntologyObject[]): number | null
   if (def.aggregation === "sum") return nums.reduce((s, n) => s + n, 0);
   if (nums.length === 0) return null;
   if (def.aggregation === "avg") return nums.reduce((s, n) => s + n, 0) / nums.length;
-  if (def.aggregation === "min") return Math.min(...nums);
-  return Math.max(...nums);
+  if (def.aggregation === "min") return nums.reduce((a, b) => (b < a ? b : a));
+  return nums.reduce((a, b) => (b > a ? b : a));
 }
 
 /**
