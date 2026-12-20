@@ -28,6 +28,9 @@ function scrub(value, depth = 0) {
   // Past the depth cap, drop the subtree: returning it raw would let a nested credential through.
   if (depth >= 4) return "[truncated]";
   if (Array.isArray(value)) return value.map((item) => scrub(item, depth + 1));
+  // An Error's name/message/stack are non-enumerable and would serialise as `{}`; keep the
+  // diagnostics but not the stack or custom fields (which may carry request data).
+  if (value instanceof Error) return { name: value.name, message: scrub(String(value.message), depth + 1) };
   // Class instances that serialise themselves (Date, URL, Buffer) are left to JSON.stringify; any
   // other instance (e.g. a session or client object) has its own fields scrubbed like plain data,
   // as does a null-prototype map (parsed headers/queries).

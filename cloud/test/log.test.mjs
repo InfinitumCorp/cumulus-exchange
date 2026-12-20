@@ -95,3 +95,10 @@ test("class instances are scrubbed and self-serialising values are kept", () => 
   assert.deepEqual(out.session, { user: "u1" });
   assert.equal(out.at, at.toISOString());
 });
+
+test("Error fields keep name and message but drop stack and custom fields", () => {
+  const err = new TypeError("boom");
+  err.token = "secret-value";
+  const out = capture(() => log("info", "req", { err }));
+  assert.deepEqual(out.err, { name: "TypeError", message: "boom" });
+});
