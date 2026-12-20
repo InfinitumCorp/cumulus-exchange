@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { groupAndAggregate, measureProperties } from "./metrics.ts";
-import type { MetricDefinition, OntologyObject } from "./types.ts";
+import { computeMetric, groupAndAggregate, measureProperties } from "./metrics.ts";
+import { OntologyRegistry } from "./registry.ts";
+import { seedExchangeOntology } from "./seed.ts";
+import { OntologyStore } from "./store.ts";
+import { OntologyValidationError, type MetricDefinition, type OntologyObject } from "./types.ts";
 
 const def = (over: Partial<MetricDefinition>): MetricDefinition => ({
   id: "m",
@@ -43,5 +46,28 @@ describe("groupAndAggregate", () => {
     assert.equal(groupAndAggregate(def({ aggregation: "count_distinct" }), data, [])[0]!.value, 2);
     const big = objs(Array.from({ length: 300_000 }, (_, i) => ({ x: i })));
     assert.equal(groupAndAggregate(def({ aggregation: "max" }), big, [])[0]!.value, 299_999);
+  });
+});
+
+describe("computeMetric rejection paths", () => {
+  const clock = () => new Date("2026-12-20T00:00:00.000Z");
+  const store = new OntologyStore(seedExchangeOntology(new OntologyRegistry({ now: clock })), { now: clock });
+
+  it("rejects an unknown metric", () => {
+    assert.throws(() => computeMetric(store, "nope"), OntologyValidationError);
+  });
+
+  it("rejects groupBy properties that are not on the metric's object type", () => {
+    assert.throws(() => computeMetric(store, "volume", { groupBy: ["missing"] }), OntologyValidationError);
+    // inherited Object.prototype names must not pass as properties
+    assert.throws(() => computeMetric(store, "volume", { groupBy: ["constructor"] }), OntologyValidationError);
+  });
+
+  it("rejects filters on unknown properties and evaluates an empty store", () => {
+    assert.throws(
+      () => computeMetric(store, "volume", { filter: [{ property: "missing", op: "eq", value: 1 }] }),
+      OntologyValidationError,
+    );
+    assert.deepEqual(computeMetric(store, "volume").rows, [{ group: {}, value: 0, count: 0 }]);
   });
 });
