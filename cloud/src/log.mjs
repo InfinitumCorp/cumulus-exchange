@@ -36,6 +36,8 @@ function maskUserinfo(text) {
     .replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]*):[^\s/]*@/gi, "$1:[redacted]@")
     .replace(/\beyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]*/g, "[redacted-jwt]")
     .replace(/\b((?:set-)?cookie\s*:\s*)[^\r\n]+/gi, "$1[redacted]")
+    .replace(/\b((?:proxy-)?authorization\s*:\s*)[^\r\n]+/gi, "$1[redacted]")
+    .replace(/\b(x-(?:api-key|auth-token|access-token|amz-security-token)\s*:\s*)[^\r\n]+/gi, "$1[redacted]")
     .replace(/\b((?:bearer|basic)\s+)[\w.~+/=-]{8,}/gi, "$1[redacted]")
     .replace(/\b((?:[\w-]*(?:password|passwd|pwd|secret|token|api[_-]?key))\s*=\s*)(?:"[^"]*"|'[^']*'|[^\s&;,"']+)/gi, "$1[redacted]")
     .replace(/("[\w-]*(?:password|passwd|pwd|secret|token|api[_-]?key)"\s*:\s*)"(?:[^"\\]|\\.)*"/gi, '$1"[redacted]"');

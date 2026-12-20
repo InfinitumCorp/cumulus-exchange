@@ -172,7 +172,7 @@ test("secrets in stringified JSON text are masked", () => {
 
 test("Basic auth credentials in text are masked", () => {
   const out = capture(() => log("info", "x", { hdr: "Authorization: Basic dXNlcjpwYXNzd29yZA==" }));
-  assert.equal(out.hdr, "Authorization: Basic [redacted]");
+  assert.equal(out.hdr, "Authorization: [redacted]");
 });
 
 test("bare JWTs in text are masked", () => {
@@ -186,4 +186,12 @@ test("Cookie and Set-Cookie header text is masked", () => {
   const out = capture(() => log("info", "x", { hdr: "Cookie: sid=abc123; theme=dark", res: "Set-Cookie: sid=abc123; HttpOnly" }));
   assert.equal(out.hdr, "Cookie: [redacted]");
   assert.equal(out.res, "Set-Cookie: [redacted]");
+});
+
+test("Authorization and API-key header text is masked regardless of scheme", () => {
+  const out = capture(() => log("info", "x", { a: "Authorization: Basic dXNlcjpwYXNzd29yZA==", b: "authorization: rawtoken123", c: "X-Api-Key: k-123 ok", d: "Proxy-Authorization: Bearer abcdefghij" }));
+  assert.equal(out.a, "Authorization: [redacted]");
+  assert.equal(out.b, "authorization: [redacted]");
+  assert.equal(out.c, "X-Api-Key: [redacted]");
+  assert.equal(out.d, "Proxy-Authorization: [redacted]");
 });
