@@ -143,7 +143,7 @@ export function createMetrics() {
       for (const sample of counters.values()) push(sample);
       for (const [name, { rawName, samples }] of groups) {
         const kind = name.endsWith("_total") ? "counter" : "gauge";
-        lines.push(`# HELP ${name} ${HELP[rawName] ?? name}`);
+        lines.push(`# HELP ${name} ${(Object.hasOwn(HELP, rawName) ? HELP[rawName] : name)}`);
         lines.push(`# TYPE ${name} ${kind}`);
         const seen = new Set();
         for (const sample of samples) {

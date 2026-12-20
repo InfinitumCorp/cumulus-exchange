@@ -159,3 +159,13 @@ test("request() with a missing plane or status code uses a stable placeholder", 
   assert.match(out, /^cumulus_http_requests_total\{code="unknown",method="GET",plane="unknown"\} 1$/m);
   assert.doesNotMatch(out, /undefined/);
 });
+
+test("metric names matching Object.prototype members do not leak inherited HELP text", () => {
+  const m = createMetrics();
+  m.set("constructor", 1);
+  m.set("toString", 2);
+  const out = m.render();
+  assert.match(out, /^# HELP constructor constructor$/m);
+  assert.match(out, /^# HELP toString toString$/m);
+  assert.doesNotMatch(out, /function|\[native code\]/);
+});
