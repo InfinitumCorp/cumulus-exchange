@@ -83,7 +83,9 @@ const KNOWN_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", 
 
 // Anything but a plain object (null, strings, numbers) would be spread into bogus per-character labels.
 function normalizeLabels(labels) {
-  return labels !== null && typeof labels === "object" && !Array.isArray(labels) ? labels : {};
+  if (labels === null || typeof labels !== "object" || Array.isArray(labels)) return {};
+  // An undefined/null value would print as the literal text "undefined"/"null"; drop it like an absent label.
+  return Object.fromEntries(Object.entries(labels).filter(([, v]) => v !== undefined && v !== null));
 }
 
 export function createMetrics() {

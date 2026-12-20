@@ -143,3 +143,11 @@ test("non-object labels are ignored instead of becoming per-character labels", (
   assert.match(out, /^cumulus_auth_failures_total 1$/m);
   assert.match(out, /^cumulus_tenants 2$/m);
 });
+
+test("undefined and null label values are dropped rather than rendered as text", () => {
+  const m = createMetrics();
+  m.inc("cumulus_quota_denied_total", { tenant: undefined, bucket: null, plane: "drive" });
+  const out = m.render();
+  assert.match(out, /^cumulus_quota_denied_total\{plane="drive"\} 1$/m);
+  assert.doesNotMatch(out, /undefined|null/);
+});
