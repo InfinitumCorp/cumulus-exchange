@@ -200,3 +200,10 @@ test("authorization, cookie and private-key fields in stringified JSON are maske
   const out = capture(() => log("info", "x", { body: '{"Authorization":"Bearer abc","set-cookie":"sid=1","private_key":"-----BEGIN","ok":"yes"}' }));
   assert.equal(out.body, '{"Authorization":"[redacted]","set-cookie":"[redacted]","private_key":"[redacted]","ok":"yes"}');
 });
+
+test("PEM private key blocks in text are masked, including truncated ones", () => {
+  const pem = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkq\nabc=\n-----END PRIVATE KEY-----";
+  const out = capture(() => log("info", `bad key ${pem} after`, { cut: "k: -----BEGIN RSA PRIVATE KEY-----\nMIIE" }));
+  assert.equal(out.msg, "bad key [redacted-private-key] after");
+  assert.equal(out.cut, "k: [redacted-private-key]");
+});
