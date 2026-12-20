@@ -156,3 +156,12 @@ test("authenticate accepts the bearer scheme in any letter case", async () => {
     (error) => error.status === 401,
   );
 });
+
+test("a plain-http issuer is accepted only on loopback, including IPv6 [::1]", () => {
+  for (const issuer of ["http://127.0.0.1:8081/realms/c", "http://localhost/realms/c", "http://[::1]:8081/realms/c"]) {
+    assert.doesNotThrow(() => createCidVerifier({ issuer, jwks: { keys: [] } }), issuer);
+  }
+  for (const issuer of ["http://example.com/realms/c", "http://[::2]/realms/c"]) {
+    assert.throws(() => createCidVerifier({ issuer, jwks: { keys: [] } }), /https origin/, issuer);
+  }
+});

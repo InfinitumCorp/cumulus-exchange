@@ -88,7 +88,7 @@ export function createCidVerifier({
   now = () => Date.now(),
 }) {
   const base = String(issuer || "").replace(/\/+$/, "");
-  if (!/^https:\/\//.test(base) && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(base)) {
+  if (!/^https:\/\//.test(base) && !/^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/.test(base)) {
     throw new Error("CID issuer must be an https origin");
   }
   if (!Array.isArray(audiences) || audiences.length === 0) throw new Error("CID audiences are required");
