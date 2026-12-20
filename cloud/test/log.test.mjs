@@ -169,3 +169,8 @@ test("secrets in stringified JSON text are masked", () => {
   const out = capture(() => log("info", "x", { body: '{"user":"a","password":"p \\"w\\" d","api_key": "k"}' }));
   assert.equal(out.body, '{"user":"a","password":"[redacted]","api_key": "[redacted]"}');
 });
+
+test("Basic auth credentials in text are masked", () => {
+  const out = capture(() => log("info", "x", { hdr: "Authorization: Basic dXNlcjpwYXNzd29yZA==" }));
+  assert.equal(out.hdr, "Authorization: Basic [redacted]");
+});
