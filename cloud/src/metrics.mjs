@@ -81,6 +81,11 @@ function formatValue(raw) {
 // req.method is client-controlled; unknown tokens would create an unbounded number of series.
 const KNOWN_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
 
+// Anything but a plain object (null, strings, numbers) would be spread into bogus per-character labels.
+function normalizeLabels(labels) {
+  return labels !== null && typeof labels === "object" && !Array.isArray(labels) ? labels : {};
+}
+
 export function createMetrics() {
   /** @type {Map<string, { name: string, labels: Record<string, string>, value: number }>} */
   const counters = new Map();
@@ -96,7 +101,7 @@ export function createMetrics() {
 
   return {
     inc(name, labels = {}, by = 1) {
-      labels = labels ?? {}; // null would throw in labelKey and take the request path down
+      labels = normalizeLabels(labels); // null would throw in labelKey and take the request path down
       // Counters are monotonic: a NaN or negative increment would poison the series permanently.
       if (typeof by !== "number" || !Number.isFinite(by) || by < 0) return;
       const key = seriesKey(name, labels);
@@ -104,7 +109,7 @@ export function createMetrics() {
       counters.set(key, { name, labels: { ...labels }, value: (current?.value ?? 0) + by });
     },
     set(name, value, labels = {}) {
-      labels = labels ?? {};
+      labels = normalizeLabels(labels);
       gauges.set(seriesKey(name, labels), { name, labels: { ...labels }, value });
     },
     authFailure() {

@@ -134,3 +134,12 @@ test("unknown HTTP methods collapse into one OTHER series", () => {
   assert.match(out, /cumulus_http_requests_total\{code="400",method="OTHER",plane="drive"\} 2/);
   assert.doesNotMatch(out, /FOO|BAR/);
 });
+
+test("non-object labels are ignored instead of becoming per-character labels", () => {
+  const m = createMetrics();
+  m.inc("cumulus_auth_failures_total", "ab");
+  m.set("cumulus_tenants", 2, ["x"]);
+  const out = m.render();
+  assert.match(out, /^cumulus_auth_failures_total 1$/m);
+  assert.match(out, /^cumulus_tenants 2$/m);
+});
