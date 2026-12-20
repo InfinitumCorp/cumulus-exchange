@@ -1,17 +1,38 @@
 const REDACT = new Set([
   "authorization",
-  "apiKey",
-  "api_key",
+  "apikey",
   "secret",
-  "secretAccessKey",
-  "masterKey",
+  "secretaccesskey",
+  "masterkey",
   "token",
   "password",
-  "wrappedDek",
-  "wrappedKek",
-  "wrappedSecret",
-  "bootstrapToken",
+  "wrappeddek",
+  "wrappedkek",
+  "wrappedsecret",
+  "bootstraptoken",
+  "cookie",
+  "setcookie",
 ]);
+const REDACT_SUFFIX = ["token", "secret", "password", "apikey"];
+
+/** Case- and separator-insensitive: `Authorization`, `access_token` and `clientSecret` are all sensitive. */
+function isSensitive(key) {
+  const name = key.toLowerCase().replace(/[-_]/g, "");
+  return REDACT.has(name) || REDACT_SUFFIX.some((suffix) => name.endsWith(suffix));
+}
+
+/** Drops sensitive keys (also inside nested plain objects/arrays) and truncates long strings. */
+function scrub(value, depth = 0) {
+  if (typeof value === "string") return value.length > 500 ? `${value.slice(0, 500)}…` : value;
+  if (depth >= 4 || value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map((item) => scrub(item, depth + 1));
+  if (Object.getPrototypeOf(value) !== Object.prototype) return value;
+  const out = {};
+  for (const [key, inner] of Object.entries(value)) {
+    if (!isSensitive(key)) out[key] = scrub(inner, depth + 1);
+  }
+  return out;
+}
 
 /**
  * One-line JSON log. Sensitive field names are dropped so a request log cannot
@@ -21,12 +42,7 @@ const REDACT = new Set([
  * @param {Record<string, unknown>} [fields]
  */
 export function log(level, msg, fields = {}) {
-  const safe = {};
-  for (const [key, value] of Object.entries(fields)) {
-    if (REDACT.has(key)) continue;
-    if (typeof value === "string" && value.length > 500) safe[key] = `${value.slice(0, 500)}…`;
-    else safe[key] = value;
-  }
+  const safe = scrub(fields);
   const line = JSON.stringify({
     ts: new Date().toISOString(),
     level,

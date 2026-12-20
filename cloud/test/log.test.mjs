@@ -1,0 +1,45 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { log } from "../src/log.mjs";
+
+function capture(fn) {
+  const lines = [];
+  const orig = console.log;
+  console.log = (line) => lines.push(line);
+  try {
+    fn();
+  } finally {
+    console.log = orig;
+  }
+  return JSON.parse(lines[0]);
+}
+
+test("sensitive fields are dropped whatever their case or separator", () => {
+  const out = capture(() =>
+    log("info", "req", {
+      Authorization: "Bearer x",
+      access_token: "a",
+      clientSecret: "b",
+      "api-key": "c",
+      password: "d",
+      cookie: "e",
+      path: "/files",
+    }),
+  );
+  assert.equal(out.path, "/files");
+  for (const key of ["Authorization", "access_token", "clientSecret", "api-key", "password", "cookie"]) {
+    assert.equal(key in out, false, key);
+  }
+});
+
+test("nested objects are scrubbed and long strings truncated", () => {
+  const out = capture(() => log("info", "req", { headers: { authorization: "x", accept: "*/*" }, big: "a".repeat(600) }));
+  assert.deepEqual(out.headers, { accept: "*/*" });
+  assert.equal(out.big.length, 501);
+});
+
+test("names that merely contain "token" but do not end in it are kept", () => {
+  const out = capture(() => log("info", "req", { tokenCount: 3, status: 200 }));
+  assert.equal(out.tokenCount, 3);
+  assert.equal(out.status, 200);
+});
