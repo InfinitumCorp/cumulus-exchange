@@ -218,3 +218,12 @@ test("a label value that cannot be stringified is dropped instead of throwing fr
   assert.match(out, /^lbl_total\{b="ok"\} 1$/m);
   assert.match(out, /^lbl_gauge 1$/m);
 });
+
+test("request() with a method or status code that cannot be stringified does not throw", () => {
+  const m = createMetrics();
+  const bad = Object.create(null);
+  assert.doesNotThrow(() => m.request("api", bad, bad));
+  const row = m.render().split("\n").find((r) => r.startsWith("cumulus_http_requests_total{"));
+  assert.match(row, /code="unknown"/);
+  assert.match(row, /method="OTHER"/);
+});

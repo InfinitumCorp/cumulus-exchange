@@ -140,12 +140,20 @@ export function createMetrics() {
       this.inc("cumulus_quota_denied_total");
     },
     request(plane, method, code) {
+      // method and code come from the request; one that cannot be stringified must not throw on the request path.
+      const text = (v) => {
+        try {
+          return String(v);
+        } catch {
+          return undefined;
+        }
+      };
+      const verb = text(method || "GET")?.toUpperCase();
+      const status = code === undefined || code === null ? undefined : text(code);
       this.inc("cumulus_http_requests_total", {
         plane: plane ?? "unknown",
-        method: KNOWN_METHODS.has(String(method || "GET").toUpperCase())
-          ? String(method || "GET").toUpperCase()
-          : "OTHER",
-        code: code === undefined || code === null ? "unknown" : String(code),
+        method: KNOWN_METHODS.has(verb) ? verb : "OTHER",
+        code: status ?? "unknown",
       });
     },
     render() {
