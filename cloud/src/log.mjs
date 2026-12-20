@@ -26,7 +26,9 @@ function scrub(value, depth = 0) {
   if (typeof value === "string") return value.length > 500 ? `${value.slice(0, 500)}…` : value;
   if (depth >= 4 || value === null || typeof value !== "object") return value;
   if (Array.isArray(value)) return value.map((item) => scrub(item, depth + 1));
-  if (Object.getPrototypeOf(value) !== Object.prototype) return value;
+  const proto = Object.getPrototypeOf(value);
+  // Null-prototype maps (parsed headers/queries) are plain data too and must be scrubbed.
+  if (proto !== Object.prototype && proto !== null) return value;
   const out = {};
   for (const [key, inner] of Object.entries(value)) {
     if (!isSensitive(key)) out[key] = scrub(inner, depth + 1);

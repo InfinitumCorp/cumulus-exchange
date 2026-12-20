@@ -52,3 +52,9 @@ test("caller fields cannot overwrite the reserved log keys", () => {
   assert.notEqual(out.ts, "t");
   assert.equal(out.extra, 1);
 });
+
+test("null-prototype objects are scrubbed like plain objects", () => {
+  const headers = Object.assign(Object.create(null), { authorization: "x", accept: "*/*" });
+  const out = capture(() => log("info", "req", { headers }));
+  assert.deepEqual(out.headers, { accept: "*/*" });
+});
