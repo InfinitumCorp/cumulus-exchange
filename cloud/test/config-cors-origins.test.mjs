@@ -20,3 +20,12 @@ test("whitespace-only host and issuer env values count as unset", () => {
   assert.equal(cfg.cidIssuer, "https://id.cumuluscloud.app/realms/cumulus");
   assert.equal(cfg.publicBaseUrl, "https://drive.cumuluscloud.app");
 });
+
+test("duplicate CORS origins and CID audiences are collapsed", () => {
+  const cfg = loadConfig({
+    CUMULUS_CORS_ORIGINS: "https://a.example.com,https://a.example.com/,https://b.example.com",
+    CID_AUDIENCES: "x, y,x",
+  });
+  assert.deepEqual(cfg.corsOrigins, ["https://a.example.com", "https://b.example.com"]);
+  assert.deepEqual(cfg.cidAudiences, ["x", "y"]);
+});

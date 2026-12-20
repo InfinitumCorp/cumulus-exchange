@@ -67,12 +67,12 @@ export function loadConfig(rawEnv = process.env) {
     .map((item) => item.trim())
     .filter(Boolean);
   // A blank or comma-only value must not leave Drive with no accepted audiences.
-  const cidAudiences = configuredAudiences.length ? configuredAudiences : [...DEFAULT_CID_AUDIENCES];
+  const cidAudiences = configuredAudiences.length ? [...new Set(configuredAudiences)] : [...DEFAULT_CID_AUDIENCES];
   const issuer = (env.CUMULUS_KEYCLOAK_ISSUER || `https://${idHost}/realms/cumulus`).replace(/\/+$/, "");
   const audience = env.CUMULUS_KEYCLOAK_AUDIENCE || `https://${idHost}`;
   const jwksUrl = env.CUMULUS_KEYCLOAK_JWKS_URL || `${issuer}/protocol/openid-connect/certs`;
   const publicBaseUrl = (env.CUMULUS_PUBLIC_BASE_URL || `https://${driveHost}`).replace(/\/+$/, "");
-  const corsOrigins = env.CUMULUS_CORS_ORIGINS?.split(",").some((item) => item.trim())
+  const corsList = env.CUMULUS_CORS_ORIGINS?.split(",").some((item) => item.trim())
     ? env.CUMULUS_CORS_ORIGINS.split(",")
         .filter((item) => item.trim())
         .map((item) => exactOrigin(item))
@@ -82,6 +82,8 @@ export function loadConfig(rawEnv = process.env) {
         exactOrigin(`https://${cloudHost}`),
         exactOrigin(`https://${mailHost}`),
       ];
+  // Repeated entries (including a trailing-slash variant) collapse to one origin.
+  const corsOrigins = [...new Set(corsList)];
   return {
     rootDomain,
     idHost,
