@@ -92,6 +92,16 @@ export class PolicyEngine {
     return ok ? { allowed: true } : { allowed: false, reason: `row outside ${principal.id}'s scope on ${objectType}` };
   }
 
+  /** True when `column` is a sensitive property this principal sees masked. */
+  isMasked(principal: Principal, objectType: string, column: string): boolean {
+    const def = this.registry.getObjectType(objectType)?.properties[column];
+    if (!def?.sensitive) return false;
+    for (const r of this.rulesFor(principal, objectType)) {
+      if ((r.unmask ?? []).some((c) => c === "*" || c === column)) return false;
+    }
+    return true;
+  }
+
   /** Column-level masking of `sensitive` properties. */
   redact(principal: Principal, objectType: string, obj: OntologyObject): OntologyObject {
     const type = this.registry.getObjectType(objectType);
