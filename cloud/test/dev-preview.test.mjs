@@ -73,3 +73,32 @@ test("dev preview session can store a file and production has no dev-session rou
   assert.equal(main.includes("dev-preview"), false);
   assert.equal(main.includes("CUMULUS_DEV_MINT"), false);
 });
+
+test("dev preview reuses its saved secrets on restart so stored files stay readable", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "cumulus-dev-"));
+  let first = await createDevPreview(dir);
+  const saved1 = await readFile(path.join(dir, "dev-secrets.json"), "utf8");
+  const headers = (token, purpose) => ({ authorization: `Bearer ${token}`, "x-cumulus-purpose": purpose });
+  const serve = (preview) => listen((req, res) => preview.middleware(req, res, () => { res.writeHead(418); res.end(); }));
+  let h = await serve(first);
+  try {
+    const { token } = JSON.parse((await request(h.port, "GET", "/api/drive/dev-session")).body.toString("utf8"));
+    const put = await request(h.port, "PUT", "/api/drive/v1/objects/drive/keep.txt", { ...headers(token, "drive.write"), "content-type": "text/plain" }, Buffer.from("persisted"));
+    assert.equal(put.status, 200, put.body.toString("utf8"));
+  } finally {
+    await new Promise((resolve) => h.server.close(resolve));
+    await first.close();
+  }
+  const second = await createDevPreview(dir);
+  h = await serve(second);
+  try {
+    assert.equal(await readFile(path.join(dir, "dev-secrets.json"), "utf8"), saved1, "secrets file is not regenerated");
+    const { token } = JSON.parse((await request(h.port, "GET", "/api/drive/dev-session")).body.toString("utf8"));
+    const got = await request(h.port, "GET", "/api/drive/v1/objects/drive/keep.txt", headers(token, "drive.read"));
+    assert.equal(got.status, 200, got.body.toString("utf8"));
+    assert.equal(got.body.toString("utf8"), "persisted");
+  } finally {
+    await new Promise((resolve) => h.server.close(resolve));
+    await second.close();
+  }
+});
