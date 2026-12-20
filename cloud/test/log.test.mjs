@@ -264,3 +264,8 @@ test("presigned URL signatures in text are masked", () => {
   const out = capture(() => log("info", "x", { url: "https://b.s3.amazonaws.com/k?X-Amz-Expires=60&X-Amz-Signature=abcdef0123&ok=1" }));
   assert.equal(out.url, "https://b.s3.amazonaws.com/k?X-Amz-Expires=60&X-Amz-Signature=[redacted]&ok=1");
 });
+
+test("presigned URL X-Amz-Credential in text is masked", () => {
+  const out = capture(() => log("info", "x", { url: "https://b.s3.amazonaws.com/k?X-Amz-Credential=AKIAEXAMPLE%2F20261220%2Fus-east-1%2Fs3%2Faws4_request&ok=1" }));
+  assert.equal(out.url, "https://b.s3.amazonaws.com/k?X-Amz-Credential=[redacted]&ok=1");
+});
