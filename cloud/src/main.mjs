@@ -95,6 +95,17 @@ const app = await createServer({
 
 const bind = env.CUMULUS_BIND || "127.0.0.1";
 const server = http.createServer(app.handle);
+// A failed listen() (port in use, bad bind address) is an unhandled 'error' event otherwise: it
+// crashes with a stack trace and never closes the database. Report it, close the app, exit 1.
+server.once("error", async (error) => {
+  log("error", "cumulus-drive could not listen", { bind, port, err: error instanceof Error ? error.message : String(error) });
+  try {
+    await app.close();
+  } catch {
+    // Exiting anyway.
+  }
+  process.exit(1);
+});
 server.listen(port, bind, () => {
   if (geo) {
     console.log(JSON.stringify({ msg: "cumulus-drive listening", bind, port, driver: env.CUMULUS_STORAGE_DRIVER || "filesystem", liveSupabase: false, geo: true }));
