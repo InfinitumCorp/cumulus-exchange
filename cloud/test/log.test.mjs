@@ -174,3 +174,10 @@ test("Basic auth credentials in text are masked", () => {
   const out = capture(() => log("info", "x", { hdr: "Authorization: Basic dXNlcjpwYXNzd29yZA==" }));
   assert.equal(out.hdr, "Authorization: Basic [redacted]");
 });
+
+test("bare JWTs in text are masked", () => {
+  const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.c2lnbmF0dXJl";
+  const out = capture(() => log("info", `verify failed for ${jwt}`, { note: `t=${jwt}` }));
+  assert.equal(out.msg, "verify failed for [redacted-jwt]");
+  assert.equal(out.note, "t=[redacted-jwt]");
+});

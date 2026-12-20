@@ -34,6 +34,7 @@ function isSensitive(key) {
 function maskUserinfo(text) {
   return text
     .replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]*):[^\s/]*@/gi, "$1:[redacted]@")
+    .replace(/\beyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]*/g, "[redacted-jwt]")
     .replace(/\b((?:bearer|basic)\s+)[\w.~+/=-]{8,}/gi, "$1[redacted]")
     .replace(/\b((?:[\w-]*(?:password|passwd|pwd|secret|token|api[_-]?key))\s*=\s*)(?:"[^"]*"|'[^']*'|[^\s&;,"']+)/gi, "$1[redacted]")
     .replace(/("[\w-]*(?:password|passwd|pwd|secret|token|api[_-]?key)"\s*:\s*)"(?:[^"\\]|\\.)*"/gi, '$1"[redacted]"');
