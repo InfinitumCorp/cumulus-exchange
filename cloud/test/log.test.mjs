@@ -289,3 +289,8 @@ test("colon-style secret/token/api_key pairs in text are masked", () => {
   const out = capture(() => log("info", "x", { t: "client_secret: s2 api_key: k1 token: abc123 note: ok" }));
   assert.equal(out.t, "client_secret: [redacted] api_key: [redacted] token: [redacted] note: ok");
 });
+
+test("colon-style pairs without a space after the colon are masked", () => {
+  const out = capture(() => log("info", "x", { t: "password:hunter2 api_key:k1 note:ok" }));
+  assert.equal(out.t, "password:[redacted] api_key:[redacted] note:ok");
+});
