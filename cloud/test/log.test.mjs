@@ -279,3 +279,8 @@ test("cookie=, private_key= and bearer= pairs in text are masked", () => {
   const out = capture(() => log("info", "x", { url: "https://h/p?cookie=abc123&private_key=MIIE&bearer=xyz&ok=1" }));
   assert.equal(out.url, "https://h/p?cookie=[redacted]&private_key=[redacted]&bearer=[redacted]&ok=1");
 });
+
+test("auth= pairs in text are masked but author= is not", () => {
+  const out = capture(() => log("info", "x", { url: "https://h/p?auth=abc123&oauth=zzz&author=bob" }));
+  assert.equal(out.url, "https://h/p?auth=[redacted]&oauth=[redacted]&author=bob");
+});
