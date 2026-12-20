@@ -76,10 +76,10 @@ export function createMetrics() {
       if (typeof by !== "number" || !Number.isFinite(by) || by < 0) return;
       const key = seriesKey(name, labels);
       const current = counters.get(key);
-      counters.set(key, { name, labels, value: (current?.value ?? 0) + by });
+      counters.set(key, { name, labels: { ...labels }, value: (current?.value ?? 0) + by });
     },
     set(name, value, labels = {}) {
-      gauges.set(seriesKey(name, labels), { name, labels, value });
+      gauges.set(seriesKey(name, labels), { name, labels: { ...labels }, value });
     },
     authFailure() {
       this.inc("cumulus_auth_failures_total");

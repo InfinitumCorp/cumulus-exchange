@@ -78,3 +78,12 @@ test("counters ignore NaN, infinite, negative and non-numeric increments", () =>
   }
   assert.match(m.render(), /^cumulus_auth_failures_total 2$/m);
 });
+
+test("series labels are copied so later caller mutation cannot alter them", () => {
+  const m = createMetrics();
+  const labels = { plane: "api" };
+  m.inc("cumulus_http_requests_total", labels);
+  labels.plane = "mutated";
+  assert.match(m.render(), /cumulus_http_requests_total\{plane="api"\} 1/);
+  assert.doesNotMatch(m.render(), /mutated/);
+});
