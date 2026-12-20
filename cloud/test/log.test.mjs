@@ -304,3 +304,8 @@ test("colon-style pw/signature/bearer pairs in text are masked", () => {
   const out = capture(() => log("info", "x", { t: "pw: p1 signature:abc bearer: tok note: ok" }));
   assert.equal(out.t, "pw: [redacted] signature:[redacted] bearer: [redacted] note: ok");
 });
+
+test("single-quoted (repr-style) secret keys in text are masked", () => {
+  const out = capture(() => log("info", "x", { t: "{'password': 'hunter2', 'ok': 1}" }));
+  assert.equal(out.t, `{'password': "[redacted]", 'ok': 1}`);
+});
