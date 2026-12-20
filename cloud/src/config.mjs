@@ -30,6 +30,11 @@ function httpUrl(value, label, { bare = false } = {}) {
   if (url.protocol !== "https:" && url.protocol !== "http:") {
     throw new Error(`${label} must be http or https: ${value}`);
   }
+  // The WHATWG parser repairs "https:h", "https:///h" and "https://h\x" into valid URLs, but the raw
+  // text is what gets concatenated, so only the canonical "scheme://host" spelling is accepted.
+  if (!/^https?:\/\/[^/\\\s]/i.test(String(value)) || String(value).includes("\\")) {
+    throw new Error(`${label} must be written as http(s)://host: ${value}`);
+  }
   // Base URLs and issuers are concatenated with paths and compared as strings, so
   // credentials, a query or a fragment would silently corrupt every derived URL.
   // An empty query or fragment ("https://h/?", "https://h/#") parses to "" so check the raw text too.

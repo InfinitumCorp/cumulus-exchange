@@ -65,3 +65,12 @@ test("JWKS URL rejects credentials and fragments but allows a query", () => {
   }
   assert.equal(loadConfig({ CUMULUS_KEYCLOAK_JWKS_URL: "https://id.example.com/certs?x=1" }).jwksUrl, "https://id.example.com/certs?x=1");
 });
+
+test("URLs must be written as http(s)://host, not a parser-repaired variant", () => {
+  for (const bad of ["https:drive.example.com", "https:///drive.example.com", "https://drive.example.com\\files"]) {
+    assert.throws(() => loadConfig({ CUMULUS_PUBLIC_BASE_URL: bad }), /must be written as http\(s\):\/\/host/);
+    assert.throws(() => loadConfig({ CUMULUS_KEYCLOAK_ISSUER: bad }), /must be written as http\(s\):\/\/host/);
+    assert.throws(() => loadConfig({ CUMULUS_KEYCLOAK_JWKS_URL: bad }), /must be written as http\(s\):\/\/host/);
+  }
+  assert.equal(loadConfig({ CUMULUS_PUBLIC_BASE_URL: "HTTPS://drive.example.com/" }).publicBaseUrl, "HTTPS://drive.example.com");
+});
