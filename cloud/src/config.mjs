@@ -72,6 +72,15 @@ export function loadConfig(rawEnv = process.env) {
   const audience = env.CUMULUS_KEYCLOAK_AUDIENCE || `https://${idHost}`;
   const jwksUrl = env.CUMULUS_KEYCLOAK_JWKS_URL || `${issuer}/protocol/openid-connect/certs`;
   const publicBaseUrl = (env.CUMULUS_PUBLIC_BASE_URL || `https://${driveHost}`).replace(/\/+$/, "");
+  let parsedBase;
+  try {
+    parsedBase = new URL(publicBaseUrl);
+  } catch {
+    throw new Error(`CUMULUS_PUBLIC_BASE_URL is not a URL: ${publicBaseUrl}`);
+  }
+  if (parsedBase.protocol !== "https:" && parsedBase.protocol !== "http:") {
+    throw new Error(`CUMULUS_PUBLIC_BASE_URL must be http or https: ${publicBaseUrl}`);
+  }
   const corsList = env.CUMULUS_CORS_ORIGINS?.split(",").some((item) => item.trim())
     ? env.CUMULUS_CORS_ORIGINS.split(",")
         .filter((item) => item.trim())

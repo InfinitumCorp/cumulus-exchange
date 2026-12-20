@@ -29,3 +29,9 @@ test("duplicate CORS origins and CID audiences are collapsed", () => {
   assert.deepEqual(cfg.corsOrigins, ["https://a.example.com", "https://b.example.com"]);
   assert.deepEqual(cfg.cidAudiences, ["x", "y"]);
 });
+
+test("CUMULUS_PUBLIC_BASE_URL must be an http(s) URL", () => {
+  assert.throws(() => loadConfig({ CUMULUS_PUBLIC_BASE_URL: "drive.example.com" }), /not a URL/);
+  assert.throws(() => loadConfig({ CUMULUS_PUBLIC_BASE_URL: "ftp://drive.example.com" }), /http or https/);
+  assert.equal(loadConfig({ CUMULUS_PUBLIC_BASE_URL: "https://drive.example.com/" }).publicBaseUrl, "https://drive.example.com");
+});
