@@ -269,3 +269,8 @@ test("presigned URL X-Amz-Credential in text is masked", () => {
   const out = capture(() => log("info", "x", { url: "https://b.s3.amazonaws.com/k?X-Amz-Credential=AKIAEXAMPLE%2F20261220%2Fus-east-1%2Fs3%2Faws4_request&ok=1" }));
   assert.equal(out.url, "https://b.s3.amazonaws.com/k?X-Amz-Credential=[redacted]&ok=1");
 });
+
+test("authorization=, jwt= and session_id= pairs in text are masked", () => {
+  const out = capture(() => log("info", "x", { url: "https://h/p?Authorization=Bearer%20abcdefghi&jwt=abc.def&session_id=zzz&ok=1" }));
+  assert.equal(out.url, "https://h/p?Authorization=[redacted]&jwt=[redacted]&session_id=[redacted]&ok=1");
+});
