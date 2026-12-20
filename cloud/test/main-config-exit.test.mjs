@@ -1,0 +1,22 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { test } from "node:test";
+
+test("main exits 1 with a clear message, not a stack trace, on a bad host config", () => {
+  const secret = "x".repeat(32);
+  const result = spawnSync(process.execPath, ["src/main.mjs"], {
+    cwd: new URL("..", import.meta.url),
+    encoding: "utf8",
+    timeout: 20000,
+    env: {
+      PATH: process.env.PATH,
+      CUMULUS_KMS_MASTER_KEY: secret,
+      CUMULUS_BOOTSTRAP_TOKEN: secret,
+      CUMULUS_SHARE_SECRET: secret,
+      CUMULUS_ROOT_DOMAIN: "not a host",
+    },
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /CUMULUS_ROOT_DOMAIN must be an exact hostname/);
+  assert.doesNotMatch(result.stderr, /\n\s+at /);
+});

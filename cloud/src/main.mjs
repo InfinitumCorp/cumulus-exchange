@@ -22,7 +22,13 @@ for (const name of ["CUMULUS_KMS_MASTER_KEY", "CUMULUS_BOOTSTRAP_TOKEN", "CUMULU
 if (env.CUMULUS_S3_ENDPOINT) assertNotLiveSupabase(env.CUMULUS_S3_ENDPOINT);
 if (env.DATABASE_URL) assertNotLiveSupabase(env.DATABASE_URL);
 
-const config = loadConfig(env);
+let config;
+try {
+  config = loadConfig(env);
+} catch (error) {
+  console.error(error instanceof Error ? error.message : "invalid configuration");
+  process.exit(1);
+}
 // Validate the port before opening the database or storage, so a typo fails fast and cleanly.
 let port;
 try {
