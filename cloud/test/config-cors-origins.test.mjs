@@ -86,3 +86,10 @@ test("URL validation errors never echo credentials embedded in the value", () =>
     );
   }
 });
+
+test("CORS origin errors never echo credentials embedded in the value", () => {
+  assert.throws(
+    () => loadConfig({ CUMULUS_CORS_ORIGINS: "https://user:hunter2secret@app.example.com" }),
+    (error) => !error.message.includes("hunter2secret") && error.message.includes("***@"),
+  );
+});

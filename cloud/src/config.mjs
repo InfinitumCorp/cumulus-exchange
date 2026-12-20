@@ -61,13 +61,13 @@ function exactOrigin(value) {
   try {
     url = new URL(text);
   } catch {
-    throw new Error(`CORS origin is not a URL: ${text}`);
+    throw new Error(`CORS origin is not a URL: ${redact(text)}`);
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") {
-    throw new Error(`CORS origin must be http or https: ${text}`);
+    throw new Error(`CORS origin must be http or https: ${redact(text)}`);
   }
   if (url.username || url.password || url.search || url.hash || (url.pathname !== "/" && url.pathname !== "")) {
-    throw new Error(`CORS origin must be scheme and host only: ${text}`);
+    throw new Error(`CORS origin must be scheme and host only: ${redact(text)}`);
   }
   return url.origin;
 }
