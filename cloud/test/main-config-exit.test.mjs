@@ -38,3 +38,22 @@ test("main exits 1 on an unknown CUMULUS_STORAGE_DRIVER instead of silently usin
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Unknown CUMULUS_STORAGE_DRIVER S3/);
 });
+
+test("main exits 1 when the s3 storage driver is selected without its endpoint, bucket and keys", () => {
+  const secret = "x".repeat(32);
+  const result = spawnSync(process.execPath, ["src/main.mjs"], {
+    cwd: new URL("..", import.meta.url),
+    encoding: "utf8",
+    timeout: 20000,
+    env: {
+      PATH: process.env.PATH,
+      CUMULUS_KMS_MASTER_KEY: secret,
+      CUMULUS_BOOTSTRAP_TOKEN: secret,
+      CUMULUS_SHARE_SECRET: secret,
+      CUMULUS_STORAGE_DRIVER: "s3",
+      CUMULUS_S3_ENDPOINT: "http://127.0.0.1:9000",
+    },
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /CUMULUS_S3_BUCKET, CUMULUS_S3_ACCESS_KEY, CUMULUS_S3_SECRET_KEY required/);
+});

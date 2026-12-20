@@ -50,6 +50,13 @@ if (!["filesystem", "s3"].includes(storageDriver)) {
   console.error(`Unknown CUMULUS_STORAGE_DRIVER ${storageDriver}. Use filesystem or s3.`);
   process.exit(1);
 }
+if (storageDriver === "s3") {
+  const missing = ["CUMULUS_S3_ENDPOINT", "CUMULUS_S3_BUCKET", "CUMULUS_S3_ACCESS_KEY", "CUMULUS_S3_SECRET_KEY"].filter((name) => !env[name]);
+  if (missing.length > 0) {
+    console.error(`${missing.join(", ")} required when CUMULUS_STORAGE_DRIVER=s3.`);
+    process.exit(1);
+  }
+}
 // People sign in with Cumulus ID. "keycloak" and "supabase" remain for deployments that opt in.
 const authMode = env.CUMULUS_AUTH_MODE || "cid";
 if (!["cid", "keycloak", "supabase"].includes(authMode)) {
