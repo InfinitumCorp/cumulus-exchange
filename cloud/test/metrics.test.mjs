@@ -178,3 +178,14 @@ test("render types a metric by how it was recorded, not by its name suffix", () 
   assert.match(out, /# TYPE custom_events counter\n/);
   assert.match(out, /# TYPE custom_gauge_total gauge\n/);
 });
+
+test("inc and set ignore missing or non-string metric names", () => {
+  const m = createMetrics();
+  const before = m.render();
+  m.inc(undefined);
+  m.inc(null, {}, 1);
+  m.inc("");
+  m.set(undefined, 1);
+  m.set(42, 1);
+  assert.equal(m.render(), before);
+});

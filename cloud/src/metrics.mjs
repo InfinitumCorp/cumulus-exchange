@@ -103,6 +103,7 @@ export function createMetrics() {
 
   return {
     inc(name, labels = {}, by = 1) {
+      if (typeof name !== "string" || name === "") return; // would otherwise render as a bogus "undefined" metric
       labels = normalizeLabels(labels); // null would throw in labelKey and take the request path down
       // Counters are monotonic: a NaN or negative increment would poison the series permanently.
       if (typeof by !== "number" || !Number.isFinite(by) || by < 0) return;
@@ -111,6 +112,7 @@ export function createMetrics() {
       counters.set(key, { name, labels: { ...labels }, value: (current?.value ?? 0) + by });
     },
     set(name, value, labels = {}) {
+      if (typeof name !== "string" || name === "") return;
       labels = normalizeLabels(labels);
       gauges.set(seriesKey(name, labels), { name, labels: { ...labels }, value });
     },
