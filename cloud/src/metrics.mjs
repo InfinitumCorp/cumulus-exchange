@@ -40,10 +40,16 @@ function labelKey(labels) {
   return JSON.stringify(names.map((name) => [name, String(labels[name])]));
 }
 
+// Label names must match [a-zA-Z_][a-zA-Z0-9_]*; anything else fails the whole scrape.
+function safeLabelName(name) {
+  const cleaned = name.replace(/[^a-zA-Z0-9_]/g, "_");
+  return /^[a-zA-Z_]/.test(cleaned) ? cleaned : `_${cleaned}`;
+}
+
 function formatLabels(labels) {
   const names = Object.keys(labels).sort();
   if (names.length === 0) return "";
-  return `{${names.map((name) => `${name}="${escapeLabel(labels[name])}"`).join(",")}}`;
+  return `{${names.map((name) => `${safeLabelName(name)}="${escapeLabel(labels[name])}"`).join(",")}}`;
 }
 
 // Prometheus text format spells non-finite samples +Inf, -Inf and NaN; String(Infinity) is

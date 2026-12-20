@@ -87,3 +87,9 @@ test("series labels are copied so later caller mutation cannot alter them", () =
   assert.match(m.render(), /cumulus_http_requests_total\{plane="api"\} 1/);
   assert.doesNotMatch(m.render(), /mutated/);
 });
+
+test("label names invalid for Prometheus are sanitized at render", () => {
+  const m = createMetrics();
+  m.inc("cumulus_http_requests_total", { "bad-name": "a", "1st": "b" });
+  assert.match(m.render(), /cumulus_http_requests_total\{_1st="b",bad_name="a"\} 1/);
+});
