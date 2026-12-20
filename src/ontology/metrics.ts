@@ -57,6 +57,18 @@ export function computeMetric(
   if (issues.length) throw new OntologyValidationError(`Invalid query for metric ${metricId}`, issues);
 
   const objs = store.list(def.objectType, [...(def.filter ?? []), ...(opts.filter ?? [])]);
+  return { metric: def.id, ...(def.unit ? { unit: def.unit } : {}), groupBy, rows: groupAndAggregate(def, objs, groupBy) };
+}
+
+/**
+ * The canonical grouping + aggregation step shared by computeMetric and the
+ * policy-aware query engine. `objs` must already satisfy the metric filter.
+ */
+export function groupAndAggregate(
+  def: MetricDefinition,
+  objs: readonly OntologyObject[],
+  groupBy: readonly string[],
+): MetricRow[] {
   const groups = new Map<string, { group: Record<string, unknown>; objs: OntologyObject[] }>();
   for (const o of objs) {
     const group = Object.fromEntries(groupBy.map((g) => [g, o[g] ?? null]));
@@ -66,8 +78,14 @@ export function computeMetric(
     entry.objs.push(o);
   }
   if (groupBy.length === 0 && groups.size === 0) groups.set("[]", { group: {}, objs: [] });
-  const rows = [...groups.entries()]
+  return [...groups.entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([, g]) => ({ group: g.group, value: aggregate(def, g.objs), count: g.objs.length }));
-  return { metric: def.id, ...(def.unit ? { unit: def.unit } : {}), groupBy, rows };
+}
+
+/** Property names a metric reads to compute its value. */
+export function measureProperties(def: MetricDefinition): string[] {
+  const m = def.measure;
+  if (m === undefined) return [];
+  return typeof m === "string" ? [m] : [...m.multiply];
 }
