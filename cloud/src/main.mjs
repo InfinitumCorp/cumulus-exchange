@@ -23,6 +23,14 @@ if (env.CUMULUS_S3_ENDPOINT) assertNotLiveSupabase(env.CUMULUS_S3_ENDPOINT);
 if (env.DATABASE_URL) assertNotLiveSupabase(env.DATABASE_URL);
 
 const config = loadConfig(env);
+// Validate the port before opening the database or storage, so a typo fails fast and cleanly.
+let port;
+try {
+  port = parsePort(env.CUMULUS_PORT);
+} catch (error) {
+  console.error(error instanceof Error ? error.message : "invalid CUMULUS_PORT");
+  process.exit(1);
+}
 // People sign in with Cumulus ID. "keycloak" and "supabase" remain for deployments that opt in.
 const authMode = env.CUMULUS_AUTH_MODE || "cid";
 if (!["cid", "keycloak", "supabase"].includes(authMode)) {
@@ -85,7 +93,6 @@ const app = await createServer({
   backupDir: env.CUMULUS_BACKUP_DIR ? path.resolve(env.CUMULUS_BACKUP_DIR) : undefined,
 });
 
-const port = parsePort(env.CUMULUS_PORT);
 const bind = env.CUMULUS_BIND || "127.0.0.1";
 const server = http.createServer(app.handle);
 server.listen(port, bind, () => {
