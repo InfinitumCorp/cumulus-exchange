@@ -95,7 +95,8 @@ export class PolicyEngine {
 
   /** True when `column` is a sensitive property this principal sees masked. */
   isMasked(principal: Principal, objectType: string, column: string): boolean {
-    const def = this.registry.getObjectType(objectType)?.properties[column];
+    const props = this.registry.getObjectType(objectType)?.properties;
+    const def = props && hasOwnProperty(props, column) ? props[column] : undefined;
     if (!def?.sensitive) return false;
     for (const r of this.rulesFor(principal, objectType)) {
       if ((r.unmask ?? []).some((c) => c === "*" || c === column)) return false;
@@ -111,7 +112,7 @@ export class PolicyEngine {
     for (const r of this.rulesFor(principal, objectType)) for (const c of r.unmask ?? []) unmasked.add(c);
     const out: OntologyObject = { ...obj };
     for (const [name, def] of Object.entries(type.properties)) {
-      if (def.sensitive && name in out && !unmasked.has("*") && !unmasked.has(name)) out[name] = MASK;
+      if (def.sensitive && hasOwnProperty(out, name) && !unmasked.has("*") && !unmasked.has(name)) out[name] = MASK;
     }
     return out;
   }

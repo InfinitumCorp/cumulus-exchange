@@ -71,6 +71,28 @@ describe("ontology registry: object types", () => {
     ]);
   });
 
+  it("treats inherited names as new properties on update (must be optional)", () => {
+    const reg = new OntologyRegistry({ now: fixedClock });
+    reg.registerObjectType({ id: "Acct", displayName: "Acct", primaryKey: "id", properties: { id: "string" } });
+    assert.throws(
+      () =>
+        reg.updateObjectType("Acct", {
+          id: "Acct",
+          displayName: "Acct",
+          primaryKey: "id",
+          properties: { id: "string", toString: { type: "string", required: true } },
+        }),
+      (e: unknown) => e instanceof OntologyValidationError && e.issues.some((i) => i.includes('new property "toString" must be optional')),
+    );
+    const next = reg.updateObjectType("Acct", {
+      id: "Acct",
+      displayName: "Acct",
+      primaryKey: "id",
+      properties: { id: "string", toString: "string" },
+    });
+    assert.equal(next.schemaVersion, 2);
+  });
+
   it("rejects invalid definitions with every issue listed", () => {
     const reg = new OntologyRegistry();
     assert.throws(
