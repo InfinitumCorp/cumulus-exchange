@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { test } from "node:test";
-import { createEnvelope, verifyShare, signShare } from "../src/crypto.mjs";
+import { createEnvelope, parseMasterKey, sha256, verifyShare, signShare } from "../src/crypto.mjs";
 
 test("envelope round-trips and binds the AAD", () => {
   const env = createEnvelope(randomBytes(32));
@@ -47,4 +47,22 @@ test("share verification rejects other ids, secrets and malformed signatures wit
   assert.equal(verifyShare("secret", "s1", 100, "é".repeat(sig.length)), false);
   assert.equal(verifyShare("secret", "s1", 100, ""), false);
   assert.equal(verifyShare("secret", "s1", 100, null), false);
+});
+
+test("parseMasterKey accepts 32-byte hex or base64, trimmed, and rejects everything else", () => {
+  const key = randomBytes(32);
+  assert.deepEqual(parseMasterKey(key.toString("hex")), key);
+  assert.deepEqual(parseMasterKey(key.toString("hex").toUpperCase()), key);
+  assert.deepEqual(parseMasterKey(`  ${key.toString("base64")}\n`), key);
+  for (const bad of [undefined, null, 42, "", "   "]) {
+    assert.throws(() => parseMasterKey(bad), /is required/);
+  }
+  assert.throws(() => parseMasterKey(randomBytes(16).toString("base64")), /32 bytes/);
+  assert.throws(() => parseMasterKey(randomBytes(16).toString("hex")), /32 bytes/);
+  assert.throws(() => parseMasterKey("not a key"), /32 bytes/);
+});
+
+test("sha256 matches the known digest of the empty input and of a string", () => {
+  assert.equal(sha256(""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+  assert.equal(sha256("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
 });
