@@ -10,7 +10,7 @@ test("main exits 1 with a clear message, not a stack trace, on a bad host config
     timeout: 20000,
     env: {
       PATH: process.env.PATH,
-      CUMULUS_KMS_MASTER_KEY: secret,
+      CUMULUS_KMS_MASTER_KEY: "ab".repeat(32),
       CUMULUS_BOOTSTRAP_TOKEN: secret,
       CUMULUS_SHARE_SECRET: secret,
       CUMULUS_ROOT_DOMAIN: "not a host",
@@ -29,7 +29,7 @@ test("main exits 1 on an unknown CUMULUS_STORAGE_DRIVER instead of silently usin
     timeout: 20000,
     env: {
       PATH: process.env.PATH,
-      CUMULUS_KMS_MASTER_KEY: secret,
+      CUMULUS_KMS_MASTER_KEY: "ab".repeat(32),
       CUMULUS_BOOTSTRAP_TOKEN: secret,
       CUMULUS_SHARE_SECRET: secret,
       CUMULUS_STORAGE_DRIVER: "S3",
@@ -47,7 +47,7 @@ test("main exits 1 when the s3 storage driver is selected without its endpoint, 
     timeout: 20000,
     env: {
       PATH: process.env.PATH,
-      CUMULUS_KMS_MASTER_KEY: secret,
+      CUMULUS_KMS_MASTER_KEY: "ab".repeat(32),
       CUMULUS_BOOTSTRAP_TOKEN: secret,
       CUMULUS_SHARE_SECRET: secret,
       CUMULUS_STORAGE_DRIVER: "s3",
@@ -66,7 +66,7 @@ function runMain(extra) {
     timeout: 20000,
     env: {
       PATH: process.env.PATH,
-      CUMULUS_KMS_MASTER_KEY: secret,
+      CUMULUS_KMS_MASTER_KEY: "ab".repeat(32),
       CUMULUS_BOOTSTRAP_TOKEN: secret,
       CUMULUS_SHARE_SECRET: secret,
       ...extra,
@@ -84,4 +84,11 @@ test("main exits 1 when CUMULUS_AUTH_MODE=supabase has no CUMULUS_SUPABASE_URL",
   const result = runMain({ CUMULUS_AUTH_MODE: "supabase" });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /CUMULUS_SUPABASE_URL is required when CUMULUS_AUTH_MODE=supabase/);
+});
+
+test("main exits 1 with a clear message when CUMULUS_KMS_MASTER_KEY is the wrong size", () => {
+  const result = runMain({ CUMULUS_KMS_MASTER_KEY: "x".repeat(32) });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /CUMULUS_KMS_MASTER_KEY must decode to 32 bytes/);
+  assert.doesNotMatch(result.stderr, /\n\s+at /);
 });

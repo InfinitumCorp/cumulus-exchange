@@ -19,6 +19,14 @@ for (const name of ["CUMULUS_KMS_MASTER_KEY", "CUMULUS_BOOTSTRAP_TOKEN", "CUMULU
     process.exit(1);
   }
 }
+// A 16+ character key can still be the wrong size; fail here with a message, not a stack trace later.
+let masterKey;
+try {
+  masterKey = masterKeyFromEnv(env);
+} catch (error) {
+  console.error(error instanceof Error ? error.message : "invalid CUMULUS_KMS_MASTER_KEY");
+  process.exit(1);
+}
 if (env.CUMULUS_S3_ENDPOINT) assertNotLiveSupabase(env.CUMULUS_S3_ENDPOINT);
 if (env.DATABASE_URL) assertNotLiveSupabase(env.DATABASE_URL);
 
@@ -88,7 +96,7 @@ if (prepared?.warning) log("warn", "geo datasets unavailable", { err: prepared.w
 const geo = prepared?.index ? { enabled: true, index: prepared.index } : null;
 const app = await createServer({
   config,
-  masterKey: masterKeyFromEnv(env),
+  masterKey,
   bootstrapToken: env.CUMULUS_BOOTSTRAP_TOKEN,
   shareSecret: env.CUMULUS_SHARE_SECRET,
   authMode,
