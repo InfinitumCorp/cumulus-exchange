@@ -34,7 +34,7 @@ function httpUrl(value, label, { bare = false } = {}) {
   // credentials, a query or a fragment would silently corrupt every derived URL.
   // An empty query or fragment ("https://h/?", "https://h/#") parses to "" so check the raw text too.
   // A JWKS URL may carry a query, but never credentials or a fragment (fetch drops the fragment silently).
-  if (!bare && (url.username || url.password || url.hash)) {
+  if (!bare && (url.username || url.password || url.hash || String(value).includes("#"))) {
     throw new Error(`${label} must not contain credentials or a fragment: ${value}`);
   }
   if (bare && (url.username || url.password || url.search || url.hash || /[?#]/.test(String(value)))) {

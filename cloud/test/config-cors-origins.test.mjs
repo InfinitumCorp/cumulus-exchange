@@ -60,7 +60,7 @@ test("loadConfig rejects an empty query or fragment marker in base URL and issue
 });
 
 test("JWKS URL rejects credentials and fragments but allows a query", () => {
-  for (const bad of ["https://u:p@id.example.com/certs", "https://id.example.com/certs#k"]) {
+  for (const bad of ["https://u:p@id.example.com/certs", "https://id.example.com/certs#k", "https://id.example.com/certs#"]) {
     assert.throws(() => loadConfig({ CUMULUS_KEYCLOAK_JWKS_URL: bad }), /CUMULUS_KEYCLOAK_JWKS_URL must not contain/);
   }
   assert.equal(loadConfig({ CUMULUS_KEYCLOAK_JWKS_URL: "https://id.example.com/certs?x=1" }).jwksUrl, "https://id.example.com/certs?x=1");
