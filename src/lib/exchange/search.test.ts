@@ -35,6 +35,31 @@ describe("@search in the Exchange search box", () => {
   });
 });
 
+describe("searchFor failure handling and searchAsText", () => {
+  it("returns an error message instead of throwing when the search backend fails", async () => {
+    const throwing = (async (url: string) => {
+      if (url.startsWith("https://api.search.brave.com")) throw new Error("network down");
+      return new Response("", { status: 404 });
+    }) as unknown as typeof fetch;
+    const out = await searchFor(ENV, { text: "@search anything", user: "u_1" }, { fetch: throwing });
+    assert.equal(out.mention, undefined);
+    assert.equal(typeof out.error, "string");
+    assert.ok(out.error);
+  });
+
+  it("renders a reply without an answer or sources", () => {
+    assert.equal(searchAsText({}), "No written answer: here are the sources.");
+    assert.equal(searchAsText({ answer: null, sources: [] }), "No written answer: here are the sources.");
+  });
+
+  it("lists sources under a null answer", () => {
+    assert.equal(
+      searchAsText({ answer: null, sources: [{ n: 1, title: "A", url: "https://a.example/", snippet: "" }, { n: 2, title: "B", url: "https://b.example/", snippet: "" }] }),
+      "No written answer: here are the sources.\n\nSources\n[1] A\n    https://a.example/\n[2] B\n    https://b.example/",
+    );
+  });
+});
+
 describe("search crawler stays on the public internet", () => {
   it("refuses private, loopback, special-use and trailing-dot hosts", () => {
     for (const url of [
