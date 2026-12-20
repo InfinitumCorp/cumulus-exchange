@@ -60,3 +60,12 @@ test("non-finite gauge values render in Prometheus spelling", () => {
   assert.match(out, /^cumulus_shares -Inf$/m);
   assert.match(out, /^cumulus_tenants NaN$/m);
 });
+
+test("non-numeric gauge values render as NaN rather than undefined", () => {
+  const m = createMetrics();
+  m.set("cumulus_objects", undefined);
+  m.set("cumulus_shares", null);
+  const out = m.render();
+  assert.match(out, /^cumulus_objects NaN$/m);
+  assert.match(out, /^cumulus_shares NaN$/m);
+});

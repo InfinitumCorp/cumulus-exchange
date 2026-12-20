@@ -48,7 +48,9 @@ function formatLabels(labels) {
 
 // Prometheus text format spells non-finite samples +Inf, -Inf and NaN; String(Infinity) is
 // rejected by the scraper and fails the whole scrape.
-function formatValue(value) {
+// Non-numeric input (undefined, null, junk strings) would print as "undefined" and break the scrape too.
+function formatValue(raw) {
+  const value = raw === null || raw === undefined || raw === "" ? NaN : Number(raw);
   if (Number.isNaN(value)) return "NaN";
   if (value === Infinity) return "+Inf";
   if (value === -Infinity) return "-Inf";
