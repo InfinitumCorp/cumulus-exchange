@@ -78,6 +78,9 @@ function formatValue(raw) {
   return String(value);
 }
 
+// req.method is client-controlled; unknown tokens would create an unbounded number of series.
+const KNOWN_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
+
 export function createMetrics() {
   /** @type {Map<string, { name: string, labels: Record<string, string>, value: number }>} */
   const counters = new Map();
@@ -113,7 +116,9 @@ export function createMetrics() {
     request(plane, method, code) {
       this.inc("cumulus_http_requests_total", {
         plane,
-        method: String(method || "GET").toUpperCase(),
+        method: KNOWN_METHODS.has(String(method || "GET").toUpperCase())
+          ? String(method || "GET").toUpperCase()
+          : "OTHER",
         code: String(code),
       });
     },

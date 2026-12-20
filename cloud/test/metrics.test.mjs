@@ -125,3 +125,12 @@ test("null labels are treated as no labels instead of throwing", () => {
   assert.match(out, /^cumulus_auth_failures_total 1$/m);
   assert.match(out, /^cumulus_tenants 3$/m);
 });
+
+test("unknown HTTP methods collapse into one OTHER series", () => {
+  const metrics = createMetrics();
+  metrics.request("drive", "FOO", 400);
+  metrics.request("drive", "BAR", 400);
+  const out = metrics.render();
+  assert.match(out, /cumulus_http_requests_total\{code="400",method="OTHER",plane="drive"\} 2/);
+  assert.doesNotMatch(out, /FOO|BAR/);
+});
