@@ -309,3 +309,10 @@ test("single-quoted (repr-style) secret keys in text are masked", () => {
   const out = capture(() => log("info", "x", { t: "{'password': 'hunter2', 'ok': 1}" }));
   assert.equal(out.t, `{'password': "[redacted]", 'ok': 1}`);
 });
+
+test("signature fields are dropped like other credential keys", () => {
+  const out = capture(() => log("info", "x", { signature: "abc", x_amz_signature: "def", ok: 1 }));
+  assert.equal(out.signature, undefined);
+  assert.equal(out.x_amz_signature, undefined);
+  assert.equal(out.ok, 1);
+});
