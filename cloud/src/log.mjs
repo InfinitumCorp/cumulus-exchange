@@ -33,7 +33,7 @@ function isSensitive(key) {
  * `Bearer <token>` and `password=...`-style key/value pairs (query strings, libpq DSNs) in free text. */
 function maskUserinfo(text) {
   return text
-    .replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]*):[^\s/@]*@/gi, "$1:[redacted]@")
+    .replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]*):[^\s/]*@/gi, "$1:[redacted]@")
     .replace(/\b(bearer\s+)[\w.~+/=-]{8,}/gi, "$1[redacted]")
     .replace(/\b((?:[\w-]*(?:password|passwd|pwd|secret|token|api[_-]?key))\s*=\s*)[^\s&;,"']+/gi, "$1[redacted]");
 }

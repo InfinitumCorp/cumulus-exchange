@@ -152,3 +152,9 @@ test("bearer tokens and key=value secrets in text are masked", () => {
   assert.equal(out.hdr, "Bearer [redacted]");
   assert.equal(out.dsn, "host=db password=[redacted] user=app");
 });
+
+test("URL userinfo passwords containing @ are fully masked", () => {
+  const out = capture(() => log("info", "connect postgres://app:p@ss@db:5432/x failed", { dsn: "postgres://app:p@ss@db/x" }));
+  assert.equal(out.msg, "connect postgres://app:[redacted]@db:5432/x failed");
+  assert.equal(out.dsn, "postgres://app:[redacted]@db/x");
+});
