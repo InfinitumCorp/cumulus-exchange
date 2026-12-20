@@ -122,3 +122,8 @@ test("proxy-authorization, passphrase, passwd and cookie-suffixed fields are dro
   );
   assert.deepEqual(Object.keys(out).filter((k) => !["ts", "level", "msg", "service"].includes(k)), ["kept"]);
 });
+
+test("secret-key and access-key suffixed fields are dropped", () => {
+  const out = capture(() => log("info", "req", { secret_key: "s", aws_access_key: "a", "x-secret-key": "k", kept: "yes" }));
+  assert.deepEqual(Object.keys(out).filter((k) => !["ts", "level", "msg", "service"].includes(k)), ["kept"]);
+});
