@@ -55,3 +55,36 @@ test("proposed hosts are matched exactly, not as substrings", () => {
     /refusing proposed host id\.cumuluscloud\.app/,
   );
 });
+
+test("a wildcard cumuluscloud.app origin is refused, wherever it comes from", () => {
+  const base = { previewHosts: [], localOrigins: [] as string[] };
+  assert.throws(() => buildTrustedOrigins({ ...base, explicitBaseURL: "https://*.cumuluscloud.app" }), /wildcard/);
+  assert.throws(() => buildTrustedOrigins({ ...base, localOrigins: ["https://*.cumuluscloud.app"] }), /wildcard/);
+  assert.doesNotThrow(() => buildTrustedOrigins({ explicitBaseURL: "https://app.example", previewHosts: [], localOrigins: [] }));
+});
+
+test("a proposed host is refused with a port, path or upper case, and not for a longer name", () => {
+  const refuse = (origin: string) =>
+    assert.throws(() => buildTrustedOrigins({ explicitBaseURL: origin, previewHosts: [], localOrigins: [] }), /refusing proposed host/, origin);
+  refuse("https://mail.cumuluscloud.app:8443");
+  refuse("https://MAIL.cumuluscloud.app/path");
+  refuse("http://cloud.cumuluscloud.app?x=1");
+  assert.doesNotThrow(() => buildTrustedOrigins({ explicitBaseURL: "https://mail.cumuluscloud.app.example", previewHosts: [], localOrigins: [] }));
+});
+
+test("origins are trimmed, de-duplicated and blanks dropped; preview hosts expand to three forms", () => {
+  const origins = buildTrustedOrigins({
+    previewHosts: ["*.grok-sandbox.com"],
+    localOrigins: ["  http://localhost:8080 ", "http://localhost:8080", "  ", CANONICAL_ORIGIN],
+  });
+  assert.equal(origins.filter((o) => o === "http://localhost:8080").length, 1);
+  assert.equal(origins.filter((o) => o === CANONICAL_ORIGIN).length, 1);
+  assert.equal(origins.includes(""), false);
+  for (const form of ["*.grok-sandbox.com", "https://*.grok-sandbox.com", "http://*.grok-sandbox.com"]) {
+    assert.equal(origins.includes(form), true, form);
+  }
+  // An explicit base URL replaces the preview wildcards.
+  const explicit = buildTrustedOrigins({ explicitBaseURL: "https://app.example", previewHosts: ["*.grok-sandbox.com"], localOrigins: [] });
+  assert.equal(explicit.some((o) => o.includes("grok-sandbox")), false);
+  assert.equal(explicit[0], "https://app.example");
+});
