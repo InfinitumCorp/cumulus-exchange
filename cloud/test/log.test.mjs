@@ -316,3 +316,8 @@ test("signature fields are dropped like other credential keys", () => {
   assert.equal(out.x_amz_signature, undefined);
   assert.equal(out.ok, 1);
 });
+
+test("quoted signature/pw keys in JSON-looking text are masked", () => {
+  const out = capture(() => log("info", "x", { t: '{"signature": "abc", "pw": "p1", "ok": 1}' }));
+  assert.equal(out.t, '{"signature": "[redacted]", "pw": "[redacted]", "ok": 1}');
+});
