@@ -116,3 +116,12 @@ test("metric names that collide after sanitizing share one HELP/TYPE block and s
   assert.equal(out.match(/^# TYPE bad_name_total /gm).length, 1);
   assert.equal(out.match(/^bad_name_total 1$/gm).length, 1);
 });
+
+test("null labels are treated as no labels instead of throwing", () => {
+  const m = createMetrics();
+  m.inc("cumulus_auth_failures_total", null);
+  m.set("cumulus_tenants", 3, null);
+  const out = m.render();
+  assert.match(out, /^cumulus_auth_failures_total 1$/m);
+  assert.match(out, /^cumulus_tenants 3$/m);
+});
