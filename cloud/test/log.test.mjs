@@ -253,3 +253,9 @@ test("a non-string msg is scrubbed rather than logged raw", () => {
   assert.equal("password" in out.msg, false);
   assert.equal(out.msg.note, "postgres://u:[redacted]@h/db");
 });
+
+test("fields ending in credentials/jwt/sessionid/bearer are dropped", () => {
+  const out = capture(() => log("info", "x", { dbCredentials: "a", id_jwt: "b", x_session_id: "c", authBearer: "d", ok: 1 }));
+  assert.deepEqual(Object.keys(out).filter((k) => ["dbCredentials", "id_jwt", "x_session_id", "authBearer"].includes(k)), []);
+  assert.equal(out.ok, 1);
+});
