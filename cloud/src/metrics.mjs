@@ -72,6 +72,8 @@ export function createMetrics() {
 
   return {
     inc(name, labels = {}, by = 1) {
+      // Counters are monotonic: a NaN or negative increment would poison the series permanently.
+      if (typeof by !== "number" || !Number.isFinite(by) || by < 0) return;
       const key = seriesKey(name, labels);
       const current = counters.get(key);
       counters.set(key, { name, labels, value: (current?.value ?? 0) + by });

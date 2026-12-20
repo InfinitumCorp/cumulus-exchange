@@ -69,3 +69,12 @@ test("non-numeric gauge values render as NaN rather than undefined", () => {
   assert.match(out, /^cumulus_objects NaN$/m);
   assert.match(out, /^cumulus_shares NaN$/m);
 });
+
+test("counters ignore NaN, infinite, negative and non-numeric increments", () => {
+  const m = createMetrics();
+  m.inc("cumulus_auth_failures_total", {}, 2);
+  for (const bad of [NaN, Infinity, -1, "3", null]) {
+    m.inc("cumulus_auth_failures_total", {}, bad);
+  }
+  assert.match(m.render(), /^cumulus_auth_failures_total 2$/m);
+});
