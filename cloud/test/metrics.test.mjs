@@ -151,3 +151,11 @@ test("undefined and null label values are dropped rather than rendered as text",
   assert.match(out, /^cumulus_quota_denied_total\{plane="drive"\} 1$/m);
   assert.doesNotMatch(out, /undefined|null/);
 });
+
+test("request() with a missing plane or status code uses a stable placeholder", () => {
+  const m = createMetrics();
+  m.request(undefined, "GET", undefined);
+  const out = m.render();
+  assert.match(out, /^cumulus_http_requests_total\{code="unknown",method="GET",plane="unknown"\} 1$/m);
+  assert.doesNotMatch(out, /undefined/);
+});

@@ -122,11 +122,11 @@ export function createMetrics() {
     },
     request(plane, method, code) {
       this.inc("cumulus_http_requests_total", {
-        plane,
+        plane: plane ?? "unknown",
         method: KNOWN_METHODS.has(String(method || "GET").toUpperCase())
           ? String(method || "GET").toUpperCase()
           : "OTHER",
-        code: String(code),
+        code: code === undefined || code === null ? "unknown" : String(code),
       });
     },
     render() {
