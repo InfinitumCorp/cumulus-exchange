@@ -230,3 +230,8 @@ test("colon-style password/passphrase pairs in text are masked", () => {
   assert.equal(out.b, "Passphrase: [redacted] end");
   assert.equal(out.c, "password policy: strong");
 });
+
+test("pw= and passphrase= pairs in text are masked", () => {
+  const out = capture(() => log("info", "x", { kv: "pw=hunter2 passphrase=abc&ok=1 pwn=keep" }));
+  assert.equal(out.kv, "pw=[redacted] passphrase=[redacted]&ok=1 pwn=keep");
+});
