@@ -60,8 +60,10 @@ export function loadConfig(env = process.env) {
   const audience = env.CUMULUS_KEYCLOAK_AUDIENCE || `https://${idHost}`;
   const jwksUrl = env.CUMULUS_KEYCLOAK_JWKS_URL || `${issuer}/protocol/openid-connect/certs`;
   const publicBaseUrl = (env.CUMULUS_PUBLIC_BASE_URL || `https://${driveHost}`).replace(/\/+$/, "");
-  const corsOrigins = env.CUMULUS_CORS_ORIGINS
-    ? env.CUMULUS_CORS_ORIGINS.split(",").map((item) => exactOrigin(item))
+  const corsOrigins = env.CUMULUS_CORS_ORIGINS?.split(",").some((item) => item.trim())
+    ? env.CUMULUS_CORS_ORIGINS.split(",")
+        .filter((item) => item.trim())
+        .map((item) => exactOrigin(item))
     : [
         exactOrigin(`https://${idHost}`),
         exactOrigin(`https://${driveHost}`),
