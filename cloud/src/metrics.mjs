@@ -119,18 +119,24 @@ export function createMetrics() {
       const lines = [];
       const groups = new Map();
       const push = (sample) => {
-        if (!groups.has(sample.name)) groups.set(sample.name, []);
-        groups.get(sample.name).push(sample);
+        // Group by the sanitized name: two raw names can collapse to one, and a repeated
+        // HELP/TYPE block for the same metric fails the scrape.
+        const name = safeMetricName(sample.name);
+        if (!groups.has(name)) groups.set(name, { rawName: sample.name, samples: [] });
+        groups.get(name).samples.push(sample);
       };
       for (const sample of gauges.values()) push(sample);
       for (const sample of counters.values()) push(sample);
-      for (const [rawName, samples] of groups) {
-        const name = safeMetricName(rawName);
+      for (const [name, { rawName, samples }] of groups) {
         const kind = name.endsWith("_total") ? "counter" : "gauge";
         lines.push(`# HELP ${name} ${HELP[rawName] ?? name}`);
         lines.push(`# TYPE ${name} ${kind}`);
+        const seen = new Set();
         for (const sample of samples) {
-          lines.push(`${name}${formatLabels(sample.labels)} ${formatValue(sample.value)}`);
+          const labels = formatLabels(sample.labels);
+          if (seen.has(labels)) continue; // duplicate series after sanitizing; first wins
+          seen.add(labels);
+          lines.push(`${name}${labels} ${formatValue(sample.value)}`);
         }
       }
       return `${lines.join("\n")}\n`;

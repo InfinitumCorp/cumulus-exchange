@@ -107,3 +107,12 @@ test("metric names invalid for Prometheus are sanitized at render", () => {
   assert.match(out, /^bad_metric_total 1$/m);
   assert.match(out, /^# TYPE bad_metric_total counter$/m);
 });
+
+test("metric names that collide after sanitizing share one HELP/TYPE block and series", () => {
+  const m = createMetrics();
+  m.inc("bad-name_total");
+  m.inc("bad.name_total");
+  const out = m.render();
+  assert.equal(out.match(/^# TYPE bad_name_total /gm).length, 1);
+  assert.equal(out.match(/^bad_name_total 1$/gm).length, 1);
+});
