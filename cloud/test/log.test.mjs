@@ -247,3 +247,9 @@ test("fields ending in pw/pwd are dropped", () => {
   assert.deepEqual(Object.keys(out).filter((k) => ["db_pw", "adminPwd", "dbPW"].includes(k)), []);
   assert.equal(out.ok, 1);
 });
+
+test("a non-string msg is scrubbed rather than logged raw", () => {
+  const out = capture(() => log("info", { password: "hunter2", note: "postgres://u:pw@h/db" }));
+  assert.equal("password" in out.msg, false);
+  assert.equal(out.msg.note, "postgres://u:[redacted]@h/db");
+});

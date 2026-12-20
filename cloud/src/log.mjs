@@ -80,7 +80,7 @@ function scrub(value, depth = 0) {
  */
 export function log(level, msg, fields = {}) {
   // Reserved keys go last so a caller field named `level`, `msg` or `ts` cannot overwrite them.
-  const reserved = { ts: new Date().toISOString(), level, msg: typeof msg === "string" ? maskUserinfo(msg) : msg, service: "cumulus-cloud" };
+  const reserved = { ts: new Date().toISOString(), level, msg: typeof msg === "string" ? maskUserinfo(msg) : scrub(msg), service: "cumulus-cloud" };
   let line;
   try {
     line = JSON.stringify({ ...scrub(fields), ...reserved });
