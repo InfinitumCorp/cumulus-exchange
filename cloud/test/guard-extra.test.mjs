@@ -9,6 +9,11 @@ test("assertNotLiveSupabase refuses by default, matches case-insensitively, igno
   assert.doesNotThrow(() => assertNotLiveSupabase("http://127.0.0.1:9000", {}));
 });
 
+test("assertNotLiveSupabase sees through percent-encoded and fullwidth host spellings", () => {
+  assert.throws(() => assertNotLiveSupabase("https://x.supabase%2Eco", {}), /Refusing live Supabase/);
+  assert.throws(() => assertNotLiveSupabase("https://x.\uff53upabase.co", {}), /Refusing live Supabase/);
+});
+
 test("assertNotLiveSupabase only honours the exact override phrase", () => {
   const url = "https://x.supabase.co";
   assert.throws(() => assertNotLiveSupabase(url, { CUMULUS_ALLOW_SUPABASE: "1" }));

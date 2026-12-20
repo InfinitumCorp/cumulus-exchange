@@ -9,8 +9,16 @@ const DENY = ["supabase.co", "supabase.com", SUPABASE_PROJECT.ref, "pooler.supab
  * @param {NodeJS.ProcessEnv} [env]
  */
 export function assertNotLiveSupabase(value, env = process.env) {
-  const text = String(value ?? "").toLowerCase();
-  const hit = DENY.find((needle) => text.includes(needle));
+  const raw = String(value ?? "").toLowerCase();
+  // The URL parser decodes "supabase%2Eco" and folds fullwidth letters, so the normalized host
+  // is checked as well as the raw text; otherwise those spellings reach the live project.
+  let host = "";
+  try {
+    host = new URL(raw).hostname;
+  } catch {
+    // Not a URL (a bare host or connection string): the raw text check still applies.
+  }
+  const hit = DENY.find((needle) => raw.includes(needle) || host.includes(needle));
   if (!hit) return;
   const allow = env.CUMULUS_ALLOW_SUPABASE === "I-understand-this-touches-prod";
   if (!allow) {
