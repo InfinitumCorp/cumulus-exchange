@@ -22,7 +22,10 @@ export function sharePasswordMatches(password, stored) {
   if (parts.length !== 6 || parts[0] !== "scrypt") return false;
   const salt = Buffer.from(parts[4], "base64url");
   const expected = Buffer.from(parts[5], "base64url");
-  const key = scryptSync(password, salt, 32, { N: Number(parts[1]), r: Number(parts[2]), p: Number(parts[3]) });
+  // Only the parameters hashSharePassword writes are accepted: a corrupt or tampered record must
+  // not throw (a 500) or request an arbitrarily expensive scrypt.
+  if (parts[1] !== "16384" || parts[2] !== "8" || parts[3] !== "1" || salt.length === 0) return false;
+  const key = scryptSync(password, salt, 32, { N: 16384, r: 8, p: 1 });
   if (expected.length !== key.length) return false;
   return timingSafeEqual(expected, key);
 }
