@@ -32,7 +32,8 @@ function httpUrl(value, label, { bare = false } = {}) {
   }
   // Base URLs and issuers are concatenated with paths and compared as strings, so
   // credentials, a query or a fragment would silently corrupt every derived URL.
-  if (bare && (url.username || url.password || url.search || url.hash)) {
+  // An empty query or fragment ("https://h/?", "https://h/#") parses to "" so check the raw text too.
+  if (bare && (url.username || url.password || url.search || url.hash || /[?#]/.test(String(value)))) {
     throw new Error(`${label} must not contain credentials, a query or a fragment: ${value}`);
   }
 }

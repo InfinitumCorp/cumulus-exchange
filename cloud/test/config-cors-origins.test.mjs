@@ -50,3 +50,11 @@ test("base URL and issuers reject credentials, query strings and fragments", () 
   }
   assert.equal(loadConfig({ CUMULUS_PUBLIC_BASE_URL: "https://h.example.com/base/" }).publicBaseUrl, "https://h.example.com/base");
 });
+
+test("loadConfig rejects an empty query or fragment marker in base URL and issuers", () => {
+  for (const key of ["CUMULUS_PUBLIC_BASE_URL", "CUMULUS_KEYCLOAK_ISSUER", "CID_ISSUER"]) {
+    for (const suffix of ["?", "#"]) {
+      assert.throws(() => loadConfig({ [key]: `https://example.com/x${suffix}` }), /must not contain/);
+    }
+  }
+});
