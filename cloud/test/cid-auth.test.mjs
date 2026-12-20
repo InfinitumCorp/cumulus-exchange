@@ -141,3 +141,18 @@ test("an unset or short bootstrap token never authenticates", async () => {
   );
   assert.equal(ok.kind, "bootstrap");
 });
+
+test("authenticate accepts the bearer scheme in any letter case", async () => {
+  const verifier = async () => ({ cid: "cid_abc", purposes: [] });
+  for (const scheme of ["bearer", "BEARER", "Bearer"]) {
+    const ok = await authenticate(
+      { headers: { authorization: `${scheme} bootstrap-token-value` } },
+      { verifier, bootstrapToken: "bootstrap-token-value", allowBootstrap: true },
+    );
+    assert.equal(ok.kind, "bootstrap");
+  }
+  await assert.rejects(
+    authenticate({ headers: { authorization: "Basic abc" } }, { verifier, allowBootstrap: false }),
+    (error) => error.status === 401,
+  );
+});

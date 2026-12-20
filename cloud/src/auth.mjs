@@ -208,7 +208,8 @@ export function createKeycloakVerifier({ issuer, audience, jwks, jwksUrl }) {
 
 export async function authenticate(req, { verifier, bootstrapToken, allowBootstrap }) {
   const header = headerValue(req.headers, "authorization");
-  if (!header || !header.startsWith("Bearer ")) {
+  // The auth scheme is case-insensitive (RFC 7235), so "bearer <token>" is as valid as "Bearer <token>".
+  if (typeof header !== "string" || !/^bearer /i.test(header)) {
     throw new HttpError(401, "AccessDenied", "Missing bearer token");
   }
   const token = header.slice("Bearer ".length).trim();
