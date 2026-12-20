@@ -138,3 +138,8 @@ test("passwords embedded in URL userinfo are masked in string values", () => {
   assert.equal(out.dsn, "postgres://app:[redacted]@db:5432/x");
   assert.equal(out.note, "see https://example.com/a");
 });
+
+test("passwords embedded in URL userinfo are masked in the message itself", () => {
+  const out = capture(() => log("info", "connect failed postgres://app:s3cr3t@db:5432/x"));
+  assert.equal(out.msg, "connect failed postgres://app:[redacted]@db:5432/x");
+});

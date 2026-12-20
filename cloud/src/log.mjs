@@ -29,11 +29,15 @@ function isSensitive(key) {
   return REDACT.has(name) || REDACT_SUFFIX.some((suffix) => name.endsWith(suffix));
 }
 
+/** Connection strings and URLs may embed a password (`postgres://user:pw@host`); mask it. */
+function maskUserinfo(text) {
+  return text.replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]*):[^\s/@]*@/gi, "$1:[redacted]@");
+}
+
 /** Drops sensitive keys (also inside nested plain objects/arrays) and truncates long strings. */
 function scrub(value, depth = 0) {
   if (typeof value === "string") {
-    // Connection strings and URLs may embed a password (`postgres://user:pw@host`); mask it before truncating.
-    const masked = value.replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]*):[^\s/@]*@/gi, "$1:[redacted]@");
+    const masked = maskUserinfo(value);
     return masked.length > 500 ? `${masked.slice(0, 500)}…` : masked;
   }
   if (value === null || typeof value !== "object") return value;
@@ -64,7 +68,7 @@ function scrub(value, depth = 0) {
  */
 export function log(level, msg, fields = {}) {
   // Reserved keys go last so a caller field named `level`, `msg` or `ts` cannot overwrite them.
-  const reserved = { ts: new Date().toISOString(), level, msg, service: "cumulus-cloud" };
+  const reserved = { ts: new Date().toISOString(), level, msg: typeof msg === "string" ? maskUserinfo(msg) : msg, service: "cumulus-cloud" };
   let line;
   try {
     line = JSON.stringify({ ...scrub(fields), ...reserved });
