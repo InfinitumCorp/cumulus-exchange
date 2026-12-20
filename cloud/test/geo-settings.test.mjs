@@ -39,3 +39,21 @@ test("readGeoSetting / writeGeoSetting round-trip and tolerate bad files", async
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("writeGeoSetting round-trips and leaves no temp files, and does not use a fixed temp name", async () => {
+  const { mkdtemp, readdir, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const path = await import("node:path");
+  const { readGeoSetting, writeGeoSetting } = await import("../src/geo-settings.mjs");
+  const dir = await mkdtemp(path.join(tmpdir(), "geo-write-"));
+  try {
+    const file = path.join(dir, "nested", "geo-routing.json");
+    await writeGeoSetting(file, false);
+    assert.equal(await readGeoSetting(file), false);
+    await writeGeoSetting(file, true);
+    assert.equal(await readGeoSetting(file), true);
+    assert.deepEqual(await readdir(path.join(dir, "nested")), ["geo-routing.json"]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

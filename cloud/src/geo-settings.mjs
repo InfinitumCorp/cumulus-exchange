@@ -1,7 +1,7 @@
 // @ts-check
 
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import path from "node:path";
+import { readFile } from "node:fs/promises";
+import { atomicWrite } from "./atomic.mjs";
 import { isGeoEnabled } from "../../src/lib/geo/hook.mjs";
 
 /**
@@ -62,8 +62,7 @@ export async function readGeoSetting(file) {
  * @param {boolean} enabled
  */
 export async function writeGeoSetting(file, enabled) {
-  await mkdir(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp`;
-  await writeFile(tmp, `${JSON.stringify({ geoRouting: enabled === true })}\n`);
-  await rename(tmp, file);
+  // atomicWrite uses a unique temp name, fsyncs, and cleans up on failure; a fixed "<file>.tmp"
+  // would collide between concurrent writers and leak on error.
+  await atomicWrite(file, `${JSON.stringify({ geoRouting: enabled === true })}\n`);
 }
