@@ -181,3 +181,9 @@ test("bare JWTs in text are masked", () => {
   assert.equal(out.msg, "verify failed for [redacted-jwt]");
   assert.equal(out.note, "t=[redacted-jwt]");
 });
+
+test("Cookie and Set-Cookie header text is masked", () => {
+  const out = capture(() => log("info", "x", { hdr: "Cookie: sid=abc123; theme=dark", res: "Set-Cookie: sid=abc123; HttpOnly" }));
+  assert.equal(out.hdr, "Cookie: [redacted]");
+  assert.equal(out.res, "Set-Cookie: [redacted]");
+});
