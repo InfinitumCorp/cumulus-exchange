@@ -49,3 +49,14 @@ test("label sets that differ only by separator characters stay distinct series",
   const rows = m.render().split("\n").filter((row) => row.startsWith("cumulus_http_requests_total{"));
   assert.equal(rows.length, 2);
 });
+
+test("non-finite gauge values render in Prometheus spelling", () => {
+  const m = createMetrics();
+  m.set("cumulus_objects", Infinity);
+  m.set("cumulus_shares", -Infinity);
+  m.set("cumulus_tenants", NaN);
+  const out = m.render();
+  assert.match(out, /^cumulus_objects \+Inf$/m);
+  assert.match(out, /^cumulus_shares -Inf$/m);
+  assert.match(out, /^cumulus_tenants NaN$/m);
+});

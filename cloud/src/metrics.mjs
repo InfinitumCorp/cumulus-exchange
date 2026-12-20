@@ -46,6 +46,15 @@ function formatLabels(labels) {
   return `{${names.map((name) => `${name}="${escapeLabel(labels[name])}"`).join(",")}}`;
 }
 
+// Prometheus text format spells non-finite samples +Inf, -Inf and NaN; String(Infinity) is
+// rejected by the scraper and fails the whole scrape.
+function formatValue(value) {
+  if (Number.isNaN(value)) return "NaN";
+  if (value === Infinity) return "+Inf";
+  if (value === -Infinity) return "-Inf";
+  return String(value);
+}
+
 export function createMetrics() {
   /** @type {Map<string, { name: string, labels: Record<string, string>, value: number }>} */
   const counters = new Map();
@@ -95,7 +104,7 @@ export function createMetrics() {
         lines.push(`# HELP ${name} ${HELP[name] ?? name}`);
         lines.push(`# TYPE ${name} ${kind}`);
         for (const sample of samples) {
-          lines.push(`${name}${formatLabels(sample.labels)} ${sample.value}`);
+          lines.push(`${name}${formatLabels(sample.labels)} ${formatValue(sample.value)}`);
         }
       }
       return `${lines.join("\n")}\n`;
