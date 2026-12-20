@@ -43,3 +43,12 @@ test("names that merely contain token but do not end in it are kept", () => {
   assert.equal(out.tokenCount, 3);
   assert.equal(out.status, 200);
 });
+
+test("caller fields cannot overwrite the reserved log keys", () => {
+  const out = capture(() => log("info", "real", { level: "debug", msg: "spoof", service: "x", ts: "t", extra: 1 }));
+  assert.equal(out.level, "info");
+  assert.equal(out.msg, "real");
+  assert.equal(out.service, "cumulus-cloud");
+  assert.notEqual(out.ts, "t");
+  assert.equal(out.extra, 1);
+});

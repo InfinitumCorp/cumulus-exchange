@@ -44,11 +44,12 @@ function scrub(value, depth = 0) {
 export function log(level, msg, fields = {}) {
   const safe = scrub(fields);
   const line = JSON.stringify({
+    ...safe,
+    // Reserved keys go last so a caller field named `level`, `msg` or `ts` cannot overwrite them.
     ts: new Date().toISOString(),
     level,
     msg,
     service: "cumulus-cloud",
-    ...safe,
   });
   if (level === "error") console.error(line);
   else console.log(line);
