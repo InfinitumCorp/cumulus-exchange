@@ -92,3 +92,22 @@ test("main exits 1 with a clear message when CUMULUS_KMS_MASTER_KEY is the wrong
   assert.match(result.stderr, /CUMULUS_KMS_MASTER_KEY must decode to 32 bytes/);
   assert.doesNotMatch(result.stderr, /\n\s+at /);
 });
+
+test("main exits 1 with a clear message, not a stack trace, when DATABASE_URL targets live Supabase", () => {
+  const secret = "x".repeat(32);
+  const result = spawnSync(process.execPath, ["src/main.mjs"], {
+    cwd: new URL("..", import.meta.url),
+    encoding: "utf8",
+    timeout: 20000,
+    env: {
+      PATH: process.env.PATH,
+      CUMULUS_KMS_MASTER_KEY: "ab".repeat(32),
+      CUMULUS_BOOTSTRAP_TOKEN: secret,
+      CUMULUS_SHARE_SECRET: secret,
+      DATABASE_URL: "postgres://u:p@db.example.supabase.co:5432/postgres",
+    },
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Refusing live Supabase target/);
+  assert.doesNotMatch(result.stderr, /\n\s+at /);
+});

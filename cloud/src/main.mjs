@@ -27,8 +27,17 @@ try {
   console.error(error instanceof Error ? error.message : "invalid CUMULUS_KMS_MASTER_KEY");
   process.exit(1);
 }
-if (env.CUMULUS_S3_ENDPOINT) assertNotLiveSupabase(env.CUMULUS_S3_ENDPOINT);
-if (env.DATABASE_URL) assertNotLiveSupabase(env.DATABASE_URL);
+// Refusing the live project is a configuration error: say so and exit 1, with no stack trace.
+function refuseLiveSupabase(value) {
+  try {
+    assertNotLiveSupabase(value);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : "Refusing live Supabase target");
+    process.exit(1);
+  }
+}
+if (env.CUMULUS_S3_ENDPOINT) refuseLiveSupabase(env.CUMULUS_S3_ENDPOINT);
+if (env.DATABASE_URL) refuseLiveSupabase(env.DATABASE_URL);
 
 let config;
 try {
@@ -76,7 +85,7 @@ if (authMode === "supabase") {
     console.error("CUMULUS_SUPABASE_URL is required when CUMULUS_AUTH_MODE=supabase.");
     process.exit(1);
   }
-  assertNotLiveSupabase(env.CUMULUS_SUPABASE_URL);
+  refuseLiveSupabase(env.CUMULUS_SUPABASE_URL);
 }
 const supabaseUrl = env.CUMULUS_SUPABASE_URL?.replace(/\/+$/, "");
 const dataDir = path.resolve(env.CUMULUS_DATA_DIR || "cloud/var");
