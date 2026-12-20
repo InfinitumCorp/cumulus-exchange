@@ -12,3 +12,11 @@ test("CUMULUS_CORS_ORIGINS still rejects wildcards and paths", () => {
   assert.throws(() => loadConfig({ CUMULUS_CORS_ORIGINS: "https://*.example.com" }));
   assert.throws(() => loadConfig({ CUMULUS_CORS_ORIGINS: "https://a.example.com/x" }));
 });
+
+test("whitespace-only host and issuer env values count as unset", () => {
+  const cfg = loadConfig({ CUMULUS_ROOT_DOMAIN: "  ", CUMULUS_ID_HOST: " ", CID_ISSUER: "  ", CUMULUS_PUBLIC_BASE_URL: " " });
+  assert.equal(cfg.rootDomain, "cumuluscloud.app");
+  assert.equal(cfg.idHost, "id.cumuluscloud.app");
+  assert.equal(cfg.cidIssuer, "https://id.cumuluscloud.app/realms/cumulus");
+  assert.equal(cfg.publicBaseUrl, "https://drive.cumuluscloud.app");
+});

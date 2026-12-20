@@ -43,7 +43,17 @@ function exactOrigin(value) {
 /**
  * @param {NodeJS.ProcessEnv} [env]
  */
-export function loadConfig(env = process.env) {
+/** Trimmed env value, or undefined when unset or blank. */
+function pick(env, key) {
+  const value = env[key]?.trim();
+  return value || undefined;
+}
+
+export function loadConfig(rawEnv = process.env) {
+  const env = {};
+  for (const key of ["CUMULUS_ROOT_DOMAIN","CUMULUS_ID_HOST","CUMULUS_CLOUD_HOST","CUMULUS_DRIVE_HOST","CUMULUS_MAIL_HOST","CID_ISSUER","CUMULUS_KEYCLOAK_ISSUER","CUMULUS_KEYCLOAK_AUDIENCE","CUMULUS_KEYCLOAK_JWKS_URL","CUMULUS_PUBLIC_BASE_URL"]) env[key] = pick(rawEnv, key);
+  env.CID_AUDIENCES = rawEnv.CID_AUDIENCES;
+  env.CUMULUS_CORS_ORIGINS = rawEnv.CUMULUS_CORS_ORIGINS;
   const rootDomain = hostname(env.CUMULUS_ROOT_DOMAIN || DEFAULT_ROOT_DOMAIN, "CUMULUS_ROOT_DOMAIN");
   const idHost = hostname(env.CUMULUS_ID_HOST || `id.${rootDomain}`, "CUMULUS_ID_HOST");
   const cloudHost = hostname(env.CUMULUS_CLOUD_HOST || `cloud.${rootDomain}`, "CUMULUS_CLOUD_HOST");
@@ -86,7 +96,7 @@ export function loadConfig(env = process.env) {
     publicBaseUrl,
     corsOrigins,
     mailAddressDomain: rootDomain,
-    geoEnabled: isGeoEnabled(env),
+    geoEnabled: isGeoEnabled(rawEnv),
   };
 }
 
