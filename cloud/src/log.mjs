@@ -33,7 +33,7 @@ function isSensitive(key) {
 /** Connection strings and URLs may embed a password (`postgres://user:pw@host`); mask it. Also masks
  * `Bearer <token>` and `password=...`-style key/value pairs (query strings, libpq DSNs) in free text. */
 function maskUserinfo(text) {
-  return text
+  return maskQuotedSecrets(text
     .replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]*):(?!\d+(?:\/|$|\s))[^\s]*@/gi, "$1:[redacted]@")
     .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, "[redacted-private-key]")
     .replace(/\beyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]*/g, "[redacted-jwt]")
@@ -43,7 +43,44 @@ function maskUserinfo(text) {
     .replace(/\b((?:bearer|basic)\s+)[\w.~+/=-]{8,}/gi, "$1[redacted]")
     .replace(/\b((?:[\w-]*(?:password|passwd|pwd|pw|passphrase|secret|token|signature|credential|authorization|jwt|session[_-]?id|api[_-]?key|access[_-]?key|secret[_-]?key|cookie|private[_-]?key|bearer|auth))\s*=\s*)(?:"[^"]*"|'[^']*'|[^\s&;,"']+)/gi, "$1[redacted]")
     .replace(/\b((?:[\w-]*(?:password|passwd|pwd|pw|passphrase|secret|token|signature|bearer|api[_-]?key|access[_-]?key|secret[_-]?key|private[_-]?key|session[_-]?id|jwt|auth|credentials?))\s*:\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, "$1[redacted]")
-    .replace(/(["'][\w-]*(?:password|passwd|pwd|pw|passphrase|signature|secret|token|api[_-]?key|access[_-]?key|secret[_-]?key|bearer|authorization|cookie|private[_-]?key|credentials?|auth|jwt|session[_-]?id)["']\s*:\s*)(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|-?\d[\w.+-]*|null|true|false|\[[^\]]*\]|\{[^{}]*\})/gi, '$1"[redacted]"');
+  );
+}
+
+const QUOTED_SECRET_KEY = /(["'][\w-]*(?:password|passwd|pwd|pw|passphrase|signature|secret|token|api[_-]?key|access[_-]?key|secret[_-]?key|bearer|authorization|cookie|private[_-]?key|credentials?|auth|jwt|session[_-]?id)["']\s*:\s*)/gi;
+const SCALAR_VALUE = /(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|-?\d[\w.+-]*|null|true|false)/y;
+
+/** End index of the balanced `[...]`/`{...}` value starting at `start` (strings respected), or -1. */
+function balancedEnd(text, start) {
+  let depth = 0;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"' || ch === "'") {
+      for (i++; i < text.length && text[i] !== ch; i++) if (text[i] === "\\") i++;
+    } else if (ch === "[" || ch === "{") depth++;
+    else if ((ch === "]" || ch === "}") && --depth === 0) return i + 1;
+  }
+  return -1;
+}
+
+/** Masks the value (scalar, array or object, however nested) of quoted secret keys in JSON-looking text. */
+function maskQuotedSecrets(text) {
+  let out = "";
+  let last = 0;
+  QUOTED_SECRET_KEY.lastIndex = 0;
+  for (let m; (m = QUOTED_SECRET_KEY.exec(text)); ) {
+    const start = m.index + m[0].length;
+    let end = -1;
+    if (text[start] === "[" || text[start] === "{") end = balancedEnd(text, start);
+    else {
+      SCALAR_VALUE.lastIndex = start;
+      if (SCALAR_VALUE.test(text)) end = SCALAR_VALUE.lastIndex;
+    }
+    if (end < 0) continue;
+    out += `${text.slice(last, start)}"[redacted]"`;
+    last = end;
+    QUOTED_SECRET_KEY.lastIndex = end;
+  }
+  return out + text.slice(last);
 }
 
 /** Drops sensitive keys (also inside nested plain objects/arrays) and truncates long strings. */

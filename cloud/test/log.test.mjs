@@ -333,3 +333,8 @@ test("quoted secret keys with null/boolean/array/flat-object values in JSON-look
   const out = capture(() => log("info", "x", { t: '{"password":null,"token":true,"secret":["a","b"],"auth":{"k":1},"ok":null}' }));
   assert.equal(out.t, '{"password":"[redacted]","token":"[redacted]","secret":"[redacted]","auth":"[redacted]","ok":null}');
 });
+
+test("quoted secret keys with deeply nested object/array values are fully masked", () => {
+  const out = capture(() => log("info", "x", { t: '{"auth":{"k":{"a":"S1"}},"secret":[["S2"],{"b":"]"}],"ok":1}' }));
+  assert.equal(out.t, '{"auth":"[redacted]","secret":"[redacted]","ok":1}');
+});
