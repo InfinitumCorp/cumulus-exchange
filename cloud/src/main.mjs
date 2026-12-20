@@ -44,6 +44,12 @@ try {
   console.error(error instanceof Error ? error.message : "invalid CUMULUS_KEYCLOAK_JWKS_JSON");
   process.exit(1);
 }
+// Any value other than "s3" silently selects the filesystem driver, so a typo would store blobs on local disk.
+const storageDriver = env.CUMULUS_STORAGE_DRIVER || "filesystem";
+if (!["filesystem", "s3"].includes(storageDriver)) {
+  console.error(`Unknown CUMULUS_STORAGE_DRIVER ${storageDriver}. Use filesystem or s3.`);
+  process.exit(1);
+}
 // People sign in with Cumulus ID. "keycloak" and "supabase" remain for deployments that opt in.
 const authMode = env.CUMULUS_AUTH_MODE || "cid";
 if (!["cid", "keycloak", "supabase"].includes(authMode)) {
@@ -91,7 +97,7 @@ const app = await createServer({
   databaseUrl: env.DATABASE_URL,
   sqlitePath: env.DATABASE_URL ? undefined : path.join(dataDir, "drive.sqlite"),
   blobsDir: path.join(dataDir, "blobs"),
-  storageDriver: env.CUMULUS_STORAGE_DRIVER || "filesystem",
+  storageDriver,
   s3: {
     endpoint: env.CUMULUS_S3_ENDPOINT,
     region: env.CUMULUS_S3_REGION || "us-east-1",
@@ -121,9 +127,9 @@ server.once("error", async (error) => {
 });
 server.listen(port, bind, () => {
   if (geo) {
-    console.log(JSON.stringify({ msg: "cumulus-drive listening", bind, port, driver: env.CUMULUS_STORAGE_DRIVER || "filesystem", liveSupabase: false, geo: true }));
+    console.log(JSON.stringify({ msg: "cumulus-drive listening", bind, port, driver: storageDriver, liveSupabase: false, geo: true }));
   } else {
-    console.log(JSON.stringify({ msg: "cumulus-drive listening", bind, port, driver: env.CUMULUS_STORAGE_DRIVER || "filesystem", liveSupabase: false }));
+    console.log(JSON.stringify({ msg: "cumulus-drive listening", bind, port, driver: storageDriver, liveSupabase: false }));
   }
 });
 installShutdown(server, () => app.close(), { onLog: (msg, fields) => log("info", msg, fields) });
