@@ -217,3 +217,9 @@ test("numeric values of sensitive fields in stringified JSON are masked", () => 
   const out = capture(() => log("info", "x", { body: '{"pin_token":123456,"password": 9876,"count":5}' }));
   assert.equal(out.body, '{"pin_token":"[redacted]","password": "[redacted]","count":5}');
 });
+
+test("secret_key, access_key and bearer fields/pairs in text are masked", () => {
+  const out = capture(() => log("info", "x", { body: '{"secret_key":"abc","accessKey":"def","bearer":"ghi","ok":"yes"}', kv: "access_key=AKIA123 secret_key=zzz" }));
+  assert.equal(out.body, '{"secret_key":"[redacted]","accessKey":"[redacted]","bearer":"[redacted]","ok":"yes"}');
+  assert.equal(out.kv, "access_key=[redacted] secret_key=[redacted]");
+});
