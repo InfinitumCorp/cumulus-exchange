@@ -189,3 +189,13 @@ test("inc and set ignore missing or non-string metric names", () => {
   m.set(42, 1);
   assert.equal(m.render(), before);
 });
+
+test("a name used as both gauge and counter renders a single TYPE block", () => {
+  const m = createMetrics();
+  m.set("clash", 1);
+  m.inc("clash");
+  const out = m.render();
+  assert.equal(out.match(/# TYPE clash /g).length, 1);
+  assert.match(out, /# TYPE clash gauge\n/);
+  assert.doesNotMatch(out, /clash 2|clash 1\nclash 1/);
+});

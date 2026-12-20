@@ -139,6 +139,8 @@ export function createMetrics() {
         // HELP/TYPE block for the same metric fails the scrape.
         const name = safeMetricName(sample.name);
         if (!groups.has(name)) groups.set(name, { rawName: sample.name, kind, samples: [] });
+        // One metric name cannot be both gauge and counter; the first kind wins, or the scrape fails.
+        if (groups.get(name).kind !== kind) return;
         groups.get(name).samples.push(sample);
       };
       for (const sample of gauges.values()) push(sample, "gauge");
