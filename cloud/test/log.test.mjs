@@ -108,3 +108,10 @@ test("output of a custom toJSON is scrubbed, not emitted raw", () => {
   const out = capture(() => log("info", "req", { handle }));
   assert.deepEqual(out.handle, { id: "h1" });
 });
+
+test("private keys, credentials, jwt and session ids are dropped", () => {
+  const out = capture(() =>
+    log("info", "req", { private_key: "k", signingPrivateKey: "k", credentials: { u: "x" }, jwt: "j", sessionId: "s", kept: "yes" }),
+  );
+  assert.deepEqual(Object.keys(out).filter((k) => !["ts", "level", "msg", "service"].includes(k)), ["kept"]);
+});
