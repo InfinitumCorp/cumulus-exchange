@@ -102,3 +102,9 @@ test("Error fields keep name and message but drop stack and custom fields", () =
   const out = capture(() => log("info", "req", { err }));
   assert.deepEqual(out.err, { name: "TypeError", message: "boom" });
 });
+
+test("output of a custom toJSON is scrubbed, not emitted raw", () => {
+  const handle = { toJSON: () => ({ id: "h1", accessToken: "secret-value" }) };
+  const out = capture(() => log("info", "req", { handle }));
+  assert.deepEqual(out.handle, { id: "h1" });
+});

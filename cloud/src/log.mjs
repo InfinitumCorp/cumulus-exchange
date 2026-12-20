@@ -34,7 +34,8 @@ function scrub(value, depth = 0) {
   // Class instances that serialise themselves (Date, URL, Buffer) are left to JSON.stringify; any
   // other instance (e.g. a session or client object) has its own fields scrubbed like plain data,
   // as does a null-prototype map (parsed headers/queries).
-  if (typeof value.toJSON === "function") return value;
+  // Their toJSON output is scrubbed too, so a custom toJSON cannot hand back a credential.
+  if (typeof value.toJSON === "function") return scrub(value.toJSON(), depth + 1);
   const out = {};
   for (const [key, inner] of Object.entries(value)) {
     if (!isSensitive(key)) out[key] = scrub(inner, depth + 1);
