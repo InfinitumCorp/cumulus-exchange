@@ -158,3 +158,9 @@ test("URL userinfo passwords containing @ are fully masked", () => {
   assert.equal(out.msg, "connect postgres://app:[redacted]@db:5432/x failed");
   assert.equal(out.dsn, "postgres://app:[redacted]@db/x");
 });
+
+test("quoted key=value secrets containing spaces are fully masked", () => {
+  const out = capture(() => log("info", "x", { dsn: `host=db password='my pass word' user=app`, env: 'TOKEN="a b c" ok=1' }));
+  assert.equal(out.dsn, "host=db password=[redacted] user=app");
+  assert.equal(out.env, "TOKEN=[redacted] ok=1");
+});

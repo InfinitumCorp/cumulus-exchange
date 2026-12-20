@@ -35,7 +35,7 @@ function maskUserinfo(text) {
   return text
     .replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]*):[^\s/]*@/gi, "$1:[redacted]@")
     .replace(/\b(bearer\s+)[\w.~+/=-]{8,}/gi, "$1[redacted]")
-    .replace(/\b((?:[\w-]*(?:password|passwd|pwd|secret|token|api[_-]?key))\s*=\s*)[^\s&;,"']+/gi, "$1[redacted]");
+    .replace(/\b((?:[\w-]*(?:password|passwd|pwd|secret|token|api[_-]?key))\s*=\s*)(?:"[^"]*"|'[^']*'|[^\s&;,"']+)/gi, "$1[redacted]");
 }
 
 /** Drops sensitive keys (also inside nested plain objects/arrays) and truncates long strings. */
