@@ -37,7 +37,7 @@ function escapeLabel(value) {
 
 function labelKey(labels) {
   const names = Object.keys(labels).sort();
-  return names.map((name) => `${name}=${labels[name]}`).join(",");
+  return JSON.stringify(names.map((name) => [name, String(labels[name])]));
 }
 
 function formatLabels(labels) {

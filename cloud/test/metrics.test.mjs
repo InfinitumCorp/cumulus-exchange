@@ -41,3 +41,11 @@ test("labelled request counters are one series per label set, in any label order
   assert.equal(got.get('cumulus_http_requests_total{code="200",method="GET",plane="drive"}'), 3);
   assert.equal(got.get('cumulus_http_requests_total{code="403",method="PUT",plane="drive"}'), 1);
 });
+
+test("label sets that differ only by separator characters stay distinct series", () => {
+  const m = createMetrics();
+  m.inc("cumulus_http_requests_total", { a: "1,b=2" });
+  m.inc("cumulus_http_requests_total", { a: "1", b: "2" });
+  const rows = m.render().split("\n").filter((row) => row.startsWith("cumulus_http_requests_total{"));
+  assert.equal(rows.length, 2);
+});
