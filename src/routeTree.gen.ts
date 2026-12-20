@@ -21,6 +21,7 @@ import { Route as ApiDriveCidTokenRouteImport } from './routes/api/drive/cid-tok
 import { Route as ApiDriveObjectsRouteImport } from './routes/api/drive/objects'
 import { Route as ApiDriveOpsRouteImport } from './routes/api/drive/ops'
 import { Route as ApiDriveSharedRouteImport } from './routes/api/drive/shared'
+import { Route as ApiOntologySplatRouteImport } from './routes/api/ontology/$'
 import { Route as ApiDriveObjectsIdRouteImport } from './routes/api/drive/objects/$id'
 import { Route as ApiDriveSharesIdRouteImport } from './routes/api/drive/shares/$id'
 import { Route as ApiDriveV1SplatRouteImport } from './routes/api/drive/v1/$'
@@ -86,6 +87,11 @@ const ApiDriveSharedRoute = ApiDriveSharedRouteImport.update({
   path: '/api/drive/shared',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiOntologySplatRoute = ApiOntologySplatRouteImport.update({
+  id: '/api/ontology/$',
+  path: '/api/ontology/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiDriveObjectsIdRoute = ApiDriveObjectsIdRouteImport.update({
   id: '/$id',
   path: '/$id',
@@ -120,6 +126,7 @@ export interface FileRoutesByFullPath {
   '/api/drive/objects': typeof ApiDriveObjectsRouteWithChildren
   '/api/drive/ops': typeof ApiDriveOpsRoute
   '/api/drive/shared': typeof ApiDriveSharedRoute
+  '/api/ontology/$': typeof ApiOntologySplatRoute
   '/api/drive/objects/$id': typeof ApiDriveObjectsIdRouteWithChildren
   '/api/drive/shares/$id': typeof ApiDriveSharesIdRoute
   '/api/drive/v1/$': typeof ApiDriveV1SplatRoute
@@ -138,6 +145,7 @@ export interface FileRoutesByTo {
   '/api/drive/objects': typeof ApiDriveObjectsRouteWithChildren
   '/api/drive/ops': typeof ApiDriveOpsRoute
   '/api/drive/shared': typeof ApiDriveSharedRoute
+  '/api/ontology/$': typeof ApiOntologySplatRoute
   '/api/drive/objects/$id': typeof ApiDriveObjectsIdRouteWithChildren
   '/api/drive/shares/$id': typeof ApiDriveSharesIdRoute
   '/api/drive/v1/$': typeof ApiDriveV1SplatRoute
@@ -157,6 +165,7 @@ export interface FileRoutesById {
   '/api/drive/objects': typeof ApiDriveObjectsRouteWithChildren
   '/api/drive/ops': typeof ApiDriveOpsRoute
   '/api/drive/shared': typeof ApiDriveSharedRoute
+  '/api/ontology/$': typeof ApiOntologySplatRoute
   '/api/drive/objects/$id': typeof ApiDriveObjectsIdRouteWithChildren
   '/api/drive/shares/$id': typeof ApiDriveSharesIdRoute
   '/api/drive/v1/$': typeof ApiDriveV1SplatRoute
@@ -177,6 +186,7 @@ export interface FileRouteTypes {
     | '/api/drive/objects'
     | '/api/drive/ops'
     | '/api/drive/shared'
+    | '/api/ontology/$'
     | '/api/drive/objects/$id'
     | '/api/drive/shares/$id'
     | '/api/drive/v1/$'
@@ -195,6 +205,7 @@ export interface FileRouteTypes {
     | '/api/drive/objects'
     | '/api/drive/ops'
     | '/api/drive/shared'
+    | '/api/ontology/$'
     | '/api/drive/objects/$id'
     | '/api/drive/shares/$id'
     | '/api/drive/v1/$'
@@ -213,6 +224,7 @@ export interface FileRouteTypes {
     | '/api/drive/objects'
     | '/api/drive/ops'
     | '/api/drive/shared'
+    | '/api/ontology/$'
     | '/api/drive/objects/$id'
     | '/api/drive/shares/$id'
     | '/api/drive/v1/$'
@@ -232,6 +244,7 @@ export interface RootRouteChildren {
   ApiDriveObjectsRoute: typeof ApiDriveObjectsRouteWithChildren
   ApiDriveOpsRoute: typeof ApiDriveOpsRoute
   ApiDriveSharedRoute: typeof ApiDriveSharedRoute
+  ApiOntologySplatRoute: typeof ApiOntologySplatRoute
   ApiDriveSharesIdRoute: typeof ApiDriveSharesIdRoute
   ApiDriveV1SplatRoute: typeof ApiDriveV1SplatRoute
 }
@@ -322,6 +335,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiDriveSharedRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/ontology/$': {
+      id: '/api/ontology/$'
+      path: '/api/ontology/$'
+      fullPath: '/api/ontology/$'
+      preLoaderRoute: typeof ApiOntologySplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/drive/objects/$id': {
       id: '/api/drive/objects/$id'
       path: '/$id'
@@ -389,6 +409,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiDriveObjectsRoute: ApiDriveObjectsRouteWithChildren,
   ApiDriveOpsRoute: ApiDriveOpsRoute,
   ApiDriveSharedRoute: ApiDriveSharedRoute,
+  ApiOntologySplatRoute: ApiOntologySplatRoute,
   ApiDriveSharesIdRoute: ApiDriveSharesIdRoute,
   ApiDriveV1SplatRoute: ApiDriveV1SplatRoute,
 }
