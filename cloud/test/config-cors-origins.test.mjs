@@ -74,3 +74,15 @@ test("URLs must be written as http(s)://host, not a parser-repaired variant", ()
   }
   assert.equal(loadConfig({ CUMULUS_PUBLIC_BASE_URL: "HTTPS://drive.example.com/" }).publicBaseUrl, "HTTPS://drive.example.com");
 });
+
+test("URL validation errors never echo credentials embedded in the value", () => {
+  for (const [key, value] of [
+    ["CUMULUS_PUBLIC_BASE_URL", "https://user:hunter2secret@drive.example.com"],
+    ["CUMULUS_KEYCLOAK_JWKS_URL", "https://user:hunter2secret@id.example.com/certs"],
+  ]) {
+    assert.throws(
+      () => loadConfig({ [key]: value }),
+      (error) => /credentials/.test(error.message) && !error.message.includes("hunter2secret") && error.message.includes("***@"),
+    );
+  }
+});

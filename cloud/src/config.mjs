@@ -20,30 +20,35 @@ function hostname(value, label) {
   return host;
 }
 
+/** Echo a configured URL in an error without leaking credentials embedded in it. */
+function redact(value) {
+  return String(value).replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#@\s]*@/i, "$1***@");
+}
+
 function httpUrl(value, label, { bare = false } = {}) {
   let url;
   try {
     url = new URL(value);
   } catch {
-    throw new Error(`${label} is not a URL: ${value}`);
+    throw new Error(`${label} is not a URL: ${redact(value)}`);
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") {
-    throw new Error(`${label} must be http or https: ${value}`);
+    throw new Error(`${label} must be http or https: ${redact(value)}`);
   }
   // The WHATWG parser repairs "https:h", "https:///h" and "https://h\x" into valid URLs, but the raw
   // text is what gets concatenated, so only the canonical "scheme://host" spelling is accepted.
   if (!/^https?:\/\/[^/\\\s]/i.test(String(value)) || String(value).includes("\\")) {
-    throw new Error(`${label} must be written as http(s)://host: ${value}`);
+    throw new Error(`${label} must be written as http(s)://host: ${redact(value)}`);
   }
   // Base URLs and issuers are concatenated with paths and compared as strings, so
   // credentials, a query or a fragment would silently corrupt every derived URL.
   // An empty query or fragment ("https://h/?", "https://h/#") parses to "" so check the raw text too.
   // A JWKS URL may carry a query, but never credentials or a fragment (fetch drops the fragment silently).
   if (!bare && (url.username || url.password || url.hash || String(value).includes("#"))) {
-    throw new Error(`${label} must not contain credentials or a fragment: ${value}`);
+    throw new Error(`${label} must not contain credentials or a fragment: ${redact(value)}`);
   }
   if (bare && (url.username || url.password || url.search || url.hash || /[?#]/.test(String(value)))) {
-    throw new Error(`${label} must not contain credentials, a query or a fragment: ${value}`);
+    throw new Error(`${label} must not contain credentials, a query or a fragment: ${redact(value)}`);
   }
 }
 
