@@ -57,7 +57,7 @@ export interface ActionTypeDefinition {
   plan(ctx: ActionContext): PlanResult;
 }
 
-export interface ActionDescriptor extends Omit<ActionTypeDefinition, "plan"> {}
+export type ActionDescriptor = Omit<ActionTypeDefinition, "plan">;
 
 export interface ActionOutcome {
   status: "planned" | "applied" | "denied" | "invalid";
