@@ -111,3 +111,26 @@ test("main exits 1 with a clear message, not a stack trace, when DATABASE_URL ta
   assert.match(result.stderr, /Refusing live Supabase target/);
   assert.doesNotMatch(result.stderr, /\n\s+at /);
 });
+
+test("main exits 1 on a malformed CUMULUS_S3_ENDPOINT when the s3 driver is selected", () => {
+  const secret = "x".repeat(32);
+  const result = spawnSync(process.execPath, ["src/main.mjs"], {
+    cwd: new URL("..", import.meta.url),
+    encoding: "utf8",
+    timeout: 20000,
+    env: {
+      PATH: process.env.PATH,
+      CUMULUS_KMS_MASTER_KEY: "ab".repeat(32),
+      CUMULUS_BOOTSTRAP_TOKEN: secret,
+      CUMULUS_SHARE_SECRET: secret,
+      CUMULUS_STORAGE_DRIVER: "s3",
+      CUMULUS_S3_ENDPOINT: "seaweed:8333",
+      CUMULUS_S3_BUCKET: "b",
+      CUMULUS_S3_ACCESS_KEY: "a",
+      CUMULUS_S3_SECRET_KEY: "s",
+    },
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /CUMULUS_S3_ENDPOINT/);
+  assert.doesNotMatch(result.stderr, /\n\s+at /);
+});

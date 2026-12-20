@@ -3,7 +3,7 @@ import path from "node:path";
 import { createServer, masterKeyFromEnv } from "./server.mjs";
 import { assertNotLiveSupabase } from "./guard.mjs";
 import { LIMITS } from "./limits.mjs";
-import { loadConfig, parseJwksJson, parsePort } from "./config.mjs";
+import { assertHttpUrl, loadConfig, parseJwksJson, parsePort } from "./config.mjs";
 import { log } from "./log.mjs";
 import { prepareGeo } from "./geo.mjs";
 import { installShutdown } from "./shutdown.mjs";
@@ -71,6 +71,13 @@ if (storageDriver === "s3") {
   const missing = ["CUMULUS_S3_ENDPOINT", "CUMULUS_S3_BUCKET", "CUMULUS_S3_ACCESS_KEY", "CUMULUS_S3_SECRET_KEY"].filter((name) => !env[name]);
   if (missing.length > 0) {
     console.error(`${missing.join(", ")} required when CUMULUS_STORAGE_DRIVER=s3.`);
+    process.exit(1);
+  }
+  // A malformed endpoint would otherwise surface as an SDK error on the first upload.
+  try {
+    assertHttpUrl(env.CUMULUS_S3_ENDPOINT, "CUMULUS_S3_ENDPOINT");
+  } catch (error) {
+    console.error(error.message);
     process.exit(1);
   }
 }

@@ -147,6 +147,12 @@ export function corsHeaders(requestOrigin, allowlist) {
   };
 }
 
+/** Validate an http(s) URL from the environment (S3 endpoint, Supabase URL); throws a clear error. */
+export function assertHttpUrl(value, label) {
+  httpUrl(value, label);
+  return value;
+}
+
 /**
  * Listen port from CUMULUS_PORT. Unset or blank means `fallback`; anything that is not a whole
  * number in 0-65535 throws a clear error instead of reaching `listen()` as NaN or a float.
