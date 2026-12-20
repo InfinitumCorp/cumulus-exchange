@@ -299,3 +299,8 @@ test("colon-style session_id/jwt/auth pairs in text are masked but author: is no
   const out = capture(() => log("info", "x", { t: "session_id: abc jwt:xyz auth: q author: bob" }));
   assert.equal(out.t, "session_id: [redacted] jwt:[redacted] auth: [redacted] author: bob");
 });
+
+test("colon-style pw/signature/bearer pairs in text are masked", () => {
+  const out = capture(() => log("info", "x", { t: "pw: p1 signature:abc bearer: tok note: ok" }));
+  assert.equal(out.t, "pw: [redacted] signature:[redacted] bearer: [redacted] note: ok");
+});
