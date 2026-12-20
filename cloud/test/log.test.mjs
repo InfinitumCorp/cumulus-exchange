@@ -284,3 +284,8 @@ test("auth= pairs in text are masked but author= is not", () => {
   const out = capture(() => log("info", "x", { url: "https://h/p?auth=abc123&oauth=zzz&author=bob" }));
   assert.equal(out.url, "https://h/p?auth=[redacted]&oauth=[redacted]&author=bob");
 });
+
+test("colon-style secret/token/api_key pairs in text are masked", () => {
+  const out = capture(() => log("info", "x", { t: "client_secret: s2 api_key: k1 token: abc123 note: ok" }));
+  assert.equal(out.t, "client_secret: [redacted] api_key: [redacted] token: [redacted] note: ok");
+});
