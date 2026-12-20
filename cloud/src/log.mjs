@@ -29,9 +29,13 @@ function isSensitive(key) {
   return REDACT.has(name) || REDACT_SUFFIX.some((suffix) => name.endsWith(suffix));
 }
 
-/** Connection strings and URLs may embed a password (`postgres://user:pw@host`); mask it. */
+/** Connection strings and URLs may embed a password (`postgres://user:pw@host`); mask it. Also masks
+ * `Bearer <token>` and `password=...`-style key/value pairs (query strings, libpq DSNs) in free text. */
 function maskUserinfo(text) {
-  return text.replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]*):[^\s/@]*@/gi, "$1:[redacted]@");
+  return text
+    .replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]*):[^\s/@]*@/gi, "$1:[redacted]@")
+    .replace(/\b(bearer\s+)[\w.~+/=-]{8,}/gi, "$1[redacted]")
+    .replace(/\b((?:[\w-]*(?:password|passwd|pwd|secret|token|api[_-]?key))\s*=\s*)[^\s&;,"']+/gi, "$1[redacted]");
 }
 
 /** Drops sensitive keys (also inside nested plain objects/arrays) and truncates long strings. */

@@ -143,3 +143,12 @@ test("passwords embedded in URL userinfo are masked in the message itself", () =
   const out = capture(() => log("info", "connect failed postgres://app:s3cr3t@db:5432/x"));
   assert.equal(out.msg, "connect failed postgres://app:[redacted]@db:5432/x");
 });
+
+test("bearer tokens and key=value secrets in text are masked", () => {
+  const out = capture(() =>
+    log("info", "GET /x?access_token=abc123&ok=1 failed", { hdr: "Bearer abcdef123456", dsn: "host=db password=hunter2 user=app" }),
+  );
+  assert.equal(out.msg, "GET /x?access_token=[redacted]&ok=1 failed");
+  assert.equal(out.hdr, "Bearer [redacted]");
+  assert.equal(out.dsn, "host=db password=[redacted] user=app");
+});
