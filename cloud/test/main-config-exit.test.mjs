@@ -57,3 +57,31 @@ test("main exits 1 when the s3 storage driver is selected without its endpoint, 
   assert.equal(result.status, 1);
   assert.match(result.stderr, /CUMULUS_S3_BUCKET, CUMULUS_S3_ACCESS_KEY, CUMULUS_S3_SECRET_KEY required/);
 });
+
+function runMain(extra) {
+  const secret = "x".repeat(32);
+  return spawnSync(process.execPath, ["src/main.mjs"], {
+    cwd: new URL("..", import.meta.url),
+    encoding: "utf8",
+    timeout: 20000,
+    env: {
+      PATH: process.env.PATH,
+      CUMULUS_KMS_MASTER_KEY: secret,
+      CUMULUS_BOOTSTRAP_TOKEN: secret,
+      CUMULUS_SHARE_SECRET: secret,
+      ...extra,
+    },
+  });
+}
+
+test("main exits 1 on an unknown CUMULUS_AUTH_MODE", () => {
+  const result = runMain({ CUMULUS_AUTH_MODE: "oauth" });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Unknown CUMULUS_AUTH_MODE oauth/);
+});
+
+test("main exits 1 when CUMULUS_AUTH_MODE=supabase has no CUMULUS_SUPABASE_URL", () => {
+  const result = runMain({ CUMULUS_AUTH_MODE: "supabase" });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /CUMULUS_SUPABASE_URL is required when CUMULUS_AUTH_MODE=supabase/);
+});
