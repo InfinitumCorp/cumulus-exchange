@@ -35,3 +35,9 @@ test("CUMULUS_PUBLIC_BASE_URL must be an http(s) URL", () => {
   assert.throws(() => loadConfig({ CUMULUS_PUBLIC_BASE_URL: "ftp://drive.example.com" }), /http or https/);
   assert.equal(loadConfig({ CUMULUS_PUBLIC_BASE_URL: "https://drive.example.com/" }).publicBaseUrl, "https://drive.example.com");
 });
+
+test("issuer and JWKS URLs must be http(s) URLs", () => {
+  assert.throws(() => loadConfig({ CUMULUS_KEYCLOAK_JWKS_URL: "id.example.com/certs" }), /CUMULUS_KEYCLOAK_JWKS_URL is not a URL/);
+  assert.throws(() => loadConfig({ CUMULUS_KEYCLOAK_ISSUER: "file:///etc/passwd" }), /CUMULUS_KEYCLOAK_ISSUER must be http or https/);
+  assert.throws(() => loadConfig({ CID_ISSUER: "nonsense" }), /CID_ISSUER is not a URL/);
+});

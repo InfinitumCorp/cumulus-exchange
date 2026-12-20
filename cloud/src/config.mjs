@@ -20,6 +20,18 @@ function hostname(value, label) {
   return host;
 }
 
+function httpUrl(value, label) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`${label} is not a URL: ${value}`);
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new Error(`${label} must be http or https: ${value}`);
+  }
+}
+
 function exactOrigin(value) {
   const text = String(value || "").trim();
   if (!text || text.includes("*")) {
@@ -72,15 +84,10 @@ export function loadConfig(rawEnv = process.env) {
   const audience = env.CUMULUS_KEYCLOAK_AUDIENCE || `https://${idHost}`;
   const jwksUrl = env.CUMULUS_KEYCLOAK_JWKS_URL || `${issuer}/protocol/openid-connect/certs`;
   const publicBaseUrl = (env.CUMULUS_PUBLIC_BASE_URL || `https://${driveHost}`).replace(/\/+$/, "");
-  let parsedBase;
-  try {
-    parsedBase = new URL(publicBaseUrl);
-  } catch {
-    throw new Error(`CUMULUS_PUBLIC_BASE_URL is not a URL: ${publicBaseUrl}`);
-  }
-  if (parsedBase.protocol !== "https:" && parsedBase.protocol !== "http:") {
-    throw new Error(`CUMULUS_PUBLIC_BASE_URL must be http or https: ${publicBaseUrl}`);
-  }
+  httpUrl(publicBaseUrl, "CUMULUS_PUBLIC_BASE_URL");
+  httpUrl(issuer, "CUMULUS_KEYCLOAK_ISSUER");
+  httpUrl(cidIssuer, "CID_ISSUER");
+  httpUrl(jwksUrl, "CUMULUS_KEYCLOAK_JWKS_URL");
   const corsList = env.CUMULUS_CORS_ORIGINS?.split(",").some((item) => item.trim())
     ? env.CUMULUS_CORS_ORIGINS.split(",")
         .filter((item) => item.trim())
