@@ -58,3 +58,14 @@ test("null-prototype objects are scrubbed like plain objects", () => {
   const out = capture(() => log("info", "req", { headers }));
   assert.deepEqual(out.headers, { accept: "*/*" });
 });
+
+test("unserializable fields do not throw out of the logger", () => {
+  const circular = {};
+  circular.self = circular;
+  const deep = { a: { b: { c: { d: circular } } } };
+  for (const fields of [{ n: 10n }, deep, { toJSON() { throw new Error("x"); } }]) {
+    const out = capture(() => log("info", "req", fields));
+    assert.equal(out.msg, "req");
+    assert.equal(out.fieldsDropped, true);
+  }
+});

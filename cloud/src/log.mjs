@@ -44,15 +44,16 @@ function scrub(value, depth = 0) {
  * @param {Record<string, unknown>} [fields]
  */
 export function log(level, msg, fields = {}) {
-  const safe = scrub(fields);
-  const line = JSON.stringify({
-    ...safe,
-    // Reserved keys go last so a caller field named `level`, `msg` or `ts` cannot overwrite them.
-    ts: new Date().toISOString(),
-    level,
-    msg,
-    service: "cumulus-cloud",
-  });
+  // Reserved keys go last so a caller field named `level`, `msg` or `ts` cannot overwrite them.
+  const reserved = { ts: new Date().toISOString(), level, msg, service: "cumulus-cloud" };
+  let line;
+  try {
+    line = JSON.stringify({ ...scrub(fields), ...reserved });
+  } catch {
+    // A circular reference, BigInt or throwing toJSON in a field must not throw out of the logger
+    // (it is called from request and shutdown paths); keep the line and flag the dropped fields.
+    line = JSON.stringify({ ...reserved, fieldsDropped: true });
+  }
   if (level === "error") console.error(line);
   else console.log(line);
 }
