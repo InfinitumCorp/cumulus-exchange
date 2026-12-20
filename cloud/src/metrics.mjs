@@ -91,7 +91,18 @@ const KNOWN_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", 
 function normalizeLabels(labels) {
   if (labels === null || typeof labels !== "object" || Array.isArray(labels)) return {};
   // An undefined/null value would print as the literal text "undefined"/"null"; drop it like an absent label.
-  return Object.fromEntries(Object.entries(labels).filter(([, v]) => v !== undefined && v !== null));
+  // Coerce here so a value whose toString throws (e.g. Object.create(null)) is dropped instead of
+  // throwing out of inc()/set() on the request path.
+  const out = {};
+  for (const [k, v] of Object.entries(labels)) {
+    if (v === undefined || v === null) continue;
+    try {
+      out[k] = String(v);
+    } catch {
+      // drop the uncoercible label
+    }
+  }
+  return out;
 }
 
 export function createMetrics() {

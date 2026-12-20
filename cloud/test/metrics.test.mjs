@@ -208,3 +208,13 @@ test("a gauge value that cannot be coerced to a number renders NaN instead of th
   assert.match(out, /^weird_symbol NaN$/m);
   assert.match(out, /^weird_object NaN$/m);
 });
+
+test("a label value that cannot be stringified is dropped instead of throwing from inc/set", () => {
+  const m = createMetrics();
+  const bad = Object.create(null);
+  assert.doesNotThrow(() => m.inc("lbl_total", { a: bad, b: "ok" }));
+  assert.doesNotThrow(() => m.set("lbl_gauge", 1, { a: bad }));
+  const out = m.render();
+  assert.match(out, /^lbl_total\{b="ok"\} 1$/m);
+  assert.match(out, /^lbl_gauge 1$/m);
+});
