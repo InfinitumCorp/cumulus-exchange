@@ -1,5 +1,6 @@
 import type { OntologyRegistry } from "./registry.ts";
 import { OntologyValidationError, type OntologyObject } from "./types.ts";
+import { hasOwnProperty } from "./validation.ts";
 
 // Declarative RBAC/ABAC policies for the ontology. Policies are plain JSON so
 // they can be persisted, reviewed and shown to agents. Evaluation is
@@ -48,11 +49,11 @@ export function validatePolicySet(registry: OntologyRegistry, set: PolicySet): s
     }
     if (!Array.isArray(r.roles) || r.roles.length === 0) issues.push(`rule ${i}: roles must be non-empty`);
     for (const b of r.rows ?? []) {
-      if (!(b.property in t.properties)) issues.push(`rule ${i}: unknown row property "${b.property}"`);
+      if (!hasOwnProperty(t.properties, b.property)) issues.push(`rule ${i}: unknown row property "${b.property}"`);
       if (!b.attribute) issues.push(`rule ${i}: row binding needs an attribute`);
     }
     for (const c of r.unmask ?? []) {
-      if (c !== "*" && !(c in t.properties)) issues.push(`rule ${i}: unknown unmask column "${c}"`);
+      if (c !== "*" && !hasOwnProperty(t.properties, c)) issues.push(`rule ${i}: unknown unmask column "${c}"`);
     }
   });
   return issues;

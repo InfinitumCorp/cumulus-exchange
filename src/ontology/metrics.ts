@@ -1,6 +1,6 @@
 import type { OntologyStore } from "./store.ts";
 import { OntologyValidationError, type MetricDefinition, type OntologyObject, type Predicate } from "./types.ts";
-import { validatePredicates } from "./validation.ts";
+import { hasOwnProperty, validatePredicates } from "./validation.ts";
 
 export interface MetricRow {
   group: Record<string, unknown>;
@@ -53,7 +53,7 @@ export function computeMetric(
   if (!type) throw new OntologyValidationError("Unknown object type", [def.objectType]);
   const groupBy = [...(opts.groupBy ?? [])];
   const issues = validatePredicates(type, opts.filter);
-  for (const g of groupBy) if (!(g in type.properties)) issues.push(`groupBy property "${g}" not on ${type.id}`);
+  for (const g of groupBy) if (!hasOwnProperty(type.properties, g)) issues.push(`groupBy property "${g}" not on ${type.id}`);
   if (issues.length) throw new OntologyValidationError(`Invalid query for metric ${metricId}`, issues);
 
   const objs = store.list(def.objectType, [...(def.filter ?? []), ...(opts.filter ?? [])]);

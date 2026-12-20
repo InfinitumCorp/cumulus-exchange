@@ -2,7 +2,7 @@ import { groupAndAggregate, measureProperties, type MetricRow } from "./metrics.
 import type { PolicyEngine, Principal } from "./policy.ts";
 import type { LinkInstance, OntologyStore } from "./store.ts";
 import { OntologyValidationError, type OntologyObject, type Predicate } from "./types.ts";
-import { validatePredicates } from "./validation.ts";
+import { hasOwnProperty, validatePredicates } from "./validation.ts";
 
 // Policy-aware query engine over the ontology store: filtered object search,
 // link traversal (neighbours and depth-limited multi-hop paths) and governed
@@ -241,7 +241,7 @@ export class OntologyQueryEngine {
   search(principal: Principal, q: SearchQuery): SearchResult {
     const type = this.requireType(principal, q.objectType);
     const issues = validatePredicates(type, q.filter);
-    if (q.orderBy && !(q.orderBy.property in type.properties)) {
+    if (q.orderBy && !hasOwnProperty(type.properties, q.orderBy.property)) {
       issues.push(`orderBy property "${q.orderBy.property}" not on ${type.id}`);
     }
     if (q.orderBy?.direction && q.orderBy.direction !== "asc" && q.orderBy.direction !== "desc") {
@@ -368,7 +368,7 @@ export class OntologyQueryEngine {
     const type = this.requireType(principal, def.objectType);
     const groupBy = [...(q.groupBy ?? [])];
     const issues = validatePredicates(type, q.filter);
-    for (const g of groupBy) if (!(g in type.properties)) issues.push(`groupBy property "${g}" not on ${type.id}`);
+    for (const g of groupBy) if (!hasOwnProperty(type.properties, g)) issues.push(`groupBy property "${g}" not on ${type.id}`);
     if (new Set(groupBy).size !== groupBy.length) issues.push("groupBy properties must be unique");
     if (issues.length) throw new OntologyValidationError(`Invalid query for metric ${def.id}`, issues);
     this.refuseMasked(principal, type.id, groupBy, "groupBy");
