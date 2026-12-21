@@ -78,7 +78,7 @@ function paramsType(def: ActionTypeDefinition): ObjectTypeDefinition {
     id: `${def.id}_params`,
     displayName: def.id,
     primaryKey: "",
-    properties: def.parameters,
+    properties: def.parameters ?? {},
     schemaVersion: 1,
   };
 }

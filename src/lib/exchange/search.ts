@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { parseSearchInput } from "./search-input";
 
 /**
  * @search in Cumulus Exchange: type "@search <question>" in the catalog search box.
@@ -9,12 +10,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
  */
 export const askSearch = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((input: unknown) => {
-    const value = input as { text?: string; context?: string };
-    const text = String(value?.text ?? "").slice(0, 8000);
-    if (!text.trim()) throw new Error("Write @search and a question.");
-    return { text, context: String(value?.context ?? "").slice(0, 8000) };
-  })
+  .validator(parseSearchInput)
   .handler(async ({ data, context }) => {
     const { searchFor } = await import("./search-core");
     return searchFor(process.env, { text: data.text, context: data.context, user: context.userId });

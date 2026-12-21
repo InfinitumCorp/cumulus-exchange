@@ -41,3 +41,26 @@ test("labelled request counters are one series per label set, in any label order
   assert.equal(got.get('cumulus_http_requests_total{code="200",method="GET",plane="drive"}'), 3);
   assert.equal(got.get('cumulus_http_requests_total{code="403",method="PUT",plane="drive"}'), 1);
 });
+
+test("label values are escaped so a hostile value cannot break the exposition format", () => {
+  const metrics = createMetrics();
+  metrics.inc("cumulus_http_requests_total", { plane: 'a"b\\c\nd', method: "GET", code: "200" });
+  const text = metrics.render();
+  assert.ok(text.includes('plane="a\\"b\\\\c\\nd"'), text);
+  // Every non-comment line is still one physical sample line.
+  for (const line of text.split("\n")) {
+    if (line) assert.match(line, /^(#|cumulus_)/);
+  }
+});
+
+test("render emits one HELP and TYPE per metric, with _total names typed as counters", () => {
+  const metrics = createMetrics();
+  metrics.request("drive", "GET", 200);
+  metrics.request("drive", "GET", 404);
+  const lines = metrics.render().split("\n");
+  const count = (prefix) => lines.filter((l) => l.startsWith(prefix)).length;
+  assert.equal(count("# TYPE cumulus_http_requests_total counter"), 1);
+  assert.equal(count("# HELP cumulus_http_requests_total "), 1);
+  assert.equal(count("# TYPE cumulus_up gauge"), 1);
+  assert.ok(metrics.render().endsWith("\n"));
+});

@@ -116,6 +116,11 @@ export async function verifyBundle(outDir, expectedDigest) {
   if (manifest.format !== "cumulus-mil-bundle-v1" || manifest.edition !== "mil") {
     throw new Error("Not a MIL offline bundle");
   }
+  const root = path.resolve(outDir);
+  for (const file of manifest.files) {
+    const target = path.resolve(root, String(file.path));
+    if (!target.startsWith(root + path.sep)) throw new Error(`Bundle path escapes the bundle ${file.path}`);
+  }
   const present = [];
   await walkBundle(outDir, "", present);
   const presentSet = new Set(present);
