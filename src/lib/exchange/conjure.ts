@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { callConjure, parseConjureInput } from "./conjure-core";
+import { callConjure, parseConjureInput, parseConjureTicket } from "./conjure-core";
 
 /**
  * @conjure in Cumulus://Cloud: type "@conjure <question>" in the catalog search and press Enter.
@@ -23,9 +23,5 @@ export const startConjure = createServerFn({ method: "POST" })
 
 export const followConjure = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((input: unknown) => {
-    const ticket = String((input as { ticket?: string })?.ticket ?? "");
-    if (!/^[\w-]+\.[\w-]+$/.test(ticket)) throw new Error("Unknown forecast.");
-    return { ticket };
-  })
+  .validator(parseConjureTicket)
   .handler(async ({ data, context }) => call(new Request(`https://exchange.local/conjure/${data.ticket}`), context.userId));

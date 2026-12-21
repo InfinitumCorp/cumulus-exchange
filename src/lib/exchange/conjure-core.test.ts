@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { callConjure, parseConjureInput } from "./conjure-core.ts";
+import { callConjure, parseConjureInput, parseConjureTicket } from "./conjure-core.ts";
 
 const req = new Request("https://exchange.local/conjure", { method: "POST" });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -42,5 +42,17 @@ describe("parseConjureInput", () => {
   });
   it("drops non-string context", () => {
     assert.equal(parseConjureInput({ text: "q", context: {} }).context, "");
+  });
+});
+
+describe("parseConjureTicket", () => {
+  it("accepts id.signature tickets", () => {
+    assert.deepEqual(parseConjureTicket({ ticket: "abc-1_2.XyZ-9" }), { ticket: "abc-1_2.XyZ-9" });
+  });
+  it("rejects path-escaping, missing and non-string tickets", () => {
+    for (const ticket of ["../x.y", "a.b/c", "a.b.c", "nodot", "", undefined, 5, ["a.b"], { toString: () => "a.b" }]) {
+      assert.throws(() => parseConjureTicket({ ticket }), /Unknown forecast/, String(ticket));
+    }
+    assert.throws(() => parseConjureTicket(null), /Unknown forecast/);
   });
 });

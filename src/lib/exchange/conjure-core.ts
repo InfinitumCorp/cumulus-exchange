@@ -25,3 +25,11 @@ export function parseConjureInput(input: unknown): { text: string; context: stri
   if (!text.trim()) throw new Error("Write @conjure and a question.");
   return { text, context: typeof value.context === "string" ? value.context.slice(0, 20000) : "" };
 }
+
+/** Validates a follow-up ticket ("<id>.<signature>"): it is spliced into a URL path, so only word chars and "-" are allowed. */
+export function parseConjureTicket(input: unknown): { ticket: string } {
+  const raw = (input as { ticket?: unknown } | null | undefined)?.ticket;
+  const ticket = typeof raw === "string" ? raw : "";
+  if (!/^[\w-]+\.[\w-]+$/.test(ticket)) throw new Error("Unknown forecast.");
+  return { ticket };
+}
