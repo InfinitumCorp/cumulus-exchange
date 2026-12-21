@@ -38,3 +38,14 @@ describe("seedExchangeOntology", () => {
     assert.throws(() => seedExchangeOntology(registry));
   });
 });
+
+describe("docs/ONTOLOGY.md stays in sync with the seed", () => {
+  it("mentions every seeded object type, link type and metric", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const doc = await readFile(new URL("../../docs/ONTOLOGY.md", import.meta.url), "utf8");
+    const reg = seedExchangeOntology(new OntologyRegistry());
+    for (const t of reg.listObjectTypes()) assert.ok(doc.includes(t.id), `doc mentions ${t.id}`);
+    for (const l of reg.listLinkTypes()) assert.ok(doc.includes(l.id), `doc mentions link ${l.id}`);
+    for (const m of reg.listMetrics()) assert.ok(doc.includes(m.id), `doc mentions metric ${m.id}`);
+  });
+});
