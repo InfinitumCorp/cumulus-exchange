@@ -94,7 +94,8 @@ export class PolicyEngine {
 
   /** True when `column` is a sensitive property this principal sees masked. */
   isMasked(principal: Principal, objectType: string, column: string): boolean {
-    const def = this.registry.getObjectType(objectType)?.properties[column];
+    const props = this.registry.getObjectType(objectType)?.properties;
+    const def = props && Object.hasOwn(props, column) ? props[column] : undefined;
     if (!def?.sensitive) return false;
     for (const r of this.rulesFor(principal, objectType)) {
       if ((r.unmask ?? []).some((c) => c === "*" || c === column)) return false;

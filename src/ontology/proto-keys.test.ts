@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { PolicyEngine } from "./policy.ts";
 import { OntologyRegistry } from "./registry.ts";
 import { seedExchangeOntology } from "./seed.ts";
-import { validateObjectInstance } from "./validation.ts";
+import { validateMetricShape, validateObjectInstance } from "./validation.ts";
 
 describe("inherited Object.prototype names are not schema properties", () => {
   const registry = seedExchangeOntology(new OntologyRegistry());
@@ -58,5 +58,16 @@ describe("schema evolution ignores inherited prototype names", () => {
       () => registry.updateObjectType("Account", { ...withProto, properties: props }),
       /property "toString" cannot be removed/,
     );
+  });
+});
+
+describe("metric measures ignore inherited prototype names", () => {
+  it("rejects a measure named like an Object.prototype member", () => {
+    const registry = seedExchangeOntology(new OntologyRegistry());
+    const issues = validateMetricShape(
+      { id: "bad_metric", description: "d", objectType: "Account", aggregation: "count_distinct", measure: "constructor" } as never,
+      (id) => registry.getObjectType(id),
+    );
+    assert.ok(issues.some((i) => i.includes('measure property "constructor" not on Account')));
   });
 });

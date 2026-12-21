@@ -117,7 +117,7 @@ export function validateMetricShape(
     issues.push(`${def.aggregation} metrics need a measure`);
   }
   for (const name of props) {
-    const p = type.properties[name];
+    const p = Object.hasOwn(type.properties, name) ? type.properties[name] : undefined;
     if (!p) {
       issues.push(`measure property "${name}" not on ${type.id}`);
     } else if (
