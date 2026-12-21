@@ -255,4 +255,13 @@ describe("ontology audit log", () => {
     assert.deepEqual(AuditLog.verify(restored.list()), { ok: true });
     assert.equal(restored.list()[2].prev, actions.audit.head);
   });
+
+  it("dry-runs leave the store untouched and keep the audit chain valid", () => {
+    const { actions, store } = world();
+    const before = JSON.stringify(store.list("Order"));
+    for (let i = 0; i < 3; i++) assert.equal(actions.execute(alice, "place_order", buy).status, "planned");
+    assert.equal(JSON.stringify(store.list("Order")), before);
+    assert.equal(actions.audit.list().length, 3);
+    assert.deepEqual(AuditLog.verify(actions.audit.list()), { ok: true });
+  });
 });
