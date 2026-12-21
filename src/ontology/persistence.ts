@@ -1,24 +1,37 @@
 import { createHash } from "node:crypto";
 import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { AuditLog, type AuditEntry } from "./audit.ts";
+import { canonicalJson } from "./canonical.ts";
 import { LineageGraph, type LineageSnapshot } from "./lineage.ts";
+import { validatePolicySet, type PolicySet } from "./policy.ts";
 import { OntologyRegistry, type RegistrySnapshot } from "./registry.ts";
 import { OntologyStore, type StoreSnapshot } from "./store.ts";
 import { OntologyValidationError } from "./types.ts";
 
+export { canonicalJson } from "./canonical.ts";
+
 /** On-disk format version. Bump when the envelope shape changes. */
-export const ONTOLOGY_FILE_FORMAT = 1;
+export const ONTOLOGY_FILE_FORMAT = 2;
+/** Older formats still readable: 1 had no policy set and no audit log. */
+const SUPPORTED_FORMATS: readonly number[] = [1, 2];
 
 export interface OntologyState {
   registry: OntologyRegistry;
   store: OntologyStore;
   lineage: LineageGraph;
+  /** Governed RBAC/ABAC policy set, when the state carries one. */
+  policySet?: PolicySet;
+  /** Append-only hash-chained action audit log, when the state carries one. */
+  audit?: AuditLog;
 }
 
 export interface OntologyPayload {
   registry: RegistrySnapshot;
   store: StoreSnapshot;
   lineage: LineageSnapshot;
+  policies?: PolicySet;
+  audit?: AuditEntry[];
 }
 
 export interface OntologyEnvelope {
@@ -31,16 +44,6 @@ export interface OntologyEnvelope {
   payload: OntologyPayload;
 }
 
-/** Deterministic JSON: object keys sorted recursively so the digest is stable. */
-export function canonicalJson(value: unknown): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
-  if (Array.isArray(value)) return `[${value.map((v) => canonicalJson(v)).join(",")}]`;
-  const entries = Object.entries(value as Record<string, unknown>)
-    .filter(([, v]) => v !== undefined)
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
-}
-
 export function digestPayload(payload: OntologyPayload): string {
   return createHash("sha256").update(canonicalJson(payload)).digest("hex");
 }
@@ -50,6 +53,8 @@ export function snapshotState(state: OntologyState): OntologyPayload {
     registry: state.registry.snapshot(),
     store: state.store.snapshot(),
     lineage: state.lineage.snapshot(),
+    ...(state.policySet ? { policies: structuredClone(state.policySet) } : {}),
+    ...(state.audit ? { audit: state.audit.snapshot() } : {}),
   };
 }
 
@@ -58,7 +63,17 @@ export function restoreState(payload: OntologyPayload, opts: { now?: () => Date 
   const registry = OntologyRegistry.fromSnapshot(payload.registry, opts);
   const store = OntologyStore.fromSnapshot(registry, payload.store, opts);
   const lineage = LineageGraph.fromSnapshot(payload.lineage, { registry, ...opts });
-  return { registry, store, lineage };
+  const state: OntologyState = { registry, store, lineage };
+  if (payload.policies !== undefined) {
+    const issues = validatePolicySet(registry, payload.policies);
+    if (issues.length) throw new OntologyValidationError("Corrupt policy set", issues);
+    state.policySet = structuredClone(payload.policies);
+  }
+  if (payload.audit !== undefined) {
+    if (!Array.isArray(payload.audit)) throw new OntologyValidationError("Corrupt audit log", ["audit is not an array"]);
+    state.audit = AuditLog.fromSnapshot(payload.audit);
+  }
+  return state;
 }
 
 export function encodeEnvelope(state: OntologyState, generation: number, savedAt: Date): OntologyEnvelope {
@@ -73,7 +88,7 @@ export function decodeEnvelope(raw: unknown, opts: { now?: () => Date } = {}): {
     throw new OntologyValidationError("Corrupt ontology file", ["root is not an object"]);
   }
   const env = raw as Partial<OntologyEnvelope>;
-  if (env.format !== ONTOLOGY_FILE_FORMAT) issues.push(`unsupported format ${String(env.format)}`);
+  if (!SUPPORTED_FORMATS.includes(env.format as number)) issues.push(`unsupported format ${String(env.format)}`);
   if (typeof env.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(env.sha256)) issues.push("missing sha256");
   if (!Number.isInteger(env.generation) || (env.generation as number) < 0) issues.push("invalid generation");
   const p = env.payload as Partial<OntologyPayload> | undefined;

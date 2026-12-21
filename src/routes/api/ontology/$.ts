@@ -9,18 +9,27 @@ let handlerPromise: Promise<Handler> | undefined;
 
 function ontologyHandler(): Promise<Handler> {
   handlerPromise ??= (async () => {
-    const [{ createOntologyHttpHandler, openFileBackedService }, { getSessionUser }] = await Promise.all([
+    const [
+      { createOntologyHttpHandler, openFileBackedService },
+      { getSessionUser },
+      { parseRoleGrants, rolesFor },
+    ] = await Promise.all([
       import("@/ontology/agent-api.ts"),
       import("@/lib/auth/verify.server"),
+      import("@/ontology/role-grants.ts"),
     ]);
+    const grants = parseRoleGrants(process.env.ONTOLOGY_ROLE_GRANTS);
     const service = await openFileBackedService();
     return createOntologyHttpHandler(service, {
       // A signed-in user is a trader scoped to their own account rows. No
       // session (or auth not configured) -> 401; there is no dev fallback.
-      // Elevated roles (ops/risk/agent) are not grantable over HTTP yet.
+      // Elevated roles (ops/risk/agent) come only from server config
+      // ONTOLOGY_ROLE_GRANTS="userId=ops,risk;other=agent".
       authenticate: async () => {
         const user = await getSessionUser();
-        return user ? { id: user.id, roles: ["trader"], attributes: { account_id: user.id } } : null;
+        return user
+          ? { id: user.id, roles: rolesFor(user.id, grants), attributes: { account_id: user.id } }
+          : null;
       },
     });
   })();
@@ -32,12 +41,17 @@ function ontologyHandler(): Promise<Handler> {
 
 async function handle(request: Request): Promise<Response> {
   try {
-    return await (await ontologyHandler())(request);
+    return await (
+      await ontologyHandler()
+    )(request);
   } catch {
-    return new Response(JSON.stringify({ error: "unavailable", message: "Ontology service unavailable" }), {
-      status: 503,
-      headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
-    });
+    return new Response(
+      JSON.stringify({ error: "unavailable", message: "Ontology service unavailable" }),
+      {
+        status: 503,
+        headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+      },
+    );
   }
 }
 

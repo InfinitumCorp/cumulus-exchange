@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { canonicalJson } from "./persistence.ts";
+import { canonicalJson } from "./canonical.ts";
 import { OntologyValidationError } from "./types.ts";
 
 // Append-only, hash-chained audit log for ontology actions. Same idea as the

@@ -14,7 +14,7 @@ import {
 } from "./agent-api.ts";
 import { AuditLog } from "./audit.ts";
 import { OntologyFileStore } from "./persistence.ts";
-import { MASK, type Principal } from "./policy.ts";
+import { EXCHANGE_POLICIES, MASK, type Principal } from "./policy.ts";
 import { QueryDeniedError } from "./query.ts";
 
 const clock = () => new Date("2026-12-20T15:40:00.000Z");
@@ -360,5 +360,42 @@ describe("file-backed ontology service", () => {
     assert.equal(second.store.get("Account", "a2")?.status, "active");
     const search = (await second.callTool(alice, "ontology_search", { objectType: "Order" })) as { total: number };
     assert.equal(search.total, 2);
+  });
+
+  it("persists the audit log and policy set across restarts, including dry-run and denied entries", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ontology-api-"));
+    dirs.push(dir);
+    const file = join(dir, "ontology.json");
+    const first = await openFileBackedService(new OntologyFileStore(file, { now: clock }), { now: clock });
+    populate(first);
+    const handle = createOntologyHttpHandler(first, { authenticate: () => alice });
+
+    const dry = ((await (await handle(post("/tools/ontology_action", { action: "place_order", params: buy }))).json()) as {
+      result: { planHash: string };
+    }).result;
+    // A denied action (another account's order) must also be audited.
+    const denied = await handle(post("/tools/ontology_action", { action: "cancel_order", params: { order_id: "o2" } }));
+    assert.equal(denied.status, 403);
+    const res = await handle(
+      post("/tools/ontology_action", { action: "place_order", params: buy, dryRun: false, confirmPlanHash: dry.planHash }),
+    );
+    assert.equal(res.status, 200);
+    const beforeRestart = first.actions.audit.list();
+    assert.deepEqual(beforeRestart.map((e) => e.outcome), ["planned", "denied", "applied"]);
+    assert.deepEqual(first.policies.snapshot(), EXCHANGE_POLICIES);
+
+    const second = await openFileBackedService(new OntologyFileStore(file, { now: clock }), { now: clock });
+    const restored = second.actions.audit.list();
+    assert.deepEqual(restored, beforeRestart);
+    assert.deepEqual(AuditLog.verify(restored), { ok: true });
+    assert.equal(second.actions.audit.head, first.actions.audit.head);
+    assert.deepEqual(second.policies.snapshot(), first.policies.snapshot());
+
+    // The restored chain keeps growing from the persisted head.
+    const again = second.actions.execute(alice, "cancel_order", { order_id: "o1" }, { dryRun: true });
+    assert.equal(again.status, "planned");
+    assert.equal(again.audit.seq, beforeRestart.length);
+    assert.equal(again.audit.prev, beforeRestart[beforeRestart.length - 1].hash);
+    assert.deepEqual(AuditLog.verify(second.actions.audit.list()), { ok: true });
   });
 });

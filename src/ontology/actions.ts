@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { AuditLog, type AuditEntry } from "./audit.ts";
-import { canonicalJson } from "./persistence.ts";
+import { canonicalJson } from "./canonical.ts";
 import type { PolicyEngine, Principal } from "./policy.ts";
 import type { OntologyStore } from "./store.ts";
 import { OPEN_ORDER_STATUSES } from "./seed.ts";
