@@ -75,6 +75,8 @@ function maskQuotedSecrets(text) {
       SCALAR_VALUE.lastIndex = start;
       if (SCALAR_VALUE.test(text)) end = SCALAR_VALUE.lastIndex;
     }
+    // Unbalanced/unterminated value (truncated text): fail closed and mask to the end.
+    if (end < 0 && /["'[{]/.test(text[start] ?? "")) end = text.length;
     if (end < 0) continue;
     out += `${text.slice(last, start)}"[redacted]"`;
     last = end;

@@ -338,3 +338,10 @@ test("quoted secret keys with deeply nested object/array values are fully masked
   const out = capture(() => log("info", "x", { t: '{"auth":{"k":{"a":"S1"}},"secret":[["S2"],{"b":"]"}],"ok":1}' }));
   assert.equal(out.t, '{"auth":"[redacted]","secret":"[redacted]","ok":1}');
 });
+
+test("truncated/unterminated values of quoted secret keys are masked to the end", () => {
+  const a = capture(() => log("info", "x", { t: '{"ok":1,"auth":{"k":{"a":"S1"' }));
+  assert.equal(a.t, '{"ok":1,"auth":"[redacted]"');
+  const b = capture(() => log("info", "x", { t: '{"password":"abc' }));
+  assert.equal(b.t, '{"password":"[redacted]"');
+});
