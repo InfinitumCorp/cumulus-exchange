@@ -99,6 +99,10 @@ function scrub(value, depth = 0) {
   // Past the depth cap, drop the subtree: returning it raw would let a nested credential through.
   if (depth >= 4) return "[truncated]";
   if (Array.isArray(value)) return value.map((item) => scrub(item, depth + 1));
+  // Map/Set have no own enumerable keys and would serialise as `{}`; log them as plain data
+  // (Map keys go through the same sensitive-name filter as object keys).
+  if (value instanceof Set) return scrub([...value], depth);
+  if (value instanceof Map) return scrub(Object.fromEntries([...value].map(([k, v]) => [String(k), v])), depth);
   // An Error's name/message/stack are non-enumerable and would serialise as `{}`; keep the
   // diagnostics but not the stack or custom fields (which may carry request data).
   if (value instanceof Error) return { name: value.name, message: scrub(String(value.message), depth + 1) };

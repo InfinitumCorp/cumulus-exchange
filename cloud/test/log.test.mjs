@@ -373,3 +373,9 @@ test("a BigInt field is kept as a string instead of dropping the whole line's fi
   assert.equal(out.status, 200);
   assert.equal(out.fieldsDropped, undefined);
 });
+
+test("Map and Set fields are logged as data, with sensitive Map keys dropped", () => {
+  const out = capture(() => log("info", "m", { m: new Map([["a", 1], ["token", "t0k"]]), s: new Set([1, 2]) }));
+  assert.deepEqual(out.m, { a: 1 });
+  assert.deepEqual(out.s, [1, 2]);
+});
