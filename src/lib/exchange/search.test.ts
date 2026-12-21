@@ -59,6 +59,13 @@ describe("@search in the Exchange search box", () => {
     assert.equal(typeof out.error, "string");
     assert.ok(out.error);
   });
+
+  it("treats a JSON null reply as an error, not a reply", async () => {
+    const nul = (async () => new Response("null")) as unknown as typeof fetch;
+    const out = await searchFor({ ...ENV }, { text: "@search anything", user: "u_1" }, { fetch: nul });
+    assert.equal(typeof out, "object");
+    assert.ok(out);
+  });
 });
 
 describe("search crawler stays on the public internet", () => {

@@ -23,6 +23,7 @@ describe("callConjure", () => {
     const down = { error: "Conjure is unavailable right now." };
     assert.deepEqual(await callConjure(async () => { throw new Error("import failed"); }, req, "u"), down);
     assert.deepEqual(await callConjure(async () => async () => new Response("<html>", { status: 200 }), req, "u"), down);
+    for (const body of [null, "text", 5]) assert.deepEqual(await callConjure(async () => async () => json(body), req, "u"), down);
   });
 });
 
