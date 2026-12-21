@@ -137,3 +137,15 @@ describe("registry rejects a __proto__ property instead of dropping it", () => {
     );
   });
 });
+
+describe("store snapshots keep prototype-named primary keys", () => {
+  it("round-trips an object whose primary key is __proto__", () => {
+    const registry = seedExchangeOntology(new OntologyRegistry());
+    const store = new OntologyStore(registry);
+    store.upsert("Account", JSON.parse('{"account_id":"__proto__","display_name":"P","tier":"retail","status":"active","created_at":"2026-01-01T00:00:00Z"}'));
+    const snap = JSON.parse(JSON.stringify(store.snapshot()));
+    const restored = OntologyStore.fromSnapshot(registry, snap);
+    assert.equal(restored.get("Account", "__proto__")?.account_id, "__proto__");
+    assert.equal(restored.list("Account").length, 1);
+  });
+});
