@@ -229,6 +229,28 @@ describe("ontology HTTP surface", () => {
     assert.equal(big.status, 413);
   });
 
+  it("serves lineage impact analysis over HTTP and MCP, rejecting bad nodes", async () => {
+    const { handle } = world();
+    const ok = await handle(post("/tools/ontology_lineage", { node: "field:Order.status" }, "agent"));
+    assert.equal(ok.status, 200);
+    const body = (await ok.json()) as { result: { entries: Array<{ node: { id: string } }> } };
+    assert.ok(body.result.entries.some((e) => e.node.id === "metric:open_order_count"));
+    const bad = await handle(post("/tools/ontology_lineage", { node: "object:Nope" }, "agent"));
+    assert.ok(bad.status >= 400 && bad.status < 500);
+    const rpc = await handle(
+      post(
+        "/mcp",
+        { jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "ontology_lineage", arguments: { node: "metric:realised_pnl", direction: "upstream" } } },
+        "agent",
+      ),
+    );
+    assert.equal(rpc.status, 200);
+    const out = (await rpc.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
+    assert.notEqual(out.result.isError, true);
+    assert.match(out.result.content[0].text, /transform:compute_trade_pnl/);
+    assert.equal((await handle(post("/tools/ontology_lineage", { node: "field:Order.status" }, "nobody"))).status, 401);
+  });
+
   it("masks sensitive columns for agents over HTTP", async () => {
     const { handle } = world();
     const res = await handle(post("/tools/ontology_get", { objectType: "Account", id: "a1" }, "agent"));
