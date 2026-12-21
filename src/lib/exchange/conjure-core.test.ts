@@ -27,6 +27,15 @@ describe("callConjure", () => {
   });
 });
 
+describe("callConjure error field", () => {
+  it("ignores a non-string error from a failing reply", async () => {
+    for (const error of [{ detail: "x" }, 5, ["a"], ""]) {
+      const reply = await callConjure(async () => async () => json({ error }, 502), req, "u_1");
+      assert.equal(reply.error, "Conjure is unavailable right now.");
+    }
+  });
+});
+
 describe("parseConjureInput", () => {
   it("keeps strings and defaults context", () => {
     assert.deepEqual(parseConjureInput({ text: "hi" }), { text: "hi", context: "" });

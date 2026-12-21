@@ -13,7 +13,7 @@ export async function callConjure(routes: () => Promise<ConjureRouteHandler>, re
     const body = (await res.json()) as ConjureReply | null;
     // A JSON `null` (or other non-object) reply is an outage too: callers read fields off the reply.
     if (!body || typeof body !== "object") return { error: "Conjure is unavailable right now." };
-    return res.ok ? body : { error: body.error || "Conjure is unavailable right now." };
+    return res.ok ? body : { error: typeof body.error === "string" && body.error ? body.error : "Conjure is unavailable right now." };
   } catch {
     // A thrown route or a reply that is not JSON is an outage, not a crash of the search box.
     return { error: "Conjure is unavailable right now." };
