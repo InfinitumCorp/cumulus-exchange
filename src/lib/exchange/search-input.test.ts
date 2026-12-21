@@ -17,4 +17,10 @@ describe("parseSearchInput", () => {
   it("drops non-string context", () => {
     assert.equal(parseSearchInput({ text: "q", context: {} }).context, "");
   });
+  it("never cuts a surrogate pair in half", () => {
+    const out = parseSearchInput({ text: "a".repeat(7999) + "😀", context: "a".repeat(7999) + "😀" });
+    assert.equal(out.text, "a".repeat(7999));
+    assert.equal(out.context, "a".repeat(7999));
+    assert.equal(parseSearchInput({ text: "a".repeat(7998) + "😀" }).text.length, 8000);
+  });
 });
