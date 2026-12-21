@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
 import { SignJWT, createLocalJWKSet, exportJWK } from "jose";
-import { verifyCidIdToken } from "./cumulus-id-token.server.ts";
+import { cidJwks, verifyCidIdToken } from "./cumulus-id-token.server.ts";
 
 const config = { issuer: "https://id.example.test/realms/cid", clientId: "client-1" };
 
@@ -71,5 +71,43 @@ describe("verifyCidIdToken", () => {
       .setIssuer(config.issuer).setAudience(config.clientId).setIssuedAt(now).setExpirationTime(now + 300)
       .sign(other);
     await assert.rejects(verifyCidIdToken(config, forged, { keys }));
+  });
+
+  it("pins ES256: rejects HS256 and ES384 tokens even with a matching kid", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const hs = await new SignJWT({ sub: "user-1" })
+      .setProtectedHeader({ alg: "HS256", kid: "k1" })
+      .setIssuer(config.issuer).setAudience(config.clientId).setIssuedAt(now).setExpirationTime(now + 300)
+      .sign(new TextEncoder().encode("0123456789abcdef0123456789abcdef"));
+    await assert.rejects(verifyCidIdToken(config, hs, { keys }));
+    const p384 = generateKeyPairSync("ec", { namedCurve: "P-384" });
+    const es384 = await new SignJWT({ sub: "user-1" })
+      .setProtectedHeader({ alg: "ES384", kid: "k1" })
+      .setIssuer(config.issuer).setAudience(config.clientId).setIssuedAt(now).setExpirationTime(now + 300)
+      .sign(p384.privateKey);
+    await assert.rejects(verifyCidIdToken(config, es384, { keys }));
+  });
+
+  it("rejects tokens with a missing or empty subject, or without iat", async () => {
+    await assert.rejects(verifyCidIdToken(config, await sign({ sub: undefined }), { keys }));
+    await assert.rejects(verifyCidIdToken(config, await sign({ sub: "" }), { keys }), /subject/);
+    const now = Math.floor(Date.now() / 1000);
+    const noIat = await new SignJWT({ sub: "user-1" })
+      .setProtectedHeader({ alg: "ES256", kid: "k1" })
+      .setIssuer(config.issuer).setAudience(config.clientId).setExpirationTime(now + 300)
+      .sign(privateKey);
+    await assert.rejects(verifyCidIdToken(config, noIat, { keys }));
+  });
+
+  it("honours currentDate when judging expiry", async () => {
+    const token = await sign({}, { exp: Math.floor(Date.now() / 1000) + 60 });
+    await assert.rejects(
+      verifyCidIdToken(config, token, { keys, currentDate: new Date(Date.now() + 3600_000) }),
+    );
+  });
+
+  it("caches one JWKS resolver per issuer", () => {
+    assert.equal(cidJwks(config.issuer), cidJwks(config.issuer));
+    assert.notEqual(cidJwks(config.issuer), cidJwks("https://other.example.test/realms/cid"));
   });
 });
