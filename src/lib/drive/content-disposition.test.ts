@@ -63,6 +63,29 @@ test("readJsonObject: empty body is {}, non-objects and bad JSON are 400", async
   await assert.rejects(readJsonObject(declared, 1024), (err: { status?: number }) => err.status === 413);
 });
 
+test("readJsonObject: streamed body without content-length is capped in bytes", async () => {
+  const stream = (text: string) => {
+    const bytes = new TextEncoder().encode(text);
+    return new ReadableStream<Uint8Array>({
+      start(controller) {
+        // Two chunks so the cap is enforced across reads, not on one buffer.
+        controller.enqueue(bytes.slice(0, Math.ceil(bytes.length / 2)));
+        controller.enqueue(bytes.slice(Math.ceil(bytes.length / 2)));
+        controller.close();
+      },
+    });
+  };
+  const req = (text: string) =>
+    new Request("http://localhost/x", { method: "POST", body: stream(text), duplex: "half" } as RequestInit);
+  const status = (err: { status?: number }) => err.status === 413;
+  // 12 UTF-16 units but 16 bytes ("é" is 2 bytes): a string-length check would pass a 14-byte cap.
+  const body = JSON.stringify({ a: "éééé" });
+  assert.equal(body.length, 12);
+  assert.equal(new TextEncoder().encode(body).length, 16);
+  await assert.rejects(readJsonObject(req(body), 14), status);
+  assert.deepEqual(await readJsonObject(req(body), 64), { a: "éééé" });
+});
+
 test("jsonNumber: only real numbers pass, everything else is NaN", () => {
   assert.equal(jsonNumber(3600), 3600);
   assert.equal(jsonNumber(0), 0);
