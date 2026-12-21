@@ -6,6 +6,7 @@ import { OntologyRegistry } from "./registry.ts";
 import { seedExchangeOntology } from "./seed.ts";
 import { OntologyStore } from "./store.ts";
 import { validateMetricShape, validateObjectInstance } from "./validation.ts";
+import type { ObjectTypeDefinition } from "./types.ts";
 
 describe("inherited Object.prototype names are not schema properties", () => {
   const registry = seedExchangeOntology(new OntologyRegistry());
@@ -41,7 +42,7 @@ describe("schema evolution ignores inherited prototype names", () => {
     const before = registry.getObjectType("Account")!;
     const next = registry.updateObjectType("Account", {
       ...before,
-      properties: { ...before.properties, constructor: { type: "string" } },
+      properties: { ...before.properties, constructor: { type: "string" as const } },
     });
     assert.ok(Object.hasOwn(next.properties, "constructor"));
     assert.equal(registry.getHistory("Account").at(-1)?.detail, "added constructor");
@@ -52,10 +53,10 @@ describe("schema evolution ignores inherited prototype names", () => {
     const before = registry.getObjectType("Account")!;
     const withProto = registry.updateObjectType("Account", {
       ...before,
-      properties: { ...before.properties, toString: { type: "string" } },
+      properties: { ...before.properties, toString: { type: "string" as const } },
     });
-    const props = { ...withProto.properties };
-    delete (props as Record<string, unknown>).toString;
+    const props: ObjectTypeDefinition["properties"] = { ...withProto.properties };
+    Reflect.deleteProperty(props, "toString");
     assert.throws(
       () => registry.updateObjectType("Account", { ...withProto, properties: props }),
       /property "toString" cannot be removed/,
@@ -111,7 +112,7 @@ describe("instance reads and masking only see own properties", () => {
     primaryKey: "probe_id",
     properties: {
       probe_id: { type: "string", required: true },
-      constructor: { type: "string", required: true, sensitive: true },
+      constructor: { type: "string" as const, required: true, sensitive: true },
     },
   });
   const probe = registry.getObjectType("Probe")!;

@@ -22,7 +22,7 @@ const order: ObjectTypeDefinition = {
     meta: { type: "json" },
     live: { type: "boolean" },
   },
-} as ObjectTypeDefinition;
+} as unknown as ObjectTypeDefinition;
 
 describe("validateObjectTypeShape", () => {
   it("accepts a well-formed type", () => {
@@ -88,7 +88,7 @@ describe("validateMetricShape", () => {
     objectType: "Order",
     aggregation: "sum",
     measure: { multiply: ["qty", "price"] },
-  } as MetricDefinition;
+  } as unknown as MetricDefinition;
 
   it("accepts valid metrics", () => {
     assert.deepEqual(validateMetricShape(base, get), []);
