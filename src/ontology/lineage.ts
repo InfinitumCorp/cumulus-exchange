@@ -128,7 +128,7 @@ export class LineageGraph {
       if (input.kind === "field") {
         const t = this.registry.getObjectType(input.objectType ?? "");
         if (!t) issues.push(`object type "${input.objectType}" is not registered`);
-        else if (!(input.property! in t.properties)) {
+        else if (!Object.hasOwn(t.properties, input.property!)) {
           issues.push(`property "${input.property}" is not on ${input.objectType}`);
         }
       }

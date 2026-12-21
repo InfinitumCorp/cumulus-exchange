@@ -48,11 +48,11 @@ export function validatePolicySet(registry: OntologyRegistry, set: PolicySet): s
     }
     if (!Array.isArray(r.roles) || r.roles.length === 0) issues.push(`rule ${i}: roles must be non-empty`);
     for (const b of r.rows ?? []) {
-      if (!(b.property in t.properties)) issues.push(`rule ${i}: unknown row property "${b.property}"`);
+      if (!Object.hasOwn(t.properties, b.property)) issues.push(`rule ${i}: unknown row property "${b.property}"`);
       if (!b.attribute) issues.push(`rule ${i}: row binding needs an attribute`);
     }
     for (const c of r.unmask ?? []) {
-      if (c !== "*" && !(c in t.properties)) issues.push(`rule ${i}: unknown unmask column "${c}"`);
+      if (c !== "*" && !Object.hasOwn(t.properties, c)) issues.push(`rule ${i}: unknown unmask column "${c}"`);
     }
   });
   return issues;

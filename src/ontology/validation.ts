@@ -47,7 +47,7 @@ export function validateObjectTypeShape(def: ObjectTypeDefinition): string[] {
       issues.push(`property "${name}" enum is only allowed on non-empty string properties`);
     }
   }
-  if (typeof def.primaryKey !== "string" || !(def.primaryKey in props)) {
+  if (typeof def.primaryKey !== "string" || !Object.hasOwn(props, def.primaryKey)) {
     issues.push("primaryKey must name a declared property");
   } else {
     const pk = props[def.primaryKey];
@@ -85,7 +85,7 @@ export function validatePredicates(
 ): string[] {
   const issues: string[] = [];
   for (const p of filter ?? []) {
-    if (!(p.property in type.properties)) {
+    if (!Object.hasOwn(type.properties, p.property)) {
       issues.push(`filter property "${p.property}" not on ${type.id}`);
     }
     if (!FILTER_OPS.has(p.op)) issues.push(`filter op "${String(p.op)}" unsupported`);
@@ -165,7 +165,7 @@ export function validateObjectInstance(type: ObjectTypeDefinition, obj: Ontology
   const issues: string[] = [];
   if (obj === null || typeof obj !== "object" || Array.isArray(obj)) return ["object must be a plain object"];
   for (const key of Object.keys(obj)) {
-    if (!(key in type.properties)) issues.push(`unknown property "${key}" for ${type.id}`);
+    if (!Object.hasOwn(type.properties, key)) issues.push(`unknown property "${key}" for ${type.id}`);
   }
   for (const [name, def] of Object.entries(type.properties)) {
     const value = obj[name];
