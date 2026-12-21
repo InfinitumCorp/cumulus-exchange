@@ -127,7 +127,14 @@ function scrub(value, depth = 0) {
  */
 export function log(level, msg, fields = {}) {
   // Reserved keys go last so a caller field named `level`, `msg` or `ts` cannot overwrite them.
-  const reserved = { ts: new Date().toISOString(), level, msg: scrub(msg), service: "cumulus-cloud" };
+  let safeMsg;
+  try {
+    safeMsg = scrub(msg);
+  } catch {
+    // A non-string msg with a throwing getter/toJSON must not throw out of the logger either.
+    safeMsg = "[unloggable msg]";
+  }
+  const reserved = { ts: new Date().toISOString(), level, msg: safeMsg, service: "cumulus-cloud" };
   let line;
   try {
     line = JSON.stringify({ ...scrub(fields), ...reserved });

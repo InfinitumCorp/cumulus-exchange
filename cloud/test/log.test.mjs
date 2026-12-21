@@ -379,3 +379,10 @@ test("Map and Set fields are logged as data, with sensitive Map keys dropped", (
   assert.deepEqual(out.m, { a: 1 });
   assert.deepEqual(out.s, [1, 2]);
 });
+
+test("a msg whose serialisation throws does not throw out of the logger", () => {
+  const bad = { toJSON() { throw new Error("boom"); } };
+  const out = capture(() => log("info", bad, { status: 1 }));
+  assert.equal(out.msg, "[unloggable msg]");
+  assert.equal(out.status, 1);
+});
