@@ -13,7 +13,7 @@ test("product UI source uses only black, white and grey", () => {
   for (const entry of readdirSync(join(root, "src"), { recursive: true, withFileTypes: true })) {
     if (!entry.isFile() || !/\.(css|tsx?)$/.test(entry.name) || entry.name.includes(".test.")) continue;
     const file = join(entry.parentPath, entry.name);
-    const name = relative(root, file);
+    const name = relative(root, file).split("\\").join("/");
     if (vendored.has(name)) continue;
     const text = readFileSync(file, "utf8");
     for (const [color, hex] of text.matchAll(/#([0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b/gi)) {
