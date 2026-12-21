@@ -98,6 +98,9 @@ function scrub(value, depth = 0) {
   if (value === null || typeof value !== "object") return value;
   // Past the depth cap, drop the subtree: returning it raw would let a nested credential through.
   if (depth >= 4) return "[truncated]";
+  // Buffers/typed arrays/ArrayBuffers would expand to one JSON entry per byte (a multi-MB log line);
+  // log only their size.
+  if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return `[binary ${value.byteLength} bytes]`;
   if (Array.isArray(value)) return value.map((item) => scrub(item, depth + 1));
   // Map/Set have no own enumerable keys and would serialise as `{}`; log them as plain data
   // (Map keys go through the same sensitive-name filter as object keys).

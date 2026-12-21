@@ -386,3 +386,10 @@ test("a msg whose serialisation throws does not throw out of the logger", () => 
   assert.equal(out.msg, "[unloggable msg]");
   assert.equal(out.status, 1);
 });
+
+test("binary fields are logged by size instead of one entry per byte", () => {
+  const out = capture(() => log("info", "b", { buf: Buffer.alloc(100000), u8: new Uint8Array(3), ab: new ArrayBuffer(5) }));
+  assert.equal(out.buf, "[binary 100000 bytes]");
+  assert.equal(out.u8, "[binary 3 bytes]");
+  assert.equal(out.ab, "[binary 5 bytes]");
+});
