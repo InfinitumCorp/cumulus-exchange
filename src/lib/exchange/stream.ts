@@ -59,14 +59,21 @@ function round6(value: number): number {
   return Math.round(value * 1e6) / 1e6;
 }
 
+function wrapLon(lon: number): number {
+  if (lon > 180) return lon - 360;
+  if (lon < -180) return lon + 360;
+  return lon;
+}
+
 /** Deterministic preview drift for observation assets. Not a live sensor feed. */
 export function drift(fix: AssetFix, seq: number): AssetFix {
   if (fix.kind !== "asset") return fix;
   const step = (seq % 8) - 3;
   return {
     ...fix,
-    lat: round6(fix.lat + step * 0.01),
-    lon: round6(fix.lon + step * 0.01),
+    // Keep drifted fixes valid WGS84: clamp at the poles, wrap across the antimeridian.
+    lat: round6(Math.max(-90, Math.min(90, fix.lat + step * 0.01))),
+    lon: round6(wrapLon(fix.lon + step * 0.01)),
   };
 }
 

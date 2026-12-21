@@ -37,6 +37,16 @@ describe("exchange preview stream", () => {
     assert.deepEqual(drift(asset, 3), { ...asset, lat: asset.lat, lon: asset.lon });
   });
 
+  it("drift stays within valid lat/lon at the poles and antimeridian", () => {
+    const [edge] = assetFixes([ds({ id: "e", bbox: [179.99, 89.99, 179.99, 89.99] })]);
+    for (let seq = 0; seq < 32; seq++) {
+      const moved = drift(edge, seq);
+      assert.ok(moved.lat <= 90 && moved.lat >= -90);
+      assert.ok(moved.lon <= 180 && moved.lon >= -180);
+    }
+    assert.equal(drift(edge, 7).lon, -179.97);
+  });
+
   it("SSE frames round-trip and malformed frames are rejected", () => {
     const tick: AssetTick = { id: "asset_a", datasetId: "a", lat: 1.5, lon: -2, at: "2026-12-10T00:00:00.000Z", seq: 7 };
     const frame = encodeSse(tick);
