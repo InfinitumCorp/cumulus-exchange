@@ -128,7 +128,15 @@ export function createPreviewFeed(datasets: Dataset[], intervalMs = 2000) {
         };
         const decoded = decodeSse(encodeSse(tick));
         if (!decoded) return;
-        for (const listener of listeners) listener(decoded);
+        // One throwing subscriber must not starve the others or escape the timer
+        // callback (an uncaught exception there would take the process down).
+        for (const listener of [...listeners]) {
+          try {
+            listener(decoded);
+          } catch {
+            // ignore: a broken consumer is its own problem
+          }
+        }
       }, intervalMs);
     },
     stop() {

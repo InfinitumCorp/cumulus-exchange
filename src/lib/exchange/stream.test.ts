@@ -63,6 +63,20 @@ describe("exchange preview stream", () => {
     assert.equal(ticks.length, count, "no ticks after stop");
   });
 
+  it("a throwing subscriber does not starve the others or kill the feed", async () => {
+    const feed = createPreviewFeed([ds({ id: "a" })], 5);
+    const seen: number[] = [];
+    feed.subscribe(() => {
+      throw new Error("boom");
+    });
+    feed.subscribe((tick) => seen.push(tick.seq));
+    feed.start();
+    const deadline = Date.now() + 2000;
+    while (seen.length < 2 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
+    feed.stop();
+    assert.ok(seen.length >= 2, `expected ticks to keep flowing, got ${seen.length}`);
+  });
+
   it("a feed with no moving assets emits nothing", async () => {
     const feed = createPreviewFeed([ds({ modality: "aggregate" } as Partial<Dataset>)], 5);
     let n = 0;
