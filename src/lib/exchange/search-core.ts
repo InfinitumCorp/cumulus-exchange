@@ -35,6 +35,8 @@ export async function searchFor(
 
 /** The answer and its sources as plain text for the search box. */
 export function searchAsText(reply: SearchReply): string {
-  const sources = (reply.sources ?? []).map((s) => `[${s.n}] ${s.title}\n    ${s.url}`).join("\n");
+  // A malformed gateway reply (sources not an array, or non-object entries) must not crash the search box.
+  const list = Array.isArray(reply.sources) ? reply.sources.filter((s) => s && typeof s === "object") : [];
+  const sources = list.map((s) => `[${s.n}] ${s.title}\n    ${s.url}`).join("\n");
   return `${reply.answer || "No written answer: here are the sources."}${sources ? `\n\nSources\n${sources}` : ""}`;
 }

@@ -38,6 +38,8 @@ describe("@search in the Exchange search box", () => {
     assert.equal(searchAsText({ answer: null, sources: [{ n: 1, title: "A", url: "https://a.example", snippet: "" }] }), "No written answer: here are the sources.\n\nSources\n[1] A\n    https://a.example");
     assert.equal(searchAsText({ answer: "Done." }), "Done.");
     assert.equal(searchAsText({ answer: "Done.", sources: [] }), "Done.");
+    assert.equal(searchAsText({ answer: "Done.", sources: "oops" as never }), "Done.");
+    assert.equal(searchAsText({ answer: "Done.", sources: [null, 3] as never }), "Done.");
   });
 
   it("surfaces the route's own message for a bare @search and hides upstream details", async () => {
