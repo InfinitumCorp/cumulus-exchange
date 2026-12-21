@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { callConjure } from "./conjure-core";
 
 /**
  * @conjure in Cumulus://Cloud: type "@conjure <question>" in the catalog search and press Enter.
@@ -11,19 +12,7 @@ async function routes() {
   return conjureRoutesFromEnv(process.env, { prefix: "/conjure", source: "exchange" });
 }
 
-type ConjureReply = { mention?: boolean; text?: string; ticket?: string | null; prediction?: { status: string } | null; error?: string };
-
-async function call(request: Request, user: string): Promise<ConjureReply> {
-  try {
-    const res = await (await routes())(request, { user });
-    if (!res) return { error: "Conjure is unavailable." };
-    const body = (await res.json()) as ConjureReply;
-    return res.ok ? body : { error: body.error || "Conjure is unavailable right now." };
-  } catch {
-    // A thrown route or a reply that is not JSON is an outage, not a crash of the search box.
-    return { error: "Conjure is unavailable right now." };
-  }
-}
+const call = (request: Request, user: string) => callConjure(routes, request, user);
 
 export const startConjure = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
