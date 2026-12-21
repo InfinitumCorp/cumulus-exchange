@@ -12,7 +12,7 @@ import {
   cidEndpoints,
   cidUserInfo,
 } from "./cumulus-id.ts";
-import { verifyCidIdToken } from "./cumulus-id-token.server.ts";
+import { cidJwks, verifyCidIdToken } from "./cumulus-id-token.server.ts";
 
 const ISSUER = "https://id.cumuluscloud.app/realms/cumulus";
 
@@ -117,5 +117,29 @@ describe("Cumulus://ID ID token", () => {
     );
     const other = await signer();
     await assert.rejects(verifyCidIdToken(config, await other.sign({}), { keys }));
+  });
+  it("requires the nonce to be present when one is expected, and ignores it when none is", async () => {
+    const { keys, sign } = await signer();
+    const noNonce = await sign({});
+    await assert.rejects(verifyCidIdToken(config, noNonce, { keys, nonce: "n1" }), /nonce/);
+    assert.equal((await verifyCidIdToken(config, noNonce, { keys })).sub, "cid_7c1e");
+  });
+
+  it("refuses a token signed with a non-ES256 algorithm", async () => {
+    const { keys } = await signer();
+    const hs = await new SignJWT({})
+      .setProtectedHeader({ alg: "HS256", kid: "k1" })
+      .setIssuer(ISSUER)
+      .setAudience("cumulus-cloud")
+      .setSubject("cid_7c1e")
+      .setIssuedAt()
+      .setExpirationTime("5m")
+      .sign(new TextEncoder().encode("a-shared-secret-of-at-least-32-bytes!"));
+    await assert.rejects(verifyCidIdToken(config, hs, { keys }));
+  });
+
+  it("reuses one JWKS per issuer", () => {
+    assert.equal(cidJwks(ISSUER), cidJwks(`${ISSUER}/`));
+    assert.notEqual(cidJwks(ISSUER), cidJwks("https://id.example.test/realms/other"));
   });
 });
