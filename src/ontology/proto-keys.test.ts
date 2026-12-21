@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { PolicyEngine } from "./policy.ts";
+import { EXCHANGE_POLICIES, PolicyEngine } from "./policy.ts";
+import { OntologyQueryEngine } from "./query.ts";
 import { OntologyRegistry } from "./registry.ts";
 import { seedExchangeOntology } from "./seed.ts";
+import { OntologyStore } from "./store.ts";
 import { validateMetricShape, validateObjectInstance } from "./validation.ts";
 
 describe("inherited Object.prototype names are not schema properties", () => {
@@ -69,5 +71,33 @@ describe("metric measures ignore inherited prototype names", () => {
       (id) => registry.getObjectType(id),
     );
     assert.ok(issues.some((i) => i.includes('measure property "constructor" not on Account')));
+  });
+});
+
+describe("query engine rejects inherited prototype names as properties", () => {
+  const ops = { id: "ops-1", roles: ["ops"] };
+  const engine = () => {
+    const registry = seedExchangeOntology(new OntologyRegistry());
+    const store = new OntologyStore(registry);
+    return new OntologyQueryEngine(store, new PolicyEngine(registry, EXCHANGE_POLICIES));
+  };
+
+  it("search rejects prototype-named filter and orderBy properties", () => {
+    const q = engine();
+    assert.throws(
+      () => q.search(ops, { objectType: "Order", filter: [{ property: "constructor", op: "eq", value: 1 }] }),
+      /filter property "constructor" not on Order/,
+    );
+    assert.throws(
+      () => q.search(ops, { objectType: "Order", orderBy: { property: "toString" } }),
+      /orderBy property "toString" not on Order/,
+    );
+  });
+
+  it("aggregate rejects prototype-named groupBy properties", () => {
+    assert.throws(
+      () => engine().aggregate(ops, { metric: "volume", groupBy: ["hasOwnProperty"] }),
+      /groupBy property "hasOwnProperty" not on Trade/,
+    );
   });
 });
