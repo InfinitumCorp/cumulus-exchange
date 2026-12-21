@@ -40,6 +40,7 @@ describe("@search in the Exchange search box", () => {
     assert.equal(searchAsText({ answer: "Done.", sources: [] }), "Done.");
     assert.equal(searchAsText({ answer: "Done.", sources: "oops" as never }), "Done.");
     assert.equal(searchAsText({ answer: "Done.", sources: [null, 3] as never }), "Done.");
+    assert.equal(searchAsText({ answer: "Done.", sources: [{ url: "https://b.example" }, { title: "no url" }, { n: "x", title: 5, url: "https://c.example" }] as never }), "Done.\n\nSources\n[1] https://b.example\n    https://b.example\n[2] https://c.example\n    https://c.example");
     assert.equal(searchAsText({ answer: { x: 1 } as never }), "No written answer: here are the sources.");
   });
 

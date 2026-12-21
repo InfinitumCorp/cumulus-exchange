@@ -36,7 +36,8 @@ export async function searchFor(
 /** The answer and its sources as plain text for the search box. */
 export function searchAsText(reply: SearchReply): string {
   // A malformed gateway reply (sources not an array, or non-object entries) must not crash the search box.
-  const list = Array.isArray(reply.sources) ? reply.sources.filter((s) => s && typeof s === "object") : [];
-  const sources = list.map((s) => `[${s.n}] ${s.title}\n    ${s.url}`).join("\n");
+  // Entries without a string url are dropped; a missing title falls back to the url (never prints "undefined").
+  const list = Array.isArray(reply.sources) ? reply.sources.filter((s) => s && typeof s === "object" && typeof s.url === "string" && s.url) : [];
+  const sources = list.map((s, i) => `[${typeof s.n === "number" ? s.n : i + 1}] ${typeof s.title === "string" && s.title ? s.title : s.url}\n    ${s.url}`).join("\n");
   return `${(typeof reply.answer === "string" && reply.answer) || "No written answer: here are the sources."}${sources ? `\n\nSources\n${sources}` : ""}`;
 }
