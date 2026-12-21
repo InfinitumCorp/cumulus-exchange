@@ -84,3 +84,14 @@ describe("role grants through the HTTP handler", () => {
     assert.equal(res.status, 401);
   });
 });
+
+describe("parseRoleGrants hardening", () => {
+  it("ignores unknown/admin roles, dedupes, lowercases and tolerates junk", () => {
+    const g = parseRoleGrants(" u1 = OPS, ops ,admin,root ;;=ops; noeq ; u2=admin ; __proto__=risk");
+    assert.deepEqual(g.get("u1"), ["ops"]);
+    assert.equal(g.has("u2"), false);
+    assert.equal(g.has("noeq"), false);
+    assert.deepEqual(rolesFor("__proto__", g), ["trader", "risk"]);
+    assert.deepEqual(rolesFor("nobody", g), ["trader"]);
+  });
+});
