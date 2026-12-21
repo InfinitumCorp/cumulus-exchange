@@ -149,3 +149,16 @@ describe("store snapshots keep prototype-named primary keys", () => {
     assert.equal(restored.list("Account").length, 1);
   });
 });
+
+describe("row bindings read principal attributes as own properties", () => {
+  it("denies a principal lacking a prototype-named binding attribute", () => {
+    const registry = seedExchangeOntology(new OntologyRegistry());
+    const engine = new PolicyEngine(registry, {
+      objects: [{ objectType: "Account", roles: ["trader"], rows: [{ property: "account_id", attribute: "constructor" }] }],
+    });
+    const row = { account_id: "a1" };
+    assert.equal(engine.canReadRow({ id: "u", roles: ["trader"], attributes: {} }, "Account", row).allowed, false);
+    const own = JSON.parse('{"constructor":"a1"}');
+    assert.equal(engine.canReadRow({ id: "u", roles: ["trader"], attributes: own }, "Account", row).allowed, true);
+  });
+});

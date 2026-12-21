@@ -85,7 +85,8 @@ export class PolicyEngine {
     if (!rules.length) return { allowed: false, reason: `no role of ${principal.id} may access ${objectType}` };
     const ok = rules.some((r) =>
       (r.rows ?? []).every((b) => {
-        const attr = principal.attributes?.[b.attribute];
+        const attrs = principal.attributes;
+        const attr = attrs && Object.hasOwn(attrs, b.attribute) ? attrs[b.attribute] : undefined;
         return attr !== undefined && obj[b.property] === attr;
       }),
     );
