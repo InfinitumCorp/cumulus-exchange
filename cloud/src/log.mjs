@@ -122,8 +122,16 @@ function scrub(value, depth = 0) {
   // Their toJSON output is scrubbed too, so a custom toJSON cannot hand back a credential.
   if (typeof value.toJSON === "function") return scrub(value.toJSON(), depth + 1);
   const out = {};
-  for (const [key, inner] of Object.entries(value)) {
-    if (!isSensitive(key)) out[key] = scrub(inner, depth + 1);
+  let kept = 0;
+  const entries = Object.entries(value);
+  for (const [key, inner] of entries) {
+    if (isSensitive(key)) continue;
+    // Cap key count like array length so one huge map (or Map) cannot produce a multi-MB line.
+    if (kept++ >= MAX_ITEMS) {
+      out["[truncated]"] = `${entries.length - MAX_ITEMS} more keys (some may be dropped as sensitive)`;
+      break;
+    }
+    out[key] = scrub(inner, depth + 1);
   }
   return out;
 }

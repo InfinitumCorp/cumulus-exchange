@@ -400,3 +400,11 @@ test("a very long array field is capped instead of producing a huge line", () =>
   assert.equal(out.ids[100], "[4900 more items]");
   assert.deepEqual(out.few, [1, 2]);
 });
+
+test("an object with very many keys is capped instead of producing a huge line", () => {
+  const big = Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`k${i}`, i]));
+  const out = capture(() => log("info", "o", { big, small: { a: 1 } }));
+  assert.equal(Object.keys(out.big).length, 101);
+  assert.ok(out.big["[truncated]"].startsWith("4900 more keys"));
+  assert.deepEqual(out.small, { a: 1 });
+});
