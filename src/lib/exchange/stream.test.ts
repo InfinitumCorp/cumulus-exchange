@@ -43,6 +43,10 @@ describe("exchange preview stream", () => {
     assert.equal(decodeSse("data: {not json"), null);
     assert.equal(decodeSse('data: {"id":"x","datasetId":"a","lat":"1","lon":2,"seq":1}'), null);
     assert.equal(decodeSse('data: {"id":"x","datasetId":"a","lat":1,"lon":2,"seq":1}')?.at, "");
+    // 1e999 parses to Infinity in JSON; a non-finite coordinate or seq is a malformed tick.
+    assert.equal(decodeSse('data: {"id":"x","datasetId":"a","lat":1e999,"lon":2,"seq":1}'), null);
+    assert.equal(decodeSse('data: {"id":"x","datasetId":"a","lat":1,"lon":-1e999,"seq":1}'), null);
+    assert.equal(decodeSse('data: {"id":"x","datasetId":"a","lat":1,"lon":2,"seq":1e999}'), null);
   });
 
   it("feed ticks drift from the listing, never accumulate, and stop cleanly", async () => {

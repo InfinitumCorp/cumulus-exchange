@@ -77,9 +77,9 @@ export function decodeSse(frame: string): AssetTick | null {
     if (
       typeof parsed.id !== "string" ||
       typeof parsed.datasetId !== "string" ||
-      typeof parsed.lat !== "number" ||
-      typeof parsed.lon !== "number" ||
-      typeof parsed.seq !== "number"
+      !Number.isFinite(parsed.lat) ||
+      !Number.isFinite(parsed.lon) ||
+      !Number.isFinite(parsed.seq)
     ) {
       return null;
     }
