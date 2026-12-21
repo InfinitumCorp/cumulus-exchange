@@ -54,4 +54,12 @@ describe("@scalvs and @search when the upstream breaks", () => {
       assert.equal(typeof out.error, "string");
     }
   });
+
+  it("never leaks the gateway token or upstream text into the error", async () => {
+    const leaky = (async () => new Response(JSON.stringify({ error: { message: "bad key tok_secret at claw.test" } }), { status: 502 })) as unknown as typeof fetch;
+    const out = await askScalvsFor(ENV, { text: "@scalvs do it", user: "u_1" }, { fetch: leaky });
+    assert.equal(typeof out.error, "string");
+    assert.equal(out.text, undefined);
+    assert.doesNotMatch(out.error ?? "", /tok_secret|claw\.test/);
+  });
 });
