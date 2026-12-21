@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
-import { checkedOutputPath, checkedUrl } from "./browser-guard.mjs";
+import { checkedOutputPath, checkedUrl, timeoutMs } from "./browser-guard.mjs";
 
 class Exit extends Error {}
 
@@ -70,5 +70,13 @@ describe("browser-guard", () => {
     rejects(() => checkedOutputPath(dir + "-evil" + sep + "a.png", [dir]), /must be under/);
     rejects(() => checkedOutputPath(dir, [dir]), /must be under/);
     rejects(() => checkedOutputPath(resolve(dir, "x"), [resolve(tmpdir(), "other")], "pdf"), /pdf path must be under/);
+  });
+});
+
+describe("timeoutMs", () => {
+  it("accepts positive numbers and falls back for unusable values", () => {
+    assert.equal(timeoutMs("1500"), 1500);
+    for (const bad of [undefined, "", "abc", "0", "-5", "Infinity"]) assert.equal(timeoutMs(bad), 45000, String(bad));
+    assert.equal(timeoutMs("x", 10), 10);
   });
 });
