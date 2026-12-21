@@ -125,7 +125,9 @@ test("the wrapper resolves bare .bin commands (vite) on every platform", async (
 
 test("resolveExecutable prefers PATHEXT-ordered candidates over the bare name", () => {
   if (process.platform !== "win32") return; // resolution only diverges on Windows
-  const bin = join(projectRoot(), "node_modules", ".bin");
+  // A throwaway bin dir with the npm shim trio, so this does not depend on node_modules being installed.
+  const bin = mkdtempSync(join(tmpdir(), "bin-"));
+  for (const name of ["vite", "vite.cmd", "vite.ps1"]) writeFileSync(join(bin, name), "");
   const env = { PATH: bin, PATHEXT: ".COM;.EXE;.BAT;.CMD" };
   const resolved = resolveExecutable("vite", env);
   assert.equal(resolved.viaCmd, true);
