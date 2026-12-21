@@ -25,7 +25,14 @@ function normaliseProperties(
 ): Record<string, PropertyDefinition> {
   const out: Record<string, PropertyDefinition> = {};
   for (const [name, p] of Object.entries(props ?? {})) {
-    out[name] = typeof p === "string" ? { type: p } : { ...p };
+    // defineProperty so a "__proto__" key becomes an own property (and is then
+    // rejected by name validation) instead of silently replacing the prototype.
+    Object.defineProperty(out, name, {
+      value: typeof p === "string" ? { type: p } : { ...p },
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
   return out;
 }

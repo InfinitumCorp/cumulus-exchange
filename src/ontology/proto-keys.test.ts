@@ -126,3 +126,14 @@ describe("instance reads and masking only see own properties", () => {
     assert.ok(!Object.hasOwn(out, "constructor"));
   });
 });
+
+describe("registry rejects a __proto__ property instead of dropping it", () => {
+  it("fails validation for an own __proto__ key in properties", () => {
+    const registry = new OntologyRegistry();
+    const properties = JSON.parse('{"id":"string","__proto__":{"type":"string"}}');
+    assert.throws(
+      () => registry.registerObjectType({ id: "Widget", displayName: "Widget", primaryKey: "id", properties }),
+      /property "__proto__" must be snake_case or camelCase/,
+    );
+  });
+});
