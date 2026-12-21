@@ -33,6 +33,23 @@ describe("@search in the Exchange search box", () => {
     const out = await searchFor({}, { text: "@search anything", user: "u_1" });
     assert.match(out.error ?? "", /Search isn't connected/);
   });
+
+  it("renders a fallback line when there is no written answer, and omits an empty sources block", () => {
+    assert.equal(searchAsText({ answer: null, sources: [{ n: 1, title: "A", url: "https://a.example", snippet: "" }] }), "No written answer: here are the sources.\n\nSources\n[1] A\n    https://a.example");
+    assert.equal(searchAsText({ answer: "Done." }), "Done.");
+    assert.equal(searchAsText({ answer: "Done.", sources: [] }), "Done.");
+  });
+
+  it("turns a search engine that throws or replies with non-JSON into an error, not a crash", async () => {
+    const boom = (async (url: string) => {
+      if (url.startsWith("https://api.search.brave.com")) throw new Error("network down");
+      return new Response("<html>bad gateway</html>", { status: 502 });
+    }) as unknown as typeof fetch;
+    const out = await searchFor(ENV, { text: "@search anything", user: "u_1" }, { fetch: boom });
+    assert.equal(out.answer, undefined);
+    assert.equal(typeof out.error, "string");
+    assert.ok(out.error);
+  });
 });
 
 describe("search crawler stays on the public internet", () => {
