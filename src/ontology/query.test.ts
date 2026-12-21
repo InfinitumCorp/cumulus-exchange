@@ -7,7 +7,7 @@ import { LineageGraph } from "./lineage.ts";
 import { computeMetric } from "./metrics.ts";
 import { OntologyFileStore } from "./persistence.ts";
 import { EXCHANGE_POLICIES, MASK, PolicyEngine, type Principal } from "./policy.ts";
-import { LinkIndex, OntologyQueryEngine, QUERY_LIMITS, QueryDeniedError } from "./query.ts";
+import { compareValues, LinkIndex, OntologyQueryEngine, QUERY_LIMITS, QueryDeniedError } from "./query.ts";
 import { OntologyRegistry } from "./registry.ts";
 import { seedExchangeOntology } from "./seed.ts";
 import { OntologyStore } from "./store.ts";
@@ -311,5 +311,14 @@ describe("ontology query engine: persistence round-trip", () => {
       q2.aggregate(ops, { metric: "volume", groupBy: ["asset_symbol"] }),
       q.aggregate(ops, { metric: "volume", groupBy: ["asset_symbol"] }),
     );
+  });
+});
+
+describe("compareValues", () => {
+  it("orders numbers consistently, including infinities and NaN, with nullish last", () => {
+    const sorted = [NaN, null, 3, Infinity, -Infinity, 1, undefined, Infinity].sort(compareValues);
+    assert.deepEqual(sorted, [-Infinity, 1, 3, Infinity, Infinity, NaN, null, undefined]);
+    assert.equal(compareValues(Infinity, Infinity), 0);
+    assert.equal(compareValues(NaN, NaN), 0);
   });
 });
