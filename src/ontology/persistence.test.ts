@@ -3,6 +3,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
+import { AuditLog } from "./audit.ts";
 import { seedExchangeLineage } from "./lineage.ts";
 import { computeMetric } from "./metrics.ts";
 import {
@@ -14,6 +15,7 @@ import {
   snapshotState,
   type OntologyState,
 } from "./persistence.ts";
+import { EXCHANGE_POLICIES, validatePolicySet } from "./policy.ts";
 import { OntologyRegistry } from "./registry.ts";
 import { seedExchangeOntology } from "./seed.ts";
 import { OntologyStore } from "./store.ts";
@@ -183,5 +185,79 @@ describe("ontology persistence", () => {
   it("defaultPath honours ONTOLOGY_DATA_DIR", () => {
     assert.equal(OntologyFileStore.defaultPath({ ONTOLOGY_DATA_DIR: "/srv/onto" }), join("/srv/onto", "ontology.json"));
     assert.equal(OntologyFileStore.defaultPath({}), join("data", "ontology", "ontology.json"));
+  });
+
+  it("round-trips the policy set and the audit log, keeping the hash chain intact", async () => {
+    const path = join(await tempDir(), "ontology.json");
+    const state = seededState();
+    const audit = new AuditLog();
+    audit.append({ at: "2026-12-20T12:00:00.000Z", principal: "alice", action: "place_order", outcome: "planned", dryRun: true, params: { order_id: "o1" } });
+    audit.append({ at: "2026-12-20T12:00:01.000Z", principal: "alice", action: "place_order", outcome: "applied", dryRun: false, params: { order_id: "o1" } });
+    const withMeta: OntologyState = { ...state, policySet: EXCHANGE_POLICIES, audit };
+    await new OntologyFileStore(path, { now: fixedClock }).save(withMeta);
+
+    const loaded = await new OntologyFileStore(path, { now: fixedClock }).load();
+    assert.ok(loaded);
+    assert.deepEqual(loaded.policySet, EXCHANGE_POLICIES);
+    assert.equal(validatePolicySet(loaded.registry, loaded.policySet!).length, 0);
+    assert.ok(loaded.audit);
+    assert.deepEqual(loaded.audit.list(), audit.list());
+    assert.equal(loaded.audit.head, audit.head);
+    assert.deepEqual(AuditLog.verify(loaded.audit.list()), { ok: true });
+    // The restored log stays append-only and continues the same chain.
+    const next = loaded.audit.append({ at: "2026-12-20T12:00:02.000Z", principal: "ops-1", action: "cancel_order", outcome: "denied", dryRun: true, params: {} });
+    assert.equal(next.seq, 2);
+    assert.equal(next.prev, audit.head);
+    assert.deepEqual(AuditLog.verify(loaded.audit.list()), { ok: true });
+  });
+
+  it("rejects a tampered audit chain even when the envelope digest is recomputed", () => {
+    const state = seededState();
+    const audit = new AuditLog();
+    audit.append({ at: "2026-12-20T12:00:00.000Z", principal: "alice", action: "place_order", outcome: "planned", dryRun: true, params: { order_id: "o1" } });
+    audit.append({ at: "2026-12-20T12:00:01.000Z", principal: "alice", action: "place_order", outcome: "applied", dryRun: false, params: { order_id: "o1" } });
+    const env = encodeEnvelope({ ...state, policySet: EXCHANGE_POLICIES, audit }, 1, fixedClock());
+    const tampered = structuredClone(env.payload);
+    (tampered.audit![0] as { outcome: string }).outcome = "denied";
+    assert.throws(
+      () => decodeEnvelope({ ...env, payload: tampered, sha256: digestPayload(tampered) }),
+      (err: unknown) => {
+        assert.ok(err instanceof OntologyValidationError);
+        assert.match(err.issues.join(";"), /entry 0: hash mismatch/);
+        return true;
+      },
+    );
+    const dropped = structuredClone(env.payload);
+    dropped.audit = dropped.audit!.slice(0, 1);
+    // Truncation alone still verifies as a shorter chain; the envelope digest is what catches it.
+    assert.throws(() => decodeEnvelope({ ...env, payload: dropped }), /sha256 mismatch/);
+  });
+
+  it("rejects an invalid policy set even when the envelope digest matches", () => {
+    const env = encodeEnvelope(seededState(), 1, fixedClock());
+    const payload = structuredClone(env.payload);
+    payload.policies = { objects: [{ objectType: "NoSuchType", roles: ["ops"] }] };
+    assert.throws(
+      () => decodeEnvelope({ ...env, payload, sha256: digestPayload(payload) }),
+      (err: unknown) => {
+        assert.ok(err instanceof OntologyValidationError);
+        assert.match(err.message, /Corrupt policy set/);
+        assert.match(err.issues.join(";"), /unknown object type "NoSuchType"/);
+        return true;
+      },
+    );
+  });
+
+  it("still loads format-1 files written before policies and audit were persisted", () => {
+    const env = encodeEnvelope(seededState(), 1, fixedClock());
+    const legacy = {
+      ...env,
+      format: 1,
+      payload: { registry: env.payload.registry, store: env.payload.store, lineage: env.payload.lineage },
+    };
+    const { state } = decodeEnvelope({ ...legacy, sha256: digestPayload(legacy.payload) });
+    assert.equal(state.policySet, undefined);
+    assert.equal(state.audit, undefined);
+    assert.equal(state.store.get("Trade", "t1")?.trade_id, "t1");
   });
 });

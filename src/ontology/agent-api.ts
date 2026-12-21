@@ -265,6 +265,8 @@ export interface OntologyServiceOptions {
   now?: () => Date;
   /** Called after every committed action so state can be persisted. */
   onCommit?: (state: OntologyServiceState) => Promise<void> | void;
+  /** Called after an action that was not committed (dry run, denial, invalid) so its audit entry can be persisted. */
+  onAudit?: (state: OntologyServiceState) => Promise<void> | void;
 }
 
 /** One ontology instance plus the policy-checked query and action surfaces. */
@@ -276,17 +278,23 @@ export class OntologyService {
   readonly query: OntologyQueryEngine;
   readonly actions: ActionRegistry;
   private onCommit?: OntologyServiceOptions["onCommit"];
+  private onAudit?: OntologyServiceOptions["onAudit"];
 
-  constructor(state: OntologyState, policySet: PolicySet = EXCHANGE_POLICIES, opts: OntologyServiceOptions & { audit?: AuditLog } = {}) {
+  constructor(
+    state: OntologyState,
+    policySet: PolicySet = state.policySet ?? EXCHANGE_POLICIES,
+    opts: OntologyServiceOptions & { audit?: AuditLog } = {},
+  ) {
     this.registry = state.registry;
     this.store = state.store;
     this.lineage = state.lineage;
     this.policies = new PolicyEngine(state.registry, policySet);
     this.query = new OntologyQueryEngine(state.store, this.policies);
     this.actions = registerExchangeActions(
-      new ActionRegistry(state.store, this.policies, { audit: opts.audit, now: opts.now }),
+      new ActionRegistry(state.store, this.policies, { audit: opts.audit ?? state.audit, now: opts.now }),
     );
     this.onCommit = opts.onCommit;
+    this.onAudit = opts.onAudit;
   }
 
   /** Fresh exchange ontology: seeded schema and lineage, empty object store. */
@@ -299,6 +307,7 @@ export class OntologyService {
       registry: this.registry,
       store: this.store,
       lineage: this.lineage,
+      policySet: this.policies.snapshot(),
       policies: this.policies,
       audit: this.actions.audit,
     };
@@ -420,13 +429,20 @@ export class OntologyService {
       confirmPlanHash: optStr(args, "confirmPlanHash"),
     });
     if (outcome.status === "applied" && this.onCommit) await this.onCommit(this.state);
+    else if (this.onAudit) await this.onAudit(this.state);
     return outcome;
   }
 }
 
 export function seededState(now?: () => Date): OntologyState {
   const registry = seedExchangeOntology(new OntologyRegistry({ now }));
-  return { registry, store: new OntologyStore(registry, { now }), lineage: seedExchangeLineage(registry, { now }) };
+  return {
+    registry,
+    store: new OntologyStore(registry, { now }),
+    lineage: seedExchangeLineage(registry, { now }),
+    policySet: structuredClone(EXCHANGE_POLICIES),
+    audit: new AuditLog(),
+  };
 }
 
 /** Loads (or seeds) the ontology from disk and persists after every committed action. */
@@ -435,9 +451,12 @@ export async function openFileBackedService(
   opts: { now?: () => Date } = {},
 ): Promise<OntologyService> {
   const state = await file.loadOrInit(() => seededState(opts.now));
-  return new OntologyService(state, EXCHANGE_POLICIES, {
+  return new OntologyService(state, state.policySet ?? EXCHANGE_POLICIES, {
     now: opts.now,
     onCommit: async (s) => {
+      await file.save(s);
+    },
+    onAudit: async (s) => {
       await file.save(s);
     },
   });
