@@ -40,6 +40,15 @@ describe("@search in the Exchange search box", () => {
     assert.equal(searchAsText({ answer: "Done.", sources: [] }), "Done.");
   });
 
+  it("surfaces the route's own message for a bare @search and hides upstream details", async () => {
+    const bare = await searchFor(ENV, { text: "@search", user: "u_1" }, { fetch: fetchImpl });
+    assert.equal(bare.answer, undefined);
+    assert.ok(bare.error && bare.error !== "Search is unavailable right now.");
+    const refused = (async () => new Response("{}", { status: 500 })) as unknown as typeof fetch;
+    const out = await searchFor(ENV, { text: "@search anything", user: "u_1" }, { fetch: refused });
+    assert.equal(out.error, "Search engines are unavailable right now.");
+  });
+
   it("turns a search engine that throws or replies with non-JSON into an error, not a crash", async () => {
     const boom = (async (url: string) => {
       if (url.startsWith("https://api.search.brave.com")) throw new Error("network down");
