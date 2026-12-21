@@ -33,4 +33,18 @@ describe("isBlockedCrossSiteRequest", () => {
     assert.equal(blocked({ ...nav, "sec-fetch-dest": "object" }, "GET"), true);
     assert.equal(blocked({ ...nav, "sec-fetch-dest": "embed" }, "GET"), true);
   });
+
+  it("fails closed on unknown Sec-Fetch-Site values and non-GET navigations such as HEAD", () => {
+    assert.equal(blocked({ "sec-fetch-site": "bogus" }, "GET"), true);
+    assert.equal(blocked({ "sec-fetch-site": "bogus", "sec-fetch-mode": "cors" }, "GET"), true);
+    const nav = { "sec-fetch-site": "same-site", "sec-fetch-mode": "navigate" };
+    assert.equal(blocked(nav, "HEAD"), true);
+    assert.equal(blocked(nav, "GET"), false);
+  });
+
+  it("blocks a same-site GET that is scripted (cors/no-cors mode) even without a body", () => {
+    for (const mode of ["cors", "no-cors", "same-origin", "websocket"]) {
+      assert.equal(blocked({ "sec-fetch-site": "same-site", "sec-fetch-mode": mode }, "GET"), true, mode);
+    }
+  });
 });
