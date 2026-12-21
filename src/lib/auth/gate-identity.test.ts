@@ -8,6 +8,8 @@ import {
   gateIdentityUserInfo,
   gateKeyResolver,
   gateTokenAudience,
+  PREVIEW_GATE_ORIGIN,
+  resolveGateEndpoints,
   sessionBoundToGateIdentity,
   verifyGateIdentityToken,
   type GateJwks,
@@ -491,5 +493,57 @@ describe("sessionBoundToGateIdentity", () => {
       false,
     );
     assert.equal(sessionBoundToGateIdentity([], "user-1", provider), false);
+  });
+});
+
+describe("resolveGateEndpoints", () => {
+  const withEnv = (vars: Record<string, string | undefined>, fn: () => void) => {
+    const saved = { GROK_GATE_ORIGIN: process.env.GROK_GATE_ORIGIN, GROK_PROJECT_ID: process.env.GROK_PROJECT_ID };
+    for (const [k, v] of Object.entries(vars)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    try {
+      fn();
+    } finally {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  };
+  const deployed = { GROK_GATE_ORIGIN: undefined, GROK_PROJECT_ID: "proj-123" };
+
+  it("an explicit origin wins and loses its trailing slashes", () => {
+    withEnv({ ...deployed, GROK_GATE_ORIGIN: "https://gate.example///" }, () => {
+      assert.deepEqual(resolveGateEndpoints(new Headers({ host: "evil.example" })), {
+        issuer: "https://gate.example",
+        jwksUrl: "https://gate.example/__gate/identity-key",
+      });
+    });
+  });
+
+  it("a workspace preview (no project id) uses the local gate", () => {
+    withEnv({ GROK_GATE_ORIGIN: undefined, GROK_PROJECT_ID: undefined }, () => {
+      assert.equal(resolveGateEndpoints(new Headers({ host: "x.grok.me" }))?.issuer, PREVIEW_GATE_ORIGIN);
+    });
+  });
+
+  it("maps deployed hosts to their gate, preferring x-forwarded-host and ignoring ports and case", () => {
+    withEnv(deployed, () => {
+      const issuer = (h: Record<string, string>) => resolveGateEndpoints(new Headers(h))?.issuer;
+      assert.equal(issuer({ host: "App.Grok.me:443" }), "https://gate.grok.me");
+      assert.equal(issuer({ host: "grok.me" }), "https://gate.grok.me");
+      assert.equal(issuer({ host: "a.app-builder-testing.com" }), "https://gate.app-builder-testing.com");
+      assert.equal(issuer({ host: "internal", "x-forwarded-host": "a.grok.me, proxy.local" }), "https://gate.grok.me");
+    });
+  });
+
+  it("refuses unknown, look-alike and missing hosts", () => {
+    withEnv(deployed, () => {
+      for (const host of ["example.com", "notgrok.me", "grok.me.evil.com", ""]) {
+        assert.equal(resolveGateEndpoints(new Headers(host ? { host } : {})), null, host);
+      }
+    });
   });
 });

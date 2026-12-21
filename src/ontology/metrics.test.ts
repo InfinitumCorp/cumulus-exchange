@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { groupAndAggregate, measureProperties } from "./metrics.ts";
+import type { MetricDefinition, OntologyObject } from "./types.ts";
+
+const def = (over: Record<string, unknown>): MetricDefinition =>
+  ({ id: "m", displayName: "m", objectType: "Order", aggregation: "sum", ...over }) as MetricDefinition;
+
+const objs = [
+  { id: "1", side: "buy", qty: 2, price: 10 },
+  { id: "2", side: "buy", qty: 3, price: 5 },
+  { id: "3", side: "sell", qty: 1, price: 7 },
+  { id: "4", side: "sell", qty: null, price: "x" },
+] as unknown as OntologyObject[];
+
+describe("groupAndAggregate", () => {
+  it("returns a single zero row for empty ungrouped input", () => {
+    assert.deepEqual(groupAndAggregate(def({ measure: "qty" }), [], []), [{ group: {}, value: 0, count: 0 }]);
+    assert.deepEqual(groupAndAggregate(def({ measure: "qty", aggregation: "avg" }), [], []), [
+      { group: {}, value: null, count: 0 },
+    ]);
+  });
+
+  it("returns no rows for empty grouped input", () => {
+    assert.deepEqual(groupAndAggregate(def({ measure: "qty" }), [], ["side"]), []);
+  });
+
+  it("groups, sorts deterministically, and sums ignoring non-numbers", () => {
+    const rows = groupAndAggregate(def({ measure: "qty" }), objs, ["side"]);
+    assert.deepEqual(rows, [
+      { group: { side: "buy" }, value: 5, count: 2 },
+      { group: { side: "sell" }, value: 1, count: 2 },
+    ]);
+  });
+
+  it("supports multiply measures and skips non-numeric operands", () => {
+    const rows = groupAndAggregate(def({ measure: { multiply: ["qty", "price"] } }), objs, ["side"]);
+    assert.equal(rows[0]!.value, 35);
+    assert.equal(rows[1]!.value, 7);
+  });
+
+  it("computes count, count_distinct, avg, min, max", () => {
+    assert.equal(groupAndAggregate(def({ aggregation: "count" }), objs, [])[0]!.value, 4);
+    assert.equal(groupAndAggregate(def({ aggregation: "count_distinct", measure: "side" }), objs, [])[0]!.value, 2);
+    assert.equal(groupAndAggregate(def({ aggregation: "avg", measure: "qty" }), objs, [])[0]!.value, 2);
+    assert.equal(groupAndAggregate(def({ aggregation: "min", measure: "qty" }), objs, [])[0]!.value, 1);
+    assert.equal(groupAndAggregate(def({ aggregation: "max", measure: "qty" }), objs, [])[0]!.value, 3);
+  });
+
+  it("buckets missing group values under null", () => {
+    const rows = groupAndAggregate(def({ aggregation: "count" }), [{ id: "1" }] as unknown as OntologyObject[], ["side"]);
+    assert.deepEqual(rows, [{ group: { side: null }, value: 1, count: 1 }]);
+  });
+});
+
+describe("measureProperties", () => {
+  it("lists properties a measure reads", () => {
+    assert.deepEqual(measureProperties(def({})), []);
+    assert.deepEqual(measureProperties(def({ measure: "qty" })), ["qty"]);
+    assert.deepEqual(measureProperties(def({ measure: { multiply: ["qty", "price"] } })), ["qty", "price"]);
+  });
+});

@@ -131,3 +131,36 @@ test("drive error logs gain geo fields only when the hook is on", async () => {
   assert.equal(on[0].service, "cumulus-cloud");
   assert.equal(off[0].service, "cumulus-cloud");
 });
+
+test("prepareGeo stays off by default without persisting, and a non-Error load failure gets a generic warning", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "geo-default-"));
+  try {
+    let loaded = false;
+    const off = await prepareGeo({
+      env: {},
+      argv: [],
+      dataDir: dir,
+      geoDir: fixtures,
+      load: async () => {
+        loaded = true;
+        throw new Error("must not load while off");
+      },
+    });
+    assert.equal(off, null);
+    assert.equal(loaded, false);
+    await assert.rejects(readFile(path.join(dir, "geo-routing.json"), "utf8"), /ENOENT/);
+
+    const failed = await prepareGeo({
+      env: { INFINITUM_GEO_ENABLED: "1" },
+      argv: [],
+      dataDir: dir,
+      geoDir: fixtures,
+      load: async () => {
+        throw "boom";
+      },
+    });
+    assert.deepEqual(failed, { enabled: true, index: null, warning: "geo datasets unavailable" });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

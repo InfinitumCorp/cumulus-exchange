@@ -48,11 +48,11 @@ export function validatePolicySet(registry: OntologyRegistry, set: PolicySet): s
     }
     if (!Array.isArray(r.roles) || r.roles.length === 0) issues.push(`rule ${i}: roles must be non-empty`);
     for (const b of r.rows ?? []) {
-      if (!(b.property in t.properties)) issues.push(`rule ${i}: unknown row property "${b.property}"`);
+      if (!Object.hasOwn(t.properties, b.property)) issues.push(`rule ${i}: unknown row property "${b.property}"`);
       if (!b.attribute) issues.push(`rule ${i}: row binding needs an attribute`);
     }
     for (const c of r.unmask ?? []) {
-      if (c !== "*" && !(c in t.properties)) issues.push(`rule ${i}: unknown unmask column "${c}"`);
+      if (c !== "*" && !Object.hasOwn(t.properties, c)) issues.push(`rule ${i}: unknown unmask column "${c}"`);
     }
   });
   return issues;
@@ -85,7 +85,8 @@ export class PolicyEngine {
     if (!rules.length) return { allowed: false, reason: `no role of ${principal.id} may access ${objectType}` };
     const ok = rules.some((r) =>
       (r.rows ?? []).every((b) => {
-        const attr = principal.attributes?.[b.attribute];
+        const attrs = principal.attributes;
+        const attr = attrs && Object.hasOwn(attrs, b.attribute) ? attrs[b.attribute] : undefined;
         return attr !== undefined && obj[b.property] === attr;
       }),
     );
@@ -94,7 +95,8 @@ export class PolicyEngine {
 
   /** True when `column` is a sensitive property this principal sees masked. */
   isMasked(principal: Principal, objectType: string, column: string): boolean {
-    const def = this.registry.getObjectType(objectType)?.properties[column];
+    const props = this.registry.getObjectType(objectType)?.properties;
+    const def = props && Object.hasOwn(props, column) ? props[column] : undefined;
     if (!def?.sensitive) return false;
     for (const r of this.rulesFor(principal, objectType)) {
       if ((r.unmask ?? []).some((c) => c === "*" || c === column)) return false;
@@ -110,7 +112,7 @@ export class PolicyEngine {
     for (const r of this.rulesFor(principal, objectType)) for (const c of r.unmask ?? []) unmasked.add(c);
     const out: OntologyObject = { ...obj };
     for (const [name, def] of Object.entries(type.properties)) {
-      if (def.sensitive && name in out && !unmasked.has("*") && !unmasked.has(name)) out[name] = MASK;
+      if (def.sensitive && Object.hasOwn(out, name) && !unmasked.has("*") && !unmasked.has(name)) out[name] = MASK;
     }
     return out;
   }

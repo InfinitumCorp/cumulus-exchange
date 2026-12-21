@@ -75,3 +75,41 @@ test("pack cli prints a digest the verify command accepts", async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("verify rejects extra files, missing files, foreign formats and escaping paths", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "cumulus-mil-bundle-"));
+  try {
+    const staged = await stageOffline({ outDir: dir, createdAt: "2026-12-13T06:00:00.000Z" });
+    const extra = path.join(dir, "EXTRA.txt");
+    await writeFile(extra, "x");
+    await assert.rejects(() => verifyBundle(dir), /extra file EXTRA\.txt/);
+    await rm(extra);
+    const victim = path.join(dir, "cloud/mil/README.md");
+    const original = await readFile(victim);
+    await rm(victim);
+    await assert.rejects(() => verifyBundle(dir), /missing cloud\/mil\/README\.md/);
+    await writeFile(victim, original);
+
+    // Re-seal the manifest so only the content checks can reject it.
+    const reseal = async (mutate) => {
+      const manifest = JSON.parse(await readFile(path.join(dir, "MANIFEST.json"), "utf8"));
+      mutate(manifest);
+      const body = `${JSON.stringify(manifest, null, 2)}\n`;
+      await writeFile(path.join(dir, "MANIFEST.json"), body);
+      const { createHash } = await import("node:crypto");
+      await writeFile(path.join(dir, "MANIFEST.sha256"), `${createHash("sha256").update(body).digest("hex")}\n`);
+    };
+    await reseal((m) => {
+      m.edition = "other";
+    });
+    await assert.rejects(() => verifyBundle(dir), /Not a MIL offline bundle/);
+    await reseal((m) => {
+      m.edition = "mil";
+      m.files[0].path = "../outside.txt";
+    });
+    await assert.rejects(() => verifyBundle(dir), /escapes the bundle/);
+    assert.ok(staged.files > 0);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

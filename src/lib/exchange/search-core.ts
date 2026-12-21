@@ -23,8 +23,10 @@ export async function searchFor(
       { user: input.user },
     );
     if (!res) return { error: "Search is unavailable." };
-    const body = (await res.json()) as SearchReply;
-    return res.ok ? body : { error: body.error || "Search is unavailable right now." };
+    const body = (await res.json()) as SearchReply | null;
+    // A JSON `null` (or other non-object) reply is an outage too: callers read fields off the reply.
+    if (!body || typeof body !== "object") return { error: "Search is unavailable right now." };
+    return res.ok ? body : { error: typeof body.error === "string" && body.error ? body.error : "Search is unavailable right now." };
   } catch {
     // A thrown route or a reply that is not JSON is an outage, not a crash of the search box.
     return { error: "Search is unavailable right now." };
@@ -33,6 +35,9 @@ export async function searchFor(
 
 /** The answer and its sources as plain text for the search box. */
 export function searchAsText(reply: SearchReply): string {
-  const sources = (reply.sources ?? []).map((s) => `[${s.n}] ${s.title}\n    ${s.url}`).join("\n");
-  return `${reply.answer || "No written answer: here are the sources."}${sources ? `\n\nSources\n${sources}` : ""}`;
+  // A malformed gateway reply (sources not an array, or non-object entries) must not crash the search box.
+  // Entries without a string url are dropped; a missing title falls back to the url (never prints "undefined").
+  const list = Array.isArray(reply.sources) ? reply.sources.filter((s) => s && typeof s === "object" && typeof s.url === "string" && s.url) : [];
+  const sources = list.map((s, i) => `[${typeof s.n === "number" ? s.n : i + 1}] ${typeof s.title === "string" && s.title ? s.title : s.url}\n    ${s.url}`).join("\n");
+  return `${(typeof reply.answer === "string" && reply.answer) || "No written answer: here are the sources."}${sources ? `\n\nSources\n${sources}` : ""}`;
 }

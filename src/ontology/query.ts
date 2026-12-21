@@ -127,11 +127,15 @@ function clampInt(v: number | undefined, def: number, min: number, max: number, 
   return v;
 }
 
-function compareValues(a: unknown, b: unknown): number {
+export function compareValues(a: unknown, b: unknown): number {
   if (a === b) return 0;
   if (a === undefined || a === null) return 1;
   if (b === undefined || b === null) return -1;
-  if (typeof a === "number" && typeof b === "number") return a - b;
+  if (typeof a === "number" && typeof b === "number") {
+    // Not `a - b`: that is NaN for equal infinities, which breaks sort consistency.
+    if (Number.isNaN(a) || Number.isNaN(b)) return Number.isNaN(a) ? (Number.isNaN(b) ? 0 : 1) : -1;
+    return a < b ? -1 : a > b ? 1 : 0;
+  }
   const sa = String(a);
   const sb = String(b);
   return sa < sb ? -1 : sa > sb ? 1 : 0;
@@ -241,7 +245,7 @@ export class OntologyQueryEngine {
   search(principal: Principal, q: SearchQuery): SearchResult {
     const type = this.requireType(principal, q.objectType);
     const issues = validatePredicates(type, q.filter);
-    if (q.orderBy && !(q.orderBy.property in type.properties)) {
+    if (q.orderBy && !Object.hasOwn(type.properties, q.orderBy.property)) {
       issues.push(`orderBy property "${q.orderBy.property}" not on ${type.id}`);
     }
     if (q.orderBy?.direction && q.orderBy.direction !== "asc" && q.orderBy.direction !== "desc") {
@@ -368,7 +372,7 @@ export class OntologyQueryEngine {
     const type = this.requireType(principal, def.objectType);
     const groupBy = [...(q.groupBy ?? [])];
     const issues = validatePredicates(type, q.filter);
-    for (const g of groupBy) if (!(g in type.properties)) issues.push(`groupBy property "${g}" not on ${type.id}`);
+    for (const g of groupBy) if (!Object.hasOwn(type.properties, g)) issues.push(`groupBy property "${g}" not on ${type.id}`);
     if (new Set(groupBy).size !== groupBy.length) issues.push("groupBy properties must be unique");
     if (issues.length) throw new OntologyValidationError(`Invalid query for metric ${def.id}`, issues);
     this.refuseMasked(principal, type.id, groupBy, "groupBy");

@@ -8,6 +8,8 @@ describe("mentionIn", () => {
     assert.equal(mentionIn("hey @SCALVS do this"), "scalvs");
     assert.equal(mentionIn("@scalus do this"), "scalvs");
     assert.equal(mentionIn("＠scalvs fullwidth"), "scalvs");
+    assert.equal(mentionIn("＠conjure fullwidth"), "conjure");
+    assert.equal(mentionIn("＠@conjure doubled"), null);
     assert.equal(mentionIn("(@search) news"), "search");
   });
 
