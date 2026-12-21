@@ -11,6 +11,9 @@ function ds(over: Partial<Dataset>): Dataset {
 describe("exchange preview stream", () => {
   it("positions by bbox centre, else region centre", () => {
     assert.deepEqual(positionOf(ds({ bbox: [10, 40, 20, 50] })), { lat: 45, lon: 15 });
+    // Antimeridian-crossing boxes (west > east) centre on the date line, not the prime meridian.
+    assert.deepEqual(positionOf(ds({ bbox: [170, -10, -170, 10] })), { lat: 0, lon: 180 });
+    assert.deepEqual(positionOf(ds({ bbox: [160, 0, -150, 20] })), { lat: 10, lon: -175 });
     assert.deepEqual(positionOf(ds({ region: "syd" })), REGION_CENTER.syd);
   });
 

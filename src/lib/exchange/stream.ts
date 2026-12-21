@@ -29,7 +29,12 @@ export interface AssetTick {
 export function positionOf(dataset: Dataset): { lat: number; lon: number } {
   if (dataset.bbox) {
     const [west, south, east, north] = dataset.bbox;
-    return { lat: (south + north) / 2, lon: (west + east) / 2 };
+    // A box crossing the antimeridian has west > east (e.g. 170..-170): its centre is
+    // 180, not 0, so unwrap the east edge before averaging and wrap the result back.
+    const span = east >= west ? east : east + 360;
+    let lon = (west + span) / 2;
+    if (lon > 180) lon -= 360;
+    return { lat: (south + north) / 2, lon };
   }
   return REGION_CENTER[dataset.region];
 }
