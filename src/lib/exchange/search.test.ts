@@ -70,6 +70,21 @@ describe("@search in the Exchange search box", () => {
     assert.equal(typeof out, "object");
     assert.ok(out);
   });
+
+  it("does not call any search engine for a whitespace-only or bare @search", async () => {
+    let calls = 0;
+    const spy = (async () => { calls++; return new Response("{}"); }) as unknown as typeof fetch;
+    for (const text of ["@search   ", "＠search\n\t"]) {
+      const out = await searchFor(ENV, { text, user: "u_1" }, { fetch: spy });
+      assert.equal(out.answer, undefined);
+      assert.ok(out.error);
+    }
+    // Text with no mention at all is not a search: the route says so and nothing is fetched.
+    const none = await searchFor(ENV, { text: "", user: "u_1" }, { fetch: spy });
+    assert.equal(none.mention, false);
+    assert.equal(none.answer, undefined);
+    assert.equal(calls, 0);
+  });
 });
 
 describe("search crawler stays on the public internet", () => {
