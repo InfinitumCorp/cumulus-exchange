@@ -345,3 +345,9 @@ test("truncated/unterminated values of quoted secret keys are masked to the end"
   const b = capture(() => log("info", "x", { t: '{"password":"abc' }));
   assert.equal(b.t, '{"password":"[redacted]"');
 });
+
+test("double-encoded JSON (escaped quotes) secret values are masked", () => {
+  const out = capture(() => log("info", "x", { t: JSON.stringify(JSON.stringify({ password: "hunter2", a: 1, token: "abc" })) }));
+  assert.ok(!out.t.includes("hunter2") && !out.t.includes("abc"));
+  assert.ok(out.t.includes("a"));
+});

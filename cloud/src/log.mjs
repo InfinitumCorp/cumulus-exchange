@@ -46,8 +46,8 @@ function maskUserinfo(text) {
   );
 }
 
-const QUOTED_SECRET_KEY = /(["'][\w-]*(?:password|passwd|pwd|pw|passphrase|signature|secret|token|api[_-]?key|access[_-]?key|secret[_-]?key|bearer|authorization|cookie|private[_-]?key|credentials?|auth|jwt|session[_-]?id)["']\s*:\s*)/gi;
-const SCALAR_VALUE = /(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|-?\d[\w.+-]*|null|true|false)/y;
+const QUOTED_SECRET_KEY = /(\\*["'][\w-]*(?:password|passwd|pwd|pw|passphrase|signature|secret|token|api[_-]?key|access[_-]?key|secret[_-]?key|bearer|authorization|cookie|private[_-]?key|credentials?|auth|jwt|session[_-]?id)\\*["']\s*:\s*)/gi;
+const SCALAR_VALUE = /(?:\\"(?:[^"\\]|\\(?!"))*\\"|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|-?\d[\w.+-]*|null|true|false)/y;
 
 /** End index of the balanced `[...]`/`{...}` value starting at `start` (strings respected), or -1. */
 function balancedEnd(text, start) {
@@ -76,7 +76,7 @@ function maskQuotedSecrets(text) {
       if (SCALAR_VALUE.test(text)) end = SCALAR_VALUE.lastIndex;
     }
     // Unbalanced/unterminated value (truncated text): fail closed and mask to the end.
-    if (end < 0 && /["'[{]/.test(text[start] ?? "")) end = text.length;
+    if (end < 0 && /["'[{\\]/.test(text[start] ?? "")) end = text.length;
     if (end < 0) continue;
     out += `${text.slice(last, start)}"[redacted]"`;
     last = end;
