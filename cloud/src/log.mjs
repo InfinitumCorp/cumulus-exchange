@@ -93,6 +93,8 @@ function scrub(value, depth = 0) {
     const masked = maskUserinfo(value);
     return masked.length > 500 ? `${masked.slice(0, 500)}…` : masked;
   }
+  // JSON.stringify throws on BigInt, which would drop every field of the line; keep it as a string.
+  if (typeof value === "bigint") return value.toString();
   if (value === null || typeof value !== "object") return value;
   // Past the depth cap, drop the subtree: returning it raw would let a nested credential through.
   if (depth >= 4) return "[truncated]";

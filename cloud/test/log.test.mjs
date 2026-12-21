@@ -62,7 +62,7 @@ test("null-prototype objects are scrubbed like plain objects", () => {
 test("unserializable fields do not throw out of the logger", () => {
   const circular = {};
   circular.self = circular;
-  for (const fields of [{ n: 10n }, { toJSON() { throw new Error("x"); } }]) {
+  for (const fields of [{ toJSON() { throw new Error("x"); } }]) {
     const out = capture(() => log("info", "req", fields));
     assert.equal(out.msg, "req");
     assert.equal(out.fieldsDropped, true);
@@ -365,4 +365,11 @@ test("an overlong msg is masked and truncated like field strings", () => {
   assert.ok(out.msg.startsWith("password=[redacted] a"));
   assert.ok(!out.msg.includes("hunter2"));
   assert.ok(out.msg.length <= 501);
+});
+
+test("a BigInt field is kept as a string instead of dropping the whole line's fields", () => {
+  const out = capture(() => log("info", "x", { size: 12345678901234567890n, status: 200 }));
+  assert.equal(out.size, "12345678901234567890");
+  assert.equal(out.status, 200);
+  assert.equal(out.fieldsDropped, undefined);
 });
