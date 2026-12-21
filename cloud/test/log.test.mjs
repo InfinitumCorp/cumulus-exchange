@@ -359,3 +359,10 @@ test("plural and qualified secret field names are dropped", () => {
   assert.equal(out.keys, 2);
   assert.equal(out.address, "a");
 });
+
+test("an overlong msg is masked and truncated like field strings", () => {
+  const out = capture(() => log("info", `password=hunter2 ${"a".repeat(600)}`));
+  assert.ok(out.msg.startsWith("password=[redacted] a"));
+  assert.ok(!out.msg.includes("hunter2"));
+  assert.ok(out.msg.length <= 501);
+});
