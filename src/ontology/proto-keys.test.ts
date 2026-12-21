@@ -101,3 +101,28 @@ describe("query engine rejects inherited prototype names as properties", () => {
     );
   });
 });
+
+describe("instance reads and masking only see own properties", () => {
+  const registry = new OntologyRegistry();
+  registry.registerObjectType({
+    id: "Probe",
+    displayName: "Probe",
+    description: "Prototype-named property fixture.",
+    primaryKey: "probe_id",
+    properties: {
+      probe_id: { type: "string", required: true },
+      constructor: { type: "string", required: true, sensitive: true },
+    },
+  });
+  const probe = registry.getObjectType("Probe")!;
+
+  it("reports a missing required prototype-named property instead of reading the inherited one", () => {
+    const issues = validateObjectInstance(probe, { probe_id: "p1" });
+    assert.deepEqual(issues, ['"constructor" is required']);
+  });
+
+  it("redact does not inject a mask for an absent prototype-named sensitive property", () => {
+    const out = new PolicyEngine(registry, { objects: [] }).redact({ id: "u", roles: [] }, "Probe", { probe_id: "p1" });
+    assert.ok(!Object.hasOwn(out, "constructor"));
+  });
+});

@@ -168,7 +168,7 @@ export function validateObjectInstance(type: ObjectTypeDefinition, obj: Ontology
     if (!Object.hasOwn(type.properties, key)) issues.push(`unknown property "${key}" for ${type.id}`);
   }
   for (const [name, def] of Object.entries(type.properties)) {
-    const value = obj[name];
+    const value = Object.hasOwn(obj, name) ? obj[name] : undefined;
     const required = def.required || name === type.primaryKey;
     if (value === undefined || value === null) {
       if (required) issues.push(`"${name}" is required`);

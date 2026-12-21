@@ -111,7 +111,7 @@ export class PolicyEngine {
     for (const r of this.rulesFor(principal, objectType)) for (const c of r.unmask ?? []) unmasked.add(c);
     const out: OntologyObject = { ...obj };
     for (const [name, def] of Object.entries(type.properties)) {
-      if (def.sensitive && name in out && !unmasked.has("*") && !unmasked.has(name)) out[name] = MASK;
+      if (def.sensitive && Object.hasOwn(out, name) && !unmasked.has("*") && !unmasked.has(name)) out[name] = MASK;
     }
     return out;
   }
