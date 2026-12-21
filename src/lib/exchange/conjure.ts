@@ -18,9 +18,10 @@ export const startConjure = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => {
     const value = input as { text?: string; context?: string };
-    const text = String(value?.text ?? "").slice(0, 8000);
+    // Only real strings: String() would turn an object into "[object Object]" and send that as the question.
+    const text = typeof value?.text === "string" ? value.text.slice(0, 8000) : "";
     if (!text.trim()) throw new Error("Write @conjure and a question.");
-    return { text, context: String(value?.context ?? "").slice(0, 20000) };
+    return { text, context: typeof value?.context === "string" ? value.context.slice(0, 20000) : "" };
   })
   .handler(async ({ data, context }) =>
     call(new Request("https://exchange.local/conjure", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: data.text, context: data.context, source: "exchange" }) }), context.userId),
