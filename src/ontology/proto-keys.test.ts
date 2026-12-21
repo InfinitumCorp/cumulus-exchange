@@ -162,3 +162,26 @@ describe("row bindings read principal attributes as own properties", () => {
     assert.equal(engine.canReadRow({ id: "u", roles: ["trader"], attributes: own }, "Account", row).allowed, true);
   });
 });
+
+describe("actions registered without a parameters map", () => {
+  it("executes with empty params instead of throwing", async () => {
+    const { ActionRegistry } = await import("./actions.ts");
+    const registry = seedExchangeOntology(new OntologyRegistry());
+    const store = new OntologyStore(registry);
+    const actions = new ActionRegistry(store, new PolicyEngine(registry, EXCHANGE_POLICIES));
+    actions.register({
+      id: "noop_action",
+      displayName: "Noop",
+      description: "",
+      objectType: "Account",
+      planRoles: ["ops"],
+      commitRoles: ["ops"],
+      preconditions: [],
+      plan: () => ({ issues: [], changes: [] }),
+    } as never);
+    const out = actions.execute({ id: "o", roles: ["ops"] }, "noop_action", {});
+    assert.equal(out.status, "planned");
+    const bad = actions.execute({ id: "o", roles: ["ops"] }, "noop_action", JSON.parse('{"constructor":1}'));
+    assert.equal(bad.status, "invalid");
+  });
+});
