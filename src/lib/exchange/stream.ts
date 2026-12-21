@@ -91,8 +91,10 @@ export function decodeSse(frame: string): AssetTick | null {
       typeof parsed.datasetId !== "string" ||
       typeof parsed.lat !== "number" ||
       !Number.isFinite(parsed.lat) ||
+      Math.abs(parsed.lat) > 90 ||
       typeof parsed.lon !== "number" ||
       !Number.isFinite(parsed.lon) ||
+      Math.abs(parsed.lon) > 180 ||
       typeof parsed.seq !== "number" ||
       !Number.isFinite(parsed.seq)
     ) {

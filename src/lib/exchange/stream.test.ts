@@ -60,6 +60,10 @@ describe("exchange preview stream", () => {
     assert.equal(decodeSse('data: {"id":"x","datasetId":"a","lat":1e999,"lon":2,"seq":1}'), null);
     assert.equal(decodeSse('data: {"id":"x","datasetId":"a","lat":1,"lon":-1e999,"seq":1}'), null);
     assert.equal(decodeSse('data: {"id":"x","datasetId":"a","lat":1,"lon":2,"seq":1e999}'), null);
+    // Finite but outside WGS84 range is also malformed.
+    assert.equal(decodeSse('data: {"id":"x","datasetId":"a","lat":90.5,"lon":2,"seq":1}'), null);
+    assert.equal(decodeSse('data: {"id":"x","datasetId":"a","lat":1,"lon":-180.5,"seq":1}'), null);
+    assert.equal(decodeSse('data: {"id":"x","datasetId":"a","lat":-90,"lon":180,"seq":1}')?.lat, -90);
   });
 
   it("feed ticks drift from the listing, never accumulate, and stop cleanly", async () => {
