@@ -87,6 +87,8 @@ function maskQuotedSecrets(text) {
   return out + text.slice(last);
 }
 
+const MAX_ITEMS = 100;
+
 /** Drops sensitive keys (also inside nested plain objects/arrays) and truncates long strings. */
 function scrub(value, depth = 0) {
   if (typeof value === "string") {
@@ -101,7 +103,12 @@ function scrub(value, depth = 0) {
   // Buffers/typed arrays/ArrayBuffers would expand to one JSON entry per byte (a multi-MB log line);
   // log only their size.
   if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return `[binary ${value.byteLength} bytes]`;
-  if (Array.isArray(value)) return value.map((item) => scrub(item, depth + 1));
+  if (Array.isArray(value)) {
+    // Cap length so one huge array field cannot produce a multi-MB log line.
+    const items = value.slice(0, MAX_ITEMS).map((item) => scrub(item, depth + 1));
+    if (value.length > MAX_ITEMS) items.push(`[${value.length - MAX_ITEMS} more items]`);
+    return items;
+  }
   // Map/Set have no own enumerable keys and would serialise as `{}`; log them as plain data
   // (Map keys go through the same sensitive-name filter as object keys).
   if (value instanceof Set) return scrub([...value], depth);

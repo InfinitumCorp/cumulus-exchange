@@ -393,3 +393,10 @@ test("binary fields are logged by size instead of one entry per byte", () => {
   assert.equal(out.u8, "[binary 3 bytes]");
   assert.equal(out.ab, "[binary 5 bytes]");
 });
+
+test("a very long array field is capped instead of producing a huge line", () => {
+  const out = capture(() => log("info", "a", { ids: Array.from({ length: 5000 }, (_, i) => i), few: [1, 2] }));
+  assert.equal(out.ids.length, 101);
+  assert.equal(out.ids[100], "[4900 more items]");
+  assert.deepEqual(out.few, [1, 2]);
+});
