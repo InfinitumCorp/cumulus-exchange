@@ -10,7 +10,7 @@ process.env.BETTER_AUTH_SECRET ??= "drive-content-disposition-secret-32c";
 delete process.env.DATABASE_URL;
 delete process.env.VERCEL;
 
-const { contentDisposition, readJsonObject } = await import("@/lib/drive/http");
+const { contentDisposition, jsonNumber, jsonText, readJsonObject } = await import("@/lib/drive/http");
 
 /** Every header value must be ISO-8859-1 bytes; `new Headers` throws otherwise. */
 function assertHeaderSafe(value: string): void {
@@ -61,4 +61,20 @@ test("readJsonObject: empty body is {}, non-objects and bad JSON are 400", async
   }
   const declared = new Request("http://localhost/x", { method: "POST", body: "{}", headers: { "content-length": "99999" } });
   await assert.rejects(readJsonObject(declared, 1024), (err: { status?: number }) => err.status === 413);
+});
+
+test("jsonNumber: only real numbers pass, everything else is NaN", () => {
+  assert.equal(jsonNumber(3600), 3600);
+  assert.equal(jsonNumber(0), 0);
+  for (const v of ["3600", true, [3600], null, undefined, {}]) assert.ok(Number.isNaN(jsonNumber(v)), String(v));
+});
+
+test("jsonText: strings pass, missing takes the fallback, other types are 400 bad_field", () => {
+  assert.equal(jsonText("name"), "name");
+  assert.equal(jsonText(""), "");
+  assert.equal(jsonText(undefined), "");
+  assert.equal(jsonText(null, "Untitled"), "Untitled");
+  for (const v of [{}, [1, 2], 123, true]) {
+    assert.throws(() => jsonText(v), (err: { status?: number; code?: string }) => err.status === 400 && err.code === "bad_field");
+  }
 });
