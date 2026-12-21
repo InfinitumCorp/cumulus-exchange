@@ -231,6 +231,14 @@ describe("ontology query engine: traversal", () => {
     assert.throws(() => q.paths(ops, { from: a1, to: a2, maxDepth: QUERY_LIMITS.maxDepth + 1 }), OntologyValidationError);
   });
 
+  it("rejects non-positive depth and path limits", () => {
+    const { q } = world();
+    const a1 = { objectType: "Account", id: "a1" };
+    const a2 = { objectType: "Account", id: "a2" };
+    assert.throws(() => q.paths(ops, { from: a1, to: a2, maxDepth: 0 }), OntologyValidationError);
+    assert.throws(() => q.paths(ops, { from: a1, to: a2, maxPaths: 0 }), OntologyValidationError);
+  });
+
   it("never routes paths through rows the caller cannot read", () => {
     const { q } = world();
     // alice can see t1 and o2 but not o3 (a2's order), so t1 -> o2 is the only hop.
