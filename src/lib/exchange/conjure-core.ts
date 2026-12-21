@@ -17,3 +17,11 @@ export async function callConjure(routes: () => Promise<ConjureRouteHandler>, re
     return { error: "Conjure is unavailable right now." };
   }
 }
+
+/** Validates the @conjure payload: only real strings count (String() would turn an object into "[object Object]"). */
+export function parseConjureInput(input: unknown): { text: string; context: string } {
+  const value = (input ?? {}) as { text?: unknown; context?: unknown };
+  const text = typeof value.text === "string" ? value.text.slice(0, 8000) : "";
+  if (!text.trim()) throw new Error("Write @conjure and a question.");
+  return { text, context: typeof value.context === "string" ? value.context.slice(0, 20000) : "" };
+}

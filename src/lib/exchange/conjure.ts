@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { callConjure } from "./conjure-core";
+import { callConjure, parseConjureInput } from "./conjure-core";
 
 /**
  * @conjure in Cumulus://Cloud: type "@conjure <question>" in the catalog search and press Enter.
@@ -16,13 +16,7 @@ const call = (request: Request, user: string) => callConjure(routes, request, us
 
 export const startConjure = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((input: unknown) => {
-    const value = input as { text?: string; context?: string };
-    // Only real strings: String() would turn an object into "[object Object]" and send that as the question.
-    const text = typeof value?.text === "string" ? value.text.slice(0, 8000) : "";
-    if (!text.trim()) throw new Error("Write @conjure and a question.");
-    return { text, context: typeof value?.context === "string" ? value.context.slice(0, 20000) : "" };
-  })
+  .validator(parseConjureInput)
   .handler(async ({ data, context }) =>
     call(new Request("https://exchange.local/conjure", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: data.text, context: data.context, source: "exchange" }) }), context.userId),
   );

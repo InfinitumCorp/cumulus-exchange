@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { callConjure } from "./conjure-core.ts";
+import { callConjure, parseConjureInput } from "./conjure-core.ts";
 
 const req = new Request("https://exchange.local/conjure", { method: "POST" });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -23,5 +23,24 @@ describe("callConjure", () => {
     const down = { error: "Conjure is unavailable right now." };
     assert.deepEqual(await callConjure(async () => { throw new Error("import failed"); }, req, "u"), down);
     assert.deepEqual(await callConjure(async () => async () => new Response("<html>", { status: 200 }), req, "u"), down);
+  });
+});
+
+describe("parseConjureInput", () => {
+  it("keeps strings and defaults context", () => {
+    assert.deepEqual(parseConjureInput({ text: "hi" }), { text: "hi", context: "" });
+  });
+  it("truncates text and context", () => {
+    const out = parseConjureInput({ text: "a".repeat(9000), context: "b".repeat(30000) });
+    assert.equal(out.text.length, 8000);
+    assert.equal(out.context.length, 20000);
+  });
+  it("rejects missing, blank and non-string text", () => {
+    for (const bad of [undefined, null, {}, { text: "  " }, { text: {} }, { text: 5 }]) {
+      assert.throws(() => parseConjureInput(bad), /Write @conjure/);
+    }
+  });
+  it("drops non-string context", () => {
+    assert.equal(parseConjureInput({ text: "q", context: {} }).context, "");
   });
 });
