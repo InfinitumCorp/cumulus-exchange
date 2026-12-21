@@ -26,8 +26,10 @@ const REDACT_SUFFIX = ["token", "secret", "password", "passwd", "passphrase", "p
 
 /** Case- and separator-insensitive: `Authorization`, `access_token` and `clientSecret` are all sensitive. */
 function isSensitive(key) {
-  const name = key.toLowerCase().replace(/[-_]/g, "");
-  return REDACT.has(name) || REDACT_SUFFIX.some((suffix) => name.endsWith(suffix));
+  const full = key.toLowerCase().replace(/[-_]/g, "");
+  // Also test the name without a trailing qualifier/plural: `secrets`, `tokenValue`, `authHeader`, `privateKeyPem`.
+  const base = full.replace(/(?:value|header|pem|string|s)$/, "");
+  return [full, base].some((name) => REDACT.has(name) || name === "dek" || name === "kek" || REDACT_SUFFIX.some((suffix) => name.endsWith(suffix)));
 }
 
 /** Connection strings and URLs may embed a password (`postgres://user:pw@host`); mask it. Also masks

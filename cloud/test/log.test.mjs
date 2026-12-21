@@ -351,3 +351,11 @@ test("double-encoded JSON (escaped quotes) secret values are masked", () => {
   assert.ok(!out.t.includes("hunter2") && !out.t.includes("abc"));
   assert.ok(out.t.includes("a"));
 });
+
+test("plural and qualified secret field names are dropped", () => {
+  const out = capture(() => log("info", "x", { secrets: { a: 1 }, tokens: ["a"], passwords: "x", cookies: "x", tokenValue: "x", authHeader: "x", privateKeyPem: "x", dek: "x", status: 1, keys: 2, address: "a" }));
+  for (const k of ["secrets", "tokens", "passwords", "cookies", "tokenValue", "authHeader", "privateKeyPem", "dek"]) assert.equal(out[k], undefined, k);
+  assert.equal(out.status, 1);
+  assert.equal(out.keys, 2);
+  assert.equal(out.address, "a");
+});
