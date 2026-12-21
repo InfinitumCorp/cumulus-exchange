@@ -32,3 +32,31 @@ describe("inherited Object.prototype names are not schema properties", () => {
     );
   });
 });
+
+describe("schema evolution ignores inherited prototype names", () => {
+  it("treats a new property named like an Object.prototype member as added", () => {
+    const registry = seedExchangeOntology(new OntologyRegistry());
+    const before = registry.getObjectType("Account")!;
+    const next = registry.updateObjectType("Account", {
+      ...before,
+      properties: { ...before.properties, constructor: { type: "string" } },
+    });
+    assert.ok(Object.hasOwn(next.properties, "constructor"));
+    assert.equal(registry.getHistory("Account").at(-1)?.detail, "added constructor");
+  });
+
+  it("reports a removed property as removed even if its name is on the prototype", () => {
+    const registry = seedExchangeOntology(new OntologyRegistry());
+    const before = registry.getObjectType("Account")!;
+    const withProto = registry.updateObjectType("Account", {
+      ...before,
+      properties: { ...before.properties, toString: { type: "string" } },
+    });
+    const props = { ...withProto.properties };
+    delete (props as Record<string, unknown>).toString;
+    assert.throws(
+      () => registry.updateObjectType("Account", { ...withProto, properties: props }),
+      /property "toString" cannot be removed/,
+    );
+  });
+});

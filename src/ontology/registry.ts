@@ -99,13 +99,13 @@ export class OntologyRegistry {
     if (next.primaryKey !== current.primaryKey) issues.push("primaryKey cannot change");
     const added: string[] = [];
     for (const [name, prev] of Object.entries(current.properties)) {
-      const p = next.properties[name];
+      const p = Object.hasOwn(next.properties, name) ? next.properties[name] : undefined;
       if (!p) issues.push(`property "${name}" cannot be removed (deprecate the type instead)`);
       else if (p.type !== prev.type) issues.push(`property "${name}" cannot change type`);
       else if (p.required && !prev.required) issues.push(`property "${name}" cannot become required`);
     }
     for (const [name, p] of Object.entries(next.properties)) {
-      if (!(name in current.properties)) {
+      if (!Object.hasOwn(current.properties, name)) {
         if (p.required) issues.push(`new property "${name}" must be optional`);
         added.push(name);
       }
