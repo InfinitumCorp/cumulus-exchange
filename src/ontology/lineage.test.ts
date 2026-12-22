@@ -72,6 +72,12 @@ describe("ontology lineage graph", () => {
     assert.throws(() => graph.impactOf("source:order_events", { maxDepth: 0 }), OntologyValidationError);
   });
 
+  it("impact and provenance queries reject unknown nodes", () => {
+    const { graph } = seeded();
+    assert.throws(() => graph.impactOf("source:does_not_exist"), OntologyValidationError);
+    assert.throws(() => graph.upstreamOf("consumer:does_not_exist"), OntologyValidationError);
+  });
+
   it("provenance walks back to raw sources", () => {
     const { graph } = seeded();
     const sources = graph.upstreamOf("consumer:risk_dashboard", { kinds: ["source"] });
