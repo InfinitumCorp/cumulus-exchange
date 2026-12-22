@@ -264,4 +264,18 @@ describe("ontology audit log", () => {
     assert.equal(actions.audit.list().length, 3);
     assert.deepEqual(AuditLog.verify(actions.audit.list()), { ok: true });
   });
+  it("cancel_order commits an open order and denies another account's cancel", () => {
+    const { actions, store } = world();
+    const plan = actions.execute(alice, "place_order", buy);
+    actions.execute(alice, "place_order", buy, { dryRun: false, confirmPlanHash: plan.planHash });
+    const denied = actions.execute(bob, "cancel_order", { order_id: "o1" });
+    assert.notEqual(denied.status, "planned");
+    assert.equal(store.get("Order", "o1")?.status, "open");
+    const cp = actions.execute(alice, "cancel_order", { order_id: "o1" });
+    assert.equal(cp.status, "planned");
+    const done = actions.execute(alice, "cancel_order", { order_id: "o1" }, { dryRun: false, confirmPlanHash: cp.planHash });
+    assert.equal(done.status, "applied");
+    assert.equal(store.get("Order", "o1")?.status, "cancelled");
+    assert.deepEqual(AuditLog.verify(actions.audit.list()), { ok: true });
+  });
 });
