@@ -170,4 +170,13 @@ describe("ontology lineage graph", () => {
     assert.ok(direct.length <= all.length);
     for (const id of ids(direct)) assert.ok(ids(all).includes(id));
   });
+
+  it("upstreamOf maxDepth 1 is a subset of the unlimited upstream set", () => {
+    const { graph } = seeded();
+    const direct = ids(graph.upstreamOf("metric:volume", { maxDepth: 1 }));
+    const all = ids(graph.upstreamOf("metric:volume"));
+    assert.ok(direct.length > 0);
+    for (const id of direct) assert.ok(all.includes(id));
+    assert.ok(all.length >= direct.length);
+  });
 });
