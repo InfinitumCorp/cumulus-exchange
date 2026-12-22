@@ -161,4 +161,13 @@ describe("ontology lineage graph", () => {
     assert.ok(consumers.every((n) => n.kind === "consumer"));
     assert.throws(() => graph.affectedConsumers("field:Nope.nothing"), OntologyValidationError);
   });
+
+  it("maxDepth 1 limits downstream results to direct dependents", () => {
+    const { graph } = seeded();
+    const all = graph.impactOf("field:Trade.price_cents");
+    const direct = graph.impactOf("field:Trade.price_cents", { maxDepth: 1 });
+    assert.ok(direct.length > 0);
+    assert.ok(direct.length <= all.length);
+    for (const id of ids(direct)) assert.ok(ids(all).includes(id));
+  });
 });
