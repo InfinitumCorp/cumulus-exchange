@@ -152,6 +152,8 @@ describe("ontology query engine: search", () => {
     assert.throws(() => q.search(ops, { objectType: "Order", limit: QUERY_LIMITS.maxLimit + 1 }), OntologyValidationError);
     assert.throws(() => q.search(ops, { objectType: "Order", limit: 0 }), OntologyValidationError);
     assert.throws(() => q.search(ops, { objectType: "Order", offset: -1 }), OntologyValidationError);
+    assert.throws(() => q.search(ops, { objectType: "Order", limit: 1.5 }), OntologyValidationError);
+    assert.throws(() => q.search(ops, { objectType: "Order", offset: Number.NaN }), OntologyValidationError);
   });
 
   it("get() hides missing and out-of-scope objects identically", () => {
@@ -229,6 +231,14 @@ describe("ontology query engine: traversal", () => {
     assert.deepEqual(q.paths(ops, { from: a1, to: a2, maxDepth: 6, direction: "out" }).paths, []);
     assert.equal(q.paths(ops, { from: a1, to: a1 }).paths[0].steps.length, 0);
     assert.throws(() => q.paths(ops, { from: a1, to: a2, maxDepth: QUERY_LIMITS.maxDepth + 1 }), OntologyValidationError);
+  });
+
+  it("rejects non-positive depth and path limits", () => {
+    const { q } = world();
+    const a1 = { objectType: "Account", id: "a1" };
+    const a2 = { objectType: "Account", id: "a2" };
+    assert.throws(() => q.paths(ops, { from: a1, to: a2, maxDepth: 0 }), OntologyValidationError);
+    assert.throws(() => q.paths(ops, { from: a1, to: a2, maxPaths: 0 }), OntologyValidationError);
   });
 
   it("never routes paths through rows the caller cannot read", () => {
