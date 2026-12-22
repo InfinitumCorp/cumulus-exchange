@@ -152,6 +152,8 @@ describe("ontology query engine: search", () => {
     assert.throws(() => q.search(ops, { objectType: "Order", limit: QUERY_LIMITS.maxLimit + 1 }), OntologyValidationError);
     assert.throws(() => q.search(ops, { objectType: "Order", limit: 0 }), OntologyValidationError);
     assert.throws(() => q.search(ops, { objectType: "Order", offset: -1 }), OntologyValidationError);
+    assert.throws(() => q.search(ops, { objectType: "Order", limit: 1.5 }), OntologyValidationError);
+    assert.throws(() => q.search(ops, { objectType: "Order", offset: Number.NaN }), OntologyValidationError);
   });
 
   it("get() hides missing and out-of-scope objects identically", () => {
