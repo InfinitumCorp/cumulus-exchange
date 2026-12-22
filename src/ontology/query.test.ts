@@ -233,6 +233,17 @@ describe("ontology query engine: traversal", () => {
     assert.throws(() => q.paths(ops, { from: a1, to: a2, maxDepth: QUERY_LIMITS.maxDepth + 1 }), OntologyValidationError);
   });
 
+  it("truncates and reports when maxPaths caps the result", () => {
+    const { q } = world();
+    const o2 = { objectType: "Order", id: "o2" };
+    const o3 = { objectType: "Order", id: "o3" };
+    const all = q.paths(ops, { from: o2, to: o3, maxDepth: 4 });
+    assert.ok(all.paths.length >= 1);
+    const capped = q.paths(ops, { from: o2, to: o3, maxDepth: 4, maxPaths: 1 });
+    assert.equal(capped.paths.length, 1);
+    assert.deepEqual(capped.paths[0], all.paths[0]);
+  });
+
   it("rejects non-positive depth and path limits", () => {
     const { q } = world();
     const a1 = { objectType: "Account", id: "a1" };
