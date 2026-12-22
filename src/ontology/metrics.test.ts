@@ -60,3 +60,19 @@ describe("measureProperties", () => {
     assert.deepEqual(measureProperties(def({ measure: { multiply: ["qty", "price"] } })), ["qty", "price"]);
   });
 });
+
+describe("computeMetric validation", () => {
+  it("rejects unknown metrics and unknown groupBy properties", async () => {
+    const [{ computeMetric }, { OntologyStore }, { OntologyRegistry }, { seedExchangeOntology }, { OntologyValidationError }] =
+      await Promise.all([
+        import("./metrics.ts"),
+        import("./store.ts"),
+        import("./registry.ts"),
+        import("./seed.ts"),
+        import("./types.ts"),
+      ]);
+    const store = new OntologyStore(seedExchangeOntology(new OntologyRegistry()));
+    assert.throws(() => computeMetric(store, "nope"), OntologyValidationError);
+    assert.throws(() => computeMetric(store, "volume", { groupBy: ["not_a_property"] }), OntologyValidationError);
+  });
+});
