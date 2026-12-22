@@ -49,6 +49,16 @@ describe("AuditLog", () => {
     assert.equal(log.list().length, 2);
   });
 
+  it("rejects in-place mutation of listed entries", () => {
+    "use strict";
+    const log = build(2);
+    const first = log.list()[0] as { principal: string };
+    assert.throws(() => {
+      first.principal = "mallory";
+    }, TypeError);
+    assert.equal(log.list()[0]!.principal, "alice");
+  });
+
   it("detects tampered body, broken links, and sequence gaps", () => {
     const snap = build().snapshot();
     const t1 = structuredClone(snap);
