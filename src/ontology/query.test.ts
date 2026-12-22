@@ -202,6 +202,12 @@ describe("ontology query engine: traversal", () => {
     assert.throws(() => q.neighbours(ops, { from: a1, linkTypes: ["nope"] }), OntologyValidationError);
   });
 
+  it("rejects neighbour queries from a missing start object and bad limits", () => {
+    const { q } = world();
+    assert.throws(() => q.neighbours(ops, { from: { objectType: "Account", id: "nope" } }));
+    assert.throws(() => q.neighbours(ops, { from: { objectType: "Account", id: "a1" }, limit: 0 }), OntologyValidationError);
+  });
+
   it("hides neighbours outside the caller's row scope and masks their columns", () => {
     const { q } = world();
     const t1 = { objectType: "Trade", id: "t1" };
