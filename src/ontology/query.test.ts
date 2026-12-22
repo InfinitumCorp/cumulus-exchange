@@ -348,4 +348,12 @@ describe("compareValues", () => {
     assert.equal(compareValues(Infinity, Infinity), 0);
     assert.equal(compareValues(NaN, NaN), 0);
   });
+
+  it("orders strings lexicographically and falls back to string compare for mixed types", () => {
+    assert.deepEqual(["b", "a", "c"].sort(compareValues), ["a", "b", "c"]);
+    assert.equal(compareValues("a", "b"), -1);
+    assert.equal(compareValues("b", "a"), 1);
+    assert.equal(compareValues("10", 10), 0);
+    assert.equal(compareValues(true, "true"), 0);
+  });
 });
