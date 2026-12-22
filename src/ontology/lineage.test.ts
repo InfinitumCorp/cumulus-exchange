@@ -153,4 +153,12 @@ describe("ontology lineage graph", () => {
     cyclic.edges.push({ from: "consumer:risk_dashboard", to: "metric:realised_pnl", kind: "reads", recordedAt: "x" });
     assert.throws(() => LineageGraph.fromSnapshot(cyclic, { registry }), OntologyValidationError);
   });
+
+  it("affectedConsumers returns only consumer nodes downstream of a field and rejects unknown ids", () => {
+    const { graph } = seeded();
+    const consumers = graph.affectedConsumers("field:Trade.price_cents");
+    assert.ok(consumers.length > 0);
+    assert.ok(consumers.every((n) => n.kind === "consumer"));
+    assert.throws(() => graph.affectedConsumers("field:Nope.nothing"), OntologyValidationError);
+  });
 });
