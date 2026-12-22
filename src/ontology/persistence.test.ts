@@ -260,4 +260,16 @@ describe("ontology persistence", () => {
     assert.equal(state.audit, undefined);
     assert.equal(state.store.get("Trade", "t1")?.trade_id, "t1");
   });
+
+  it("keeps a recorded deprecation and its version history across a file round-trip", async () => {
+    const path = join(await tempDir(), "dep.json");
+    const fs = new OntologyFileStore(path, { now: fixedClock });
+    const state = seededState();
+    state.registry.deprecateObjectType("Asset", "replaced by Instrument");
+    await fs.save(state);
+    const loaded = await new OntologyFileStore(path, { now: fixedClock }).load();
+    assert.ok(loaded);
+    assert.equal(loaded.registry.getObjectType("Asset")?.deprecated?.reason, "replaced by Instrument");
+    assert.deepEqual(snapshotState(loaded), snapshotState(state));
+  });
 });
