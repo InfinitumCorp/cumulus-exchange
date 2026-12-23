@@ -12,3 +12,7 @@ test("canonicalJson drops undefined, keeps null, preserves array order", () => {
   assert.equal(canonicalJson({ a: undefined, b: null, c: [2, 1] }), '{"b":null,"c":[2,1]}');
   assert.equal(canonicalJson(undefined), "null");
 });
+test("canonicalJson handles nested arrays of objects and escapes keys", () => {
+  assert.equal(canonicalJson([{ b: 1, a: 2 }, [{ z: 0, y: 1 }]]), '[{"a":2,"b":1},[{"y":1,"z":0}]]');
+  assert.equal(canonicalJson({ 'a"b': 1 }), '{"a\\"b":1}');
+});
