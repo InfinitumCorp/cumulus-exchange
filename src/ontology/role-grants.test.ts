@@ -112,4 +112,9 @@ describe("parseRoleGrants hardening", () => {
     assert.deepEqual(rolesFor("__proto__", g), ["trader", "risk"]);
     assert.deepEqual(rolesFor("nobody", g), ["trader"]);
   });
+  it("dedupes roles, lowercases them and rejects unknown roles like admin", () => {
+    const g = parseRoleGrants("u1=OPS,ops,admin,Risk");
+    assert.deepEqual(rolesFor("u1", g), ["trader", "ops", "risk"]);
+    assert.deepEqual(rolesFor("nobody", g), ["trader"]);
+  });
 });
