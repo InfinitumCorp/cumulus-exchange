@@ -246,6 +246,14 @@ describe("ontology query engine: traversal", () => {
     assert.throws(() => q.paths(ops, { from: a1, to: a2, maxDepth: QUERY_LIMITS.maxDepth + 1 }), OntologyValidationError);
   });
 
+  it("restricts paths to the requested link types", () => {
+    const { q } = world();
+    const a1 = { objectType: "Account", id: "a1" };
+    const a2 = { objectType: "Account", id: "a2" };
+    assert.deepEqual(q.paths(ops, { from: a1, to: a2, maxDepth: 4, linkTypes: ["owns"] }).paths, []);
+    assert.equal(q.paths(ops, { from: a1, to: a2, maxDepth: 4, linkTypes: ["placed_by", "fills"] }).paths.length, 1);
+  });
+
   it("truncates and reports when maxPaths caps the result", () => {
     const { q } = world();
     const o2 = { objectType: "Order", id: "o2" };
