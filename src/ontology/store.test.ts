@@ -113,4 +113,17 @@ describe("OntologyStore", () => {
     s.list("Account")[0]!.display_name = "mutated";
     assert.equal(s.get("Account", "a1")!.display_name, "Acct a1");
   });
+
+  it("delete cascades to links; unlink reports whether anything was removed", () => {
+    const s = fresh();
+    s.upsert("Account", account("a1"));
+    s.upsert("Wallet", wallet("w1"));
+    s.link("owns", "a1", "w1");
+    assert.equal(s.unlink("owns", "a1", "nope"), false);
+    assert.equal(s.delete("Wallet", "w1"), true);
+    assert.equal(s.delete("Wallet", "w1"), false);
+    s.upsert("Wallet", wallet("w1"));
+    assert.equal(s.unlink("owns", "a1", "w1"), false);
+    assert.doesNotThrow(() => s.link("owns", "a1", "w1"));
+  });
 });

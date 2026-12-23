@@ -47,6 +47,14 @@ describe("groupAndAggregate", () => {
     assert.equal(groupAndAggregate(def({ aggregation: "max", measure: "qty" }), objs, [])[0]!.value, 3);
   });
 
+  it("groups by multiple properties with deterministic ordering", () => {
+    const rows = groupAndAggregate(def({ aggregation: "count" }), objs, ["side", "qty"]);
+    assert.equal(rows.length, 4);
+    assert.deepEqual(rows.map((r) => r.count), [1, 1, 1, 1]);
+    const again = groupAndAggregate(def({ aggregation: "count" }), [...objs].reverse(), ["side", "qty"]);
+    assert.deepEqual(again, rows);
+  });
+
   it("buckets missing group values under null", () => {
     const rows = groupAndAggregate(def({ aggregation: "count" }), [{ id: "1" }] as unknown as OntologyObject[], ["side"]);
     assert.deepEqual(rows, [{ group: { side: null }, value: 1, count: 1 }]);

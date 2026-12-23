@@ -187,4 +187,10 @@ describe("ontology lineage graph", () => {
     assert.ok(onlyMetrics.every((e) => e.node.kind === "metric"));
     assert.ok(onlyMetrics.length <= all.length);
   });
+
+  it("impactOf and upstreamOf never include the start node", () => {
+    const { graph } = seeded();
+    assert.ok(!ids(graph.impactOf("field:Trade.price_cents")).includes("field:Trade.price_cents"));
+    assert.ok(!ids(graph.upstreamOf("metric:volume")).includes("metric:volume"));
+  });
 });
