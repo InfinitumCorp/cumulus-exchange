@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { AUDIT_GENESIS, AuditLog, type AuditEntryBody } from "./audit.ts";
+import { AUDIT_GENESIS, AuditLog, hashAuditEntry, type AuditEntryBody } from "./audit.ts";
 import { OntologyValidationError } from "./types.ts";
 
 const body = (n: number, extra: Partial<AuditEntryBody> = {}): AuditEntryBody => ({
@@ -86,5 +86,14 @@ describe("AuditLog", () => {
     const snap = build().snapshot();
     snap[0].action = "evil";
     assert.throws(() => AuditLog.fromSnapshot(snap), OntologyValidationError);
+  });
+
+  it("hashAuditEntry is deterministic and sensitive to prev, seq and body", () => {
+    const a = hashAuditEntry(AUDIT_GENESIS, 1, body(1));
+    assert.equal(a, hashAuditEntry(AUDIT_GENESIS, 1, body(1)));
+    assert.match(a, /^[0-9a-f]{64}$/);
+    assert.notEqual(a, hashAuditEntry(AUDIT_GENESIS, 2, body(1)));
+    assert.notEqual(a, hashAuditEntry("1".repeat(64), 1, body(1)));
+    assert.notEqual(a, hashAuditEntry(AUDIT_GENESIS, 1, body(1, { principal: "bob" })));
   });
 });
