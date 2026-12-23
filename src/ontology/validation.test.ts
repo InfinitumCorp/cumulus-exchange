@@ -154,3 +154,13 @@ describe("validateObjectTypeShape primary key and enum rules", () => {
     assert.ok(issues.some((i) => i.includes('"qty" enum')));
   });
 });
+
+describe("validateObjectInstance edge cases", () => {
+  it("rejects non-object inputs and reports a missing primary key", () => {
+    for (const bad of [null, [], "x", 3]) {
+      assert.deepEqual(validateObjectInstance(order, bad as never), ["object must be a plain object"]);
+    }
+    const issues = validateObjectInstance(order, { qty: 1 } as never);
+    assert.ok(issues.some((i) => i.includes('"id" is required')));
+  });
+});
