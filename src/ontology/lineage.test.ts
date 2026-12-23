@@ -179,4 +179,12 @@ describe("ontology lineage graph", () => {
     for (const id of direct) assert.ok(all.includes(id));
     assert.ok(all.length >= direct.length);
   });
+
+  it("impactOf kinds filter returns only the requested node kinds", () => {
+    const { graph } = seeded();
+    const all = graph.impactOf("field:Trade.price_cents");
+    const onlyMetrics = graph.impactOf("field:Trade.price_cents", { kinds: ["metric"] });
+    assert.ok(onlyMetrics.every((e) => e.node.kind === "metric"));
+    assert.ok(onlyMetrics.length <= all.length);
+  });
 });
