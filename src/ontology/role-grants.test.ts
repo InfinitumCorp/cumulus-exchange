@@ -8,6 +8,12 @@ describe("role grants", () => {
     assert.deepEqual(rolesFor("u1", g), ["trader", "ops", "risk"]);
     assert.deepEqual(rolesFor("u2", g), ["trader", "agent"]);
   });
+  it("whitespace-only input and empty role lists grant nothing", () => {
+    assert.equal(parseRoleGrants("   ;  ; ").size, 0);
+    const g = parseRoleGrants("u1=;u2= , ;=ops");
+    assert.equal(g.size, 0);
+    assert.deepEqual(rolesFor("u1", g), ["trader"]);
+  });
   it("defaults to trader only", () => {
     assert.deepEqual(rolesFor("nobody", parseRoleGrants(undefined)), ["trader"]);
     assert.deepEqual(rolesFor("u", parseRoleGrants("")), ["trader"]);
