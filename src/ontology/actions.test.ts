@@ -278,4 +278,13 @@ describe("ontology audit log", () => {
     assert.equal(store.get("Order", "o1")?.status, "cancelled");
     assert.deepEqual(AuditLog.verify(actions.audit.list()), { ok: true });
   });
+
+  it("identical dry runs yield the same plan hash and distinct audit entries", () => {
+    const { actions } = world();
+    const a = actions.execute(alice, "place_order", buy);
+    const b = actions.execute(alice, "place_order", buy);
+    assert.equal(a.planHash, b.planHash);
+    assert.notEqual(a.audit.hash, b.audit.hash);
+    assert.deepEqual(AuditLog.verify(actions.audit.list()), { ok: true });
+  });
 });
