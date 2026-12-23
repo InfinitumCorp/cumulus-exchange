@@ -193,4 +193,11 @@ describe("ontology lineage graph", () => {
     assert.ok(!ids(graph.impactOf("field:Trade.price_cents")).includes("field:Trade.price_cents"));
     assert.ok(!ids(graph.upstreamOf("metric:volume")).includes("metric:volume"));
   });
+
+  it("fromSnapshot rejects edges that reference unknown nodes", () => {
+    const { graph, registry } = seeded();
+    const snap = structuredClone(JSON.parse(JSON.stringify(graph.snapshot())));
+    snap.edges.push({ from: "consumer:ghost", to: "metric:volume", kind: "reads", recordedAt: "2026-12-20T11:30:00.000Z" });
+    assert.throws(() => LineageGraph.fromSnapshot(snap, { registry }), OntologyValidationError);
+  });
 });

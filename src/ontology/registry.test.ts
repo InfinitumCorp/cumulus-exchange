@@ -378,4 +378,11 @@ describe("ontology snapshots", () => {
     assert.equal(registry.getObjectType("Asset")!.schemaVersion, v);
     assert.equal(registry.getObjectType("Asset")!.deprecated, undefined);
   });
+
+  it("records replacedBy and keeps the replacement type visible", () => {
+    const { registry } = seeded();
+    const dep = registry.deprecateObjectType("Asset", "superseded", "Wallet");
+    assert.equal(dep.deprecated?.replacedBy, "Wallet");
+    assert.ok(registry.listObjectTypes().some((t) => t.id === "Wallet"));
+  });
 });
