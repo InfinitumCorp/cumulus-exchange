@@ -65,3 +65,13 @@ describe("PolicyEngine", () => {
     assert.notDeepEqual(engine.snapshot().objects[0].roles, []);
   });
 });
+
+describe("policy engine isolation", () => {
+  it("snapshot is a deep copy and readable() returns nothing for a role-less principal", () => {
+    const snap = engine.snapshot();
+    (snap.objects as unknown[]).length = 0;
+    assert.ok(engine.snapshot().objects.length > 0);
+    assert.deepEqual(engine.readable(nobody, "Order", [{ id: "o1", account_id: "a1" }]), []);
+    assert.equal(engine.canAccessType(nobody, "Order").allowed, false);
+  });
+});
