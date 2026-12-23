@@ -356,4 +356,12 @@ describe("compareValues", () => {
     assert.equal(compareValues("10", 10), 0);
     assert.equal(compareValues(true, "true"), 0);
   });
+
+  it("treats null and undefined as equal-ranked and sorts booleans false before true", () => {
+    assert.equal(compareValues(null, undefined), 1);
+    assert.equal(compareValues(undefined, null), 1);
+    assert.equal(compareValues(null, 0), 1);
+    assert.equal(compareValues(0, null), -1);
+    assert.deepEqual([true, false, true].sort(compareValues), [false, true, true]);
+  });
 });
