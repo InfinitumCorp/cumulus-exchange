@@ -88,6 +88,13 @@ describe("AuditLog", () => {
     assert.throws(() => AuditLog.fromSnapshot(snap), OntologyValidationError);
   });
 
+  it("detects removed head entries and reordered entries", () => {
+    const entries = build(4).snapshot();
+    assert.equal(AuditLog.verify(entries.slice(1)).ok, false);
+    assert.equal(AuditLog.verify([entries[1], entries[0], ...entries.slice(2)]).ok, false);
+    assert.equal(AuditLog.verify(entries.slice(0, 2)).ok, true);
+  });
+
   it("hashAuditEntry is deterministic and sensitive to prev, seq and body", () => {
     const a = hashAuditEntry(AUDIT_GENESIS, 1, body(1));
     assert.equal(a, hashAuditEntry(AUDIT_GENESIS, 1, body(1)));
