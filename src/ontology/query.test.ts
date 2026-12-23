@@ -186,6 +186,13 @@ describe("ontology query engine: traversal", () => {
     );
   });
 
+  it("returns no edges for unknown objects and ignores links of unknown types", () => {
+    const { store } = world();
+    const idx = new LinkIndex(store, [{ linkType: "ghost", source: "x", target: "y" } as never]);
+    assert.deepEqual(idx.edges({ objectType: "Order", id: "nope" }), []);
+    assert.deepEqual(idx.edges({ objectType: "Account", id: "x" }), []);
+  });
+
   it("returns neighbours respecting link direction and type filters", () => {
     const { q } = world();
     const a1 = { objectType: "Account", id: "a1" };
