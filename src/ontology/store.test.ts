@@ -105,4 +105,12 @@ describe("OntologyStore", () => {
     dangling.objects.Wallet = {};
     assert.throws(() => OntologyStore.fromSnapshot(s.registry, dangling), OntologyValidationError);
   });
+  it("returns defensive copies from get, list and upsert", () => {
+    const s = fresh();
+    const out = s.upsert("Account", account("a1"));
+    out.display_name = "mutated";
+    s.get("Account", "a1")!.display_name = "mutated";
+    s.list("Account")[0]!.display_name = "mutated";
+    assert.equal(s.get("Account", "a1")!.display_name, "Acct a1");
+  });
 });

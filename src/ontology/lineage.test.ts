@@ -170,4 +170,21 @@ describe("ontology lineage graph", () => {
     assert.ok(direct.length <= all.length);
     for (const id of ids(direct)) assert.ok(ids(all).includes(id));
   });
+
+  it("upstreamOf maxDepth 1 is a subset of the unlimited upstream set", () => {
+    const { graph } = seeded();
+    const direct = ids(graph.upstreamOf("metric:volume", { maxDepth: 1 }));
+    const all = ids(graph.upstreamOf("metric:volume"));
+    assert.ok(direct.length > 0);
+    for (const id of direct) assert.ok(all.includes(id));
+    assert.ok(all.length >= direct.length);
+  });
+
+  it("impactOf kinds filter returns only the requested node kinds", () => {
+    const { graph } = seeded();
+    const all = graph.impactOf("field:Trade.price_cents");
+    const onlyMetrics = graph.impactOf("field:Trade.price_cents", { kinds: ["metric"] });
+    assert.ok(onlyMetrics.every((e) => e.node.kind === "metric"));
+    assert.ok(onlyMetrics.length <= all.length);
+  });
 });

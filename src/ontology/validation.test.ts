@@ -140,3 +140,17 @@ describe("validateObjectInstance", () => {
     assert.ok(validateObjectInstance(order, { ...good, meta: 1n } as never).some((i) => i.includes("JSON-serialisable")));
   });
 });
+
+describe("validateObjectTypeShape primary key and enum rules", () => {
+  it("rejects boolean primary keys and enums on non-string properties", () => {
+    const bad = {
+      id: "Thing",
+      displayName: "Thing",
+      primaryKey: "live",
+      properties: { live: { type: "boolean" }, qty: { type: "integer", enum: ["a"] } },
+    } as unknown as ObjectTypeDefinition;
+    const issues = validateObjectTypeShape(bad);
+    assert.ok(issues.some((i) => i.includes("primaryKey must be a string or integer")));
+    assert.ok(issues.some((i) => i.includes('"qty" enum')));
+  });
+});

@@ -22,6 +22,18 @@ describe("role grants", () => {
   });
 });
 
+describe("role grants edge cases", () => {
+  it("later entry for the same user replaces the earlier one", () => {
+    const g = parseRoleGrants("u1=ops;u1=risk");
+    assert.deepEqual(rolesFor("u1", g), ["trader", "risk"]);
+  });
+  it("prototype-like user ids get no elevated roles", () => {
+    const g = parseRoleGrants("u1=ops");
+    assert.deepEqual(rolesFor("__proto__", g), ["trader"]);
+    assert.deepEqual(rolesFor("constructor", g), ["trader"]);
+  });
+});
+
 describe("role grants through the HTTP handler", () => {
   async function build(raw: string | undefined) {
     const { OntologyService, createOntologyHttpHandler } = await import("./agent-api.ts");

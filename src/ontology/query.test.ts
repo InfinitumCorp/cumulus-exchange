@@ -202,6 +202,12 @@ describe("ontology query engine: traversal", () => {
     assert.throws(() => q.neighbours(ops, { from: a1, linkTypes: ["nope"] }), OntologyValidationError);
   });
 
+  it("rejects neighbour queries from a missing start object and bad limits", () => {
+    const { q } = world();
+    assert.throws(() => q.neighbours(ops, { from: { objectType: "Account", id: "nope" } }));
+    assert.throws(() => q.neighbours(ops, { from: { objectType: "Account", id: "a1" }, limit: 0 }), OntologyValidationError);
+  });
+
   it("hides neighbours outside the caller's row scope and masks their columns", () => {
     const { q } = world();
     const t1 = { objectType: "Trade", id: "t1" };
@@ -341,5 +347,13 @@ describe("compareValues", () => {
     assert.deepEqual(sorted, [-Infinity, 1, 3, Infinity, Infinity, NaN, null, undefined]);
     assert.equal(compareValues(Infinity, Infinity), 0);
     assert.equal(compareValues(NaN, NaN), 0);
+  });
+
+  it("orders strings lexicographically and falls back to string compare for mixed types", () => {
+    assert.deepEqual(["b", "a", "c"].sort(compareValues), ["a", "b", "c"]);
+    assert.equal(compareValues("a", "b"), -1);
+    assert.equal(compareValues("b", "a"), 1);
+    assert.equal(compareValues("10", 10), 0);
+    assert.equal(compareValues(true, "true"), 0);
   });
 });
