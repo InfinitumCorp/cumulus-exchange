@@ -368,4 +368,14 @@ describe("ontology snapshots", () => {
     storeJson.objects.Wallet.w1.balance_cents = "lots";
     assert.throws(() => OntologyStore.fromSnapshot(reg2, storeJson), /Corrupt snapshot Wallet/);
   });
+
+  it("rejects invalid deprecations without bumping the version", () => {
+    const { registry } = seeded();
+    const v = registry.getObjectType("Asset")!.schemaVersion;
+    assert.throws(() => registry.deprecateObjectType("Nope", "x"), /Unknown object type/);
+    assert.throws(() => registry.deprecateObjectType("Asset", "  "), OntologyValidationError);
+    assert.throws(() => registry.deprecateObjectType("Asset", "old", "Ghost"), OntologyValidationError);
+    assert.equal(registry.getObjectType("Asset")!.schemaVersion, v);
+    assert.equal(registry.getObjectType("Asset")!.deprecated, undefined);
+  });
 });
