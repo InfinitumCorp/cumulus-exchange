@@ -16,3 +16,10 @@ test("canonicalJson handles nested arrays of objects and escapes keys", () => {
   assert.equal(canonicalJson([{ b: 1, a: 2 }, [{ z: 0, y: 1 }]]), '[{"a":2,"b":1},[{"y":1,"z":0}]]');
   assert.equal(canonicalJson({ 'a"b': 1 }), '{"a\\"b":1}');
 });
+test("canonicalJson serialises primitives and empty containers", () => {
+  assert.equal(canonicalJson("s"), '"s"');
+  assert.equal(canonicalJson(0), "0");
+  assert.equal(canonicalJson(false), "false");
+  assert.equal(canonicalJson({}), "{}");
+  assert.equal(canonicalJson([]), "[]");
+});
