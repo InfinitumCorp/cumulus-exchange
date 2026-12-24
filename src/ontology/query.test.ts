@@ -404,3 +404,13 @@ describe("compareValues", () => {
     assert.equal(compareValues("x", "x"), 0);
   });
 });
+
+describe("compareValues null handling", () => {
+  it("sorts null and undefined after every concrete value and treats them as peers", () => {
+    assert.equal(compareValues(null, "a"), 1);
+    assert.equal(compareValues("a", undefined), -1);
+    assert.equal(compareValues(null, 0), 1);
+    assert.equal(compareValues(0, null), -1);
+    assert.deepEqual([null, 2, undefined, 1].sort(compareValues).slice(0, 2), [1, 2]);
+  });
+});
