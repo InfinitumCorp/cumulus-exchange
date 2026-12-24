@@ -186,6 +186,15 @@ describe("ontology query engine: traversal", () => {
     );
   });
 
+  it("sorts edges identically regardless of link insertion order", () => {
+    const { store } = world();
+    const links = store.listLinks();
+    const a = new LinkIndex(store, links);
+    const b = new LinkIndex(store, [...links].reverse());
+    const ref = { objectType: "Order", id: "o3" };
+    assert.deepEqual(a.edges(ref), b.edges(ref));
+  });
+
   it("returns no edges for unknown objects and ignores links of unknown types", () => {
     const { store } = world();
     const idx = new LinkIndex(store, [{ linkType: "ghost", source: "x", target: "y" } as never]);
