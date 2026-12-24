@@ -379,4 +379,12 @@ describe("compareValues", () => {
     assert.equal(compareValues(0, null), -1);
     assert.deepEqual([true, false, true].sort(compareValues), [false, true, true]);
   });
+
+  it("falls back to string comparison for mixed types and is antisymmetric", () => {
+    assert.equal(compareValues("a", "b"), -1);
+    assert.equal(compareValues("b", "a"), 1);
+    assert.equal(compareValues(10, "9"), -1);
+    assert.equal(compareValues("9", 10), 1);
+    assert.equal(compareValues(null, undefined), 1);
+  });
 });
