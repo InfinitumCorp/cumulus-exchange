@@ -104,3 +104,15 @@ describe("AuditLog", () => {
     assert.notEqual(a, hashAuditEntry(AUDIT_GENESIS, 1, body(1, { principal: "bob" })));
   });
 });
+
+describe("hashAuditEntry determinism", () => {
+  it("is key-order independent and sensitive to prev and seq", () => {
+    const a = body(1);
+    const reordered = Object.fromEntries(Object.entries(a).reverse()) as unknown as AuditEntryBody;
+    const h = hashAuditEntry(AUDIT_GENESIS, 0, a);
+    assert.equal(h, hashAuditEntry(AUDIT_GENESIS, 0, reordered));
+    assert.notEqual(h, hashAuditEntry(AUDIT_GENESIS, 1, a));
+    assert.notEqual(h, hashAuditEntry("1".repeat(64), 0, a));
+    assert.match(h, /^[0-9a-f]{64}$/);
+  });
+});

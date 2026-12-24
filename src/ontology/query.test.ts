@@ -186,6 +186,15 @@ describe("ontology query engine: traversal", () => {
     );
   });
 
+  it("sorts edges identically regardless of link insertion order", () => {
+    const { store } = world();
+    const links = store.listLinks();
+    const a = new LinkIndex(store, links);
+    const b = new LinkIndex(store, [...links].reverse());
+    const ref = { objectType: "Order", id: "o3" };
+    assert.deepEqual(a.edges(ref), b.edges(ref));
+  });
+
   it("returns no edges for unknown objects and ignores links of unknown types", () => {
     const { store } = world();
     const idx = new LinkIndex(store, [{ linkType: "ghost", source: "x", target: "y" } as never]);
@@ -378,5 +387,30 @@ describe("compareValues", () => {
     assert.equal(compareValues(null, 0), 1);
     assert.equal(compareValues(0, null), -1);
     assert.deepEqual([true, false, true].sort(compareValues), [false, true, true]);
+  });
+
+  it("falls back to string comparison for mixed types and is antisymmetric", () => {
+    assert.equal(compareValues("a", "b"), -1);
+    assert.equal(compareValues("b", "a"), 1);
+    assert.equal(compareValues(10, "9"), -1);
+    assert.equal(compareValues("9", 10), 1);
+    assert.equal(compareValues(null, undefined), 1);
+  });
+
+  it("orders booleans as strings and treats identical values as equal", () => {
+    assert.equal(compareValues(false, true), -1);
+    assert.equal(compareValues(true, false), 1);
+    assert.equal(compareValues(true, true), 0);
+    assert.equal(compareValues("x", "x"), 0);
+  });
+});
+
+describe("compareValues null handling", () => {
+  it("sorts null and undefined after every concrete value and treats them as peers", () => {
+    assert.equal(compareValues(null, "a"), 1);
+    assert.equal(compareValues("a", undefined), -1);
+    assert.equal(compareValues(null, 0), 1);
+    assert.equal(compareValues(0, null), -1);
+    assert.deepEqual([null, 2, undefined, 1].sort(compareValues).slice(0, 2), [1, 2]);
   });
 });
