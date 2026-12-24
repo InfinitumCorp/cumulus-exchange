@@ -23,3 +23,7 @@ test("canonicalJson serialises primitives and empty containers", () => {
   assert.equal(canonicalJson({}), "{}");
   assert.equal(canonicalJson([]), "[]");
 });
+test("canonicalJson orders numeric-like keys lexicographically and maps array undefined to null", () => {
+  assert.equal(canonicalJson({ 10: "a", 2: "b" }), '{"10":"a","2":"b"}');
+  assert.equal(canonicalJson([undefined, 1]), "[null,1]");
+});
