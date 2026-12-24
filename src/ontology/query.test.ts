@@ -414,3 +414,11 @@ describe("compareValues null handling", () => {
     assert.deepEqual([null, 2, undefined, 1].sort(compareValues).slice(0, 2), [1, 2]);
   });
 });
+
+describe("compareValues numeric edge cases", () => {
+  it("treats -0 and 0 as equal and orders negatives before positives", () => {
+    assert.equal(compareValues(-0, 0), 0);
+    assert.equal(compareValues(-1, 0), -1);
+    assert.equal(compareValues(2, 1), 1);
+  });
+});
