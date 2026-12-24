@@ -387,4 +387,11 @@ describe("compareValues", () => {
     assert.equal(compareValues("9", 10), 1);
     assert.equal(compareValues(null, undefined), 1);
   });
+
+  it("orders booleans as strings and treats identical values as equal", () => {
+    assert.equal(compareValues(false, true), -1);
+    assert.equal(compareValues(true, false), 1);
+    assert.equal(compareValues(true, true), 0);
+    assert.equal(compareValues("x", "x"), 0);
+  });
 });
