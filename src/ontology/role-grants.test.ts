@@ -3,6 +3,11 @@ import { describe, it } from "node:test";
 import { parseRoleGrants, rolesFor } from "./role-grants.ts";
 
 describe("role grants", () => {
+  it("user ids are case-sensitive and trimmed", () => {
+    const g = parseRoleGrants("  Alice =ops");
+    assert.deepEqual(rolesFor("Alice", g), ["trader", "ops"]);
+    assert.deepEqual(rolesFor("alice", g), ["trader"]);
+  });
   it("parses users and roles", () => {
     const g = parseRoleGrants("u1=ops,risk; u2 = agent ;");
     assert.deepEqual(rolesFor("u1", g), ["trader", "ops", "risk"]);
