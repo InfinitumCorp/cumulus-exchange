@@ -110,3 +110,22 @@ jobs:
       - name: Worker unit tests
         working-directory: cloud
         run: node --test worker/test/*.test.mjs
+  mil:
+    name: MIL edition air-gap
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: cloud/package-lock.json
+      - name: Install Drive dependencies
+        working-directory: cloud
+        run: npm ci
+      - name: Reject GPL, AGPL, and MinIO
+        working-directory: cloud
+        run: npm run licenses
+      - name: MIL edition tests
+        working-directory: cloud
+        run: npm run test:mil

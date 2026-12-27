@@ -46,6 +46,15 @@ export default tseslint.config(
       "@typescript-eslint/no-explicit-any": "off",
     },
   },
+  // The Google free-tier AI router is plain JS with hand-written types (google-ai.d.mts); each file
+  // says why it opts out of type-checking, which is exactly what allow-with-description requires.
+  // Scoped to these files so "@ts-nocheck" stays banned everywhere else.
+  {
+    files: ["server/google-ai/*.mjs"],
+    rules: {
+      "@typescript-eslint/ban-ts-comment": ["error", { "ts-nocheck": "allow-with-description" }],
+    },
+  },
   // Disable rules that conflict with Prettier formatting.
   prettier,
 );

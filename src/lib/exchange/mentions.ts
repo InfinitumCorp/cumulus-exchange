@@ -7,7 +7,7 @@
  */
 export const SCALVS_MENTION = /(^|[^\w@＠./])[@＠]scal(?:vs|us)(?![\w-]|\.[a-z])/i;
 export const SEARCH_MENTION = /(^|[^\w@＠./])[@＠]search(?![\w-]|\.[a-z])/i;
-export const CONJURE_MENTION = /(^|[^\w@./])@conjure(?![\w-]|\.[a-z])/i;
+export const CONJURE_MENTION = /(^|[^\w@＠./])[@＠]conjure(?![\w-]|\.[a-z])/i;
 
 /** @conjure wins when the text has both, the same order as +SPCTR's Ask. */
 export function mentionIn(text: string): "conjure" | "scalvs" | "search" | null {

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { createGoogleAi, googleAiFromEnv, rankModels } from "../../../server/google-ai/google-ai.mjs";
+import { chainChats, createGoogleAi, googleAiFromEnv, rankModels } from "../../../server/google-ai/google-ai.mjs";
 import { chatFromEnv } from "../../../server/search/search.mjs";
 
 const m = (name: string) => ({ name: `models/${name}`, supportedGenerationMethods: ["generateContent"] });
@@ -95,5 +95,49 @@ describe("Google free AI", () => {
     const pinned = mock((url) => list(url) ?? ok("ok"));
     await createGoogleAi({ apiKey: "k", fetch: pinned.f, smartModel: "gemini-9-pro" }).chat([{ role: "user", content: "x" }]);
     assert.deepEqual(pinned.calls, ["gemini-9-pro"]);
+  });
+  it("stops on a non-retryable 400 and rejects an empty answer", async () => {
+    const bad = mock((url) => list(url) ?? new Response("bad request", { status: 400 }));
+    await assert.rejects(createGoogleAi({ apiKey: "k", fetch: bad.f }).chat([{ role: "user", content: "x" }]), /returned 400/);
+    assert.equal(bad.calls.length, 1);
+    const empty = mock((url) => list(url) ?? ok("<thought>only thinking</thought>"));
+    await assert.rejects(createGoogleAi({ apiKey: "k", fetch: empty.f, smartModel: "gemma-4-31b-it" }).chat([{ role: "user", content: "x" }]), /empty answer/);
+  });
+
+  it("reads GEMINI_MODELS_JSON as a JSON array or a comma list", async () => {
+    for (const raw of ['["m-a","m-b"]', "m-a, m-b"]) {
+      const { f, calls } = mock((url) => (url.includes("/models") ? new Response("", { status: 500 }) : calls.length > 1 ? ok("ok") : new Response("x", { status: 503 })));
+      await googleAiFromEnv({ GEMINI_API_KEY: "k", GEMINI_MODELS_JSON: raw }, { fetch: f })!.chat([{ role: "user", content: "x" }]);
+      assert.deepEqual(calls, ["m-a", "m-b"]);
+    }
+  });
+});
+
+describe("chainChats", () => {
+  type Chat = (messages: unknown, options?: { signal?: AbortSignal }) => Promise<string>;
+  const msgs = [{ role: "user", content: "x" }];
+  const chain = <T extends Chat>(e: { name: string; chat: T }[], o?: string) => chainChats<Chat>(e, o)!;
+  it("returns null for no callers and the bare caller for one", () => {
+    assert.equal(chainChats([{ name: "a", chat: null }], undefined), null);
+    const chat = async () => "a";
+    assert.equal(chainChats([{ name: "a", chat }], undefined), chat);
+  });
+
+  it("orders by AI_PROVIDER_ORDER, appends unnamed callers, and falls through errors", async () => {
+    const seen: string[] = [];
+    const mk = (name: string, fail: boolean) => ({ name, chat: async () => { seen.push(name); if (fail) throw new Error(name); return name; } });
+    const c = chain([mk("ai", false), mk("google", true), mk("omniroute", true)], " Google , nope,omniroute");
+    assert.equal(await c(msgs, {}), "ai");
+    assert.deepEqual(seen, ["google", "omniroute", "ai"]);
+  });
+
+  it("throws the last error, but rethrows immediately once aborted", async () => {
+    const boom = (n: string) => ({ name: n, chat: async () => { throw new Error(n); } });
+    await assert.rejects(chain([boom("a"), boom("b")], "a,b")(msgs, {}), /b/);
+    const ac = new AbortController();
+    ac.abort();
+    let second = false;
+    await assert.rejects(chain([boom("a"), { name: "b", chat: async () => { second = true; return "b"; } }], "a,b")(msgs, { signal: ac.signal }), /a/);
+    assert.equal(second, false);
   });
 });

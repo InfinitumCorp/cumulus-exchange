@@ -38,21 +38,23 @@ export function CatalogMap({
         tile.height = size.y;
         const ctx = tile.getContext("2d");
         if (!ctx) return tile;
-        ctx.fillStyle = "#f3f5f7";
+        ctx.fillStyle = "#f4f4f4";
         ctx.fillRect(0, 0, size.x, size.y);
-        ctx.strokeStyle = "#d6dce1";
+        ctx.strokeStyle = "#d9d9d9";
         ctx.beginPath();
         ctx.moveTo(0, 0);
         ctx.lineTo(size.x, size.y);
         ctx.moveTo(size.x, 0);
         ctx.lineTo(0, size.y);
         ctx.stroke();
-        ctx.fillStyle = "#52606b";
+        ctx.fillStyle = "#555555";
         ctx.font = "12px sans-serif";
         ctx.fillText(`${coords.z}/${coords.x}/${coords.y}`, 8, 18);
         return tile;
       },
     }) as new (options?: L.GridLayerOptions) => L.GridLayer;
+    // Leaflet's default prefix carries a coloured flag icon.
+    map.attributionControl.setPrefix(false);
     new SchematicTiles({ attribution: "Schematic preview · Infinitum Corporation®" }).addTo(map);
     const cluster = L.markerClusterGroup({
       showCoverageOnHover: false,

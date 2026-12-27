@@ -27,6 +27,26 @@ export function sharePasswordMatches(password, stored) {
   return timingSafeEqual(expected, key);
 }
 
+const BUCKET = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
+
+export function assertBucket(bucket) {
+  if (typeof bucket !== "string" || !BUCKET.test(bucket) || bucket.includes("..")) {
+    throw new HttpError(400, "InvalidBucketName", "Bucket name is not allowed");
+  }
+}
+
+export function assertKey(key) {
+  if (typeof key !== "string" || key.length === 0 || key.length > 1024) {
+    throw new HttpError(400, "InvalidObjectName", "Object key is empty or too long");
+  }
+  if (key.includes("\0") || key.includes("\\") || key.startsWith("/")) {
+    throw new HttpError(400, "InvalidObjectName", "Object key is not allowed");
+  }
+  if (key.split("/").some((part) => part === "" || part === "." || part === "..")) {
+    throw new HttpError(400, "InvalidObjectName", "Object key is not allowed");
+  }
+}
+
 const PREVIEW_CLASSES = ["image", "pdf", "text", "video", "note", "other"];
 const MEDIA = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$/;
 const SEALED = /^[A-Za-z0-9+/=_.:-]{1,2048}$/;
@@ -61,7 +81,11 @@ async function activity(drive, tenantId, action, objectKey) {
 }
 
 /** Parity operations that only read. Every other operation changes data and must be a POST with parity.write. */
-export const PARITY_READ_OPS = new Set(["versions", "shared", "activity", "security"]);
+export const PARITY_READ_OPS = new Set(["versions", "shared", "grants", "activity", "security"]);
+
+/** Operations on one file. Each needs a valid bucket and key. */
+const FILE_OPS = new Set(["trash", "restore", "star", "versions", "restore-version", "delete-version", "invite"]);
+const VERSION_ID = /^ver_[0-9a-f]{16}$/;
 
 /**
  * Extra Drive operations that sit beside the existing object API.
@@ -71,6 +95,14 @@ export async function runParity(drive, tenant, payload) {
   const op = payload.op;
   const bucket = payload.bucket;
   const key = payload.key;
+  if (FILE_OPS.has(op)) {
+    // Same rules as the hosted Drive function. Each operation below then requires the file to exist.
+    assertBucket(bucket);
+    assertKey(key);
+    if ((op === "restore-version" || op === "delete-version") && !(typeof payload.versionId === "string" && VERSION_ID.test(payload.versionId))) {
+      throw new HttpError(400, "NoSuchVersion", "Version not found");
+    }
+  }
   if (op === "trash" || op === "restore" || op === "star") {
     const row = await drive.db.getObject(tenant.id, bucket, key);
     if (!row) throw new HttpError(404, "NoSuchKey", "Object not found");
@@ -92,6 +124,7 @@ export async function runParity(drive, tenant, payload) {
     return { status: 200, body: { ok: true } };
   }
   if (op === "versions") {
+    if (!(await drive.db.getObject(tenant.id, bucket, key))) throw new HttpError(404, "NoSuchKey", "Object not found");
     const rows = await drive.db.query(
       "select id, size_bytes, content_type, created_at from versions where tenant_id = $1 and bucket = $2 and object_key = $3 order by created_at desc",
       [tenant.id, bucket, key],
@@ -102,15 +135,21 @@ export async function runParity(drive, tenant, payload) {
     };
   }
   if (op === "restore-version") {
-    const rows = await drive.db.query(
-      "select * from versions where id = $1 and tenant_id = $2 and bucket = $3 and object_key = $4",
-      [payload.versionId, tenant.id, bucket, key],
-    );
-    const version = rows[0];
-    if (!version) throw new HttpError(404, "NoSuchVersion", "Version not found");
-    const current = await drive.db.getObject(tenant.id, bucket, key);
-    if (!current) throw new HttpError(404, "NoSuchKey", "Object not found");
+    // Both rows are read inside the transaction that swaps them: an overwrite or a second restore
+    // between an earlier read and the swap would keep a deleted or live blob as a "version".
     await drive.db.transaction(async (q) => {
+      const objects = await q(
+        "select * from objects where tenant_id = $1 and bucket = $2 and object_key = $3",
+        [tenant.id, bucket, key],
+      );
+      const current = objects[0];
+      if (!current) throw new HttpError(404, "NoSuchKey", "Object not found");
+      const rows = await q(
+        "select * from versions where id = $1 and tenant_id = $2 and bucket = $3 and object_key = $4",
+        [payload.versionId, tenant.id, bucket, key],
+      );
+      const version = rows[0];
+      if (!version) throw new HttpError(404, "NoSuchVersion", "Version not found");
       await q(
         `insert into versions (id, tenant_id, bucket, object_key, size_bytes, blob_id, sha256, plaintext_sha256, content_type, envelope_json, created_at)
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
@@ -151,6 +190,33 @@ export async function runParity(drive, tenant, payload) {
     await activity(drive, tenant.id, "version", key);
     return { status: 200, body: { ok: true } };
   }
+  if (op === "delete-version") {
+    // The way to free a history slot (20 per file) or its bytes without deleting the file.
+    let unused = null;
+    await drive.db.transaction(async (q) => {
+      const [current] = await q(
+        "select blob_id from objects where tenant_id = $1 and bucket = $2 and object_key = $3",
+        [tenant.id, bucket, key],
+      );
+      if (!current) throw new HttpError(404, "NoSuchKey", "Object not found");
+      const [version] = await q(
+        "select blob_id, size_bytes from versions where id = $1 and tenant_id = $2 and bucket = $3 and object_key = $4",
+        [payload.versionId, tenant.id, bucket, key],
+      );
+      if (!version) throw new HttpError(404, "NoSuchVersion", "Version not found");
+      if (version.blob_id === current.blob_id) throw new HttpError(409, "VersionInUse", "This version is the current file");
+      await q("delete from versions where id = $1 and tenant_id = $2", [payload.versionId, tenant.id]);
+      const others = await q("select id from versions where tenant_id = $1 and blob_id = $2", [tenant.id, version.blob_id]);
+      if (others.length) return;
+      await q(
+        "update tenants set used_bytes = case when used_bytes > $2 then used_bytes - $2 else 0 end where id = $1",
+        [tenant.id, num(version.size_bytes)],
+      );
+      unused = version.blob_id;
+    });
+    if (unused) await drive.storage.delete(tenant.id, unused).catch(() => undefined);
+    return { status: 200, body: { ok: true } };
+  }
   if (op === "invite") {
     if (payload.role !== "viewer" && payload.role !== "editor") {
       throw new HttpError(400, "InvalidRole", "Role must be viewer or editor");
@@ -158,16 +224,36 @@ export async function runParity(drive, tenant, payload) {
     if (typeof payload.cid !== "string" || !/^cid_[a-z0-9_-]{1,64}$/.test(payload.cid)) {
       throw new HttpError(400, "InvalidCid", "Cumulus://ID is not valid");
     }
-    const row = await drive.db.getObject(tenant.id, bucket, key);
-    // A file in its owner's trash is not shared while it is there; invite after restoring it.
-    if (!row || row.trashed_at) throw new HttpError(404, "NoSuchKey", "Object not found");
     if (payload.cid === tenant.cid) throw new HttpError(400, "InvalidCid", "Cannot invite the owner");
-    const id = `gr_${randomBytes(8).toString("hex")}`;
-    await drive.db.query(
-      `insert into grants (id, tenant_id, bucket, object_key, grantee_cid, role, created_at, revoked_at)
-       values ($1, $2, $3, $4, $5, $6, $7, null)`,
-      [id, tenant.id, bucket, key, payload.cid, payload.role, new Date().toISOString()],
-    );
+    let id = `gr_${randomBytes(8).toString("hex")}`;
+    // Checked and written in one transaction, so a delete cannot land between the two and leave a
+    // grant on whatever is uploaded under this key next.
+    await drive.db.transaction(async (q) => {
+      const [row] = await q(
+        "select trashed_at from objects where tenant_id = $1 and bucket = $2 and object_key = $3",
+        [tenant.id, bucket, key],
+      );
+      // A file in its owner's trash is not shared while it is there; invite after restoring it.
+      if (!row || row.trashed_at) throw new HttpError(404, "NoSuchKey", "Object not found");
+      // Inviting someone again changes their role. A second row would list the file twice.
+      const live = await q(
+        "select id from grants where tenant_id = $1 and bucket = $2 and object_key = $3 and grantee_cid = $4 and revoked_at is null order by created_at desc",
+        [tenant.id, bucket, key, payload.cid],
+      );
+      if (live.length) {
+        id = live[0].id;
+        await q(
+          "update grants set role = $5 where tenant_id = $1 and bucket = $2 and object_key = $3 and grantee_cid = $4 and revoked_at is null",
+          [tenant.id, bucket, key, payload.cid, payload.role],
+        );
+        return;
+      }
+      await q(
+        `insert into grants (id, tenant_id, bucket, object_key, grantee_cid, role, created_at, revoked_at)
+         values ($1, $2, $3, $4, $5, $6, $7, null)`,
+        [id, tenant.id, bucket, key, payload.cid, payload.role, new Date().toISOString()],
+      );
+    });
     await activity(drive, tenant.id, "invite", key);
     return { status: 201, body: { id, role: payload.role, cid: payload.cid } };
   }
@@ -181,6 +267,29 @@ export async function runParity(drive, tenant, payload) {
       [tenant.cid],
     );
     return { status: 200, body: { grants: rows } };
+  }
+  if (op === "grants") {
+    // The owner's live invites, so each one can be withdrawn. Files in the trash are included:
+    // their grants come back into force on restore.
+    const rows = await drive.db.query(
+      "select id, bucket, object_key, grantee_cid, role, created_at from grants where tenant_id = $1 and revoked_at is null order by created_at desc",
+      [tenant.id],
+    );
+    return { status: 200, body: { grants: rows } };
+  }
+  if (op === "revoke-invite") {
+    const [grant] = await drive.db.query("select bucket, object_key, grantee_cid from grants where id = $1 and tenant_id = $2", [
+      typeof payload.id === "string" ? payload.id : "",
+      tenant.id,
+    ]);
+    if (!grant) throw new HttpError(404, "NoSuchGrant", "Invite not found");
+    // Every invite of this person to this file, not only the one named: a second invite would
+    // otherwise keep the access the owner just withdrew.
+    await drive.db.query(
+      "update grants set revoked_at = $5 where tenant_id = $1 and bucket = $2 and object_key = $3 and grantee_cid = $4 and revoked_at is null",
+      [tenant.id, grant.bucket, grant.object_key, grant.grantee_cid, new Date().toISOString()],
+    );
+    return { status: 200, body: { ok: true } };
   }
   if (op === "activity") {
     const rows = await drive.db.query(
@@ -206,23 +315,27 @@ export async function runParity(drive, tenant, payload) {
   throw new HttpError(404, "NotFound", "Unknown parity operation");
 }
 
-export async function readGranted(drive, cid, bucket, key) {
+/** @param {string | null} [grantId] read the file this one invite names, not the newest grant's. */
+export async function readGranted(drive, cid, bucket, key, grantId = null) {
   // One person can hold grants on the same bucket/key from several owners. Serve the newest grant
   // whose file is still live, rather than whichever row came first (that one may be trashed or gone).
   const rows = await drive.db.query(
     `select tenant_id, role from grants
      where grantee_cid = $1 and bucket = $2 and object_key = $3 and revoked_at is null
+     ${grantId === null ? "" : "and id = $4"}
      order by created_at desc`,
-    [cid, bucket, key],
+    grantId === null ? [cid, bucket, key] : [cid, bucket, key, grantId],
   );
   const seen = new Set();
   for (const grant of rows) {
     if (seen.has(grant.tenant_id)) continue;
     seen.add(grant.tenant_id);
     // A file the owner has put in the trash is not shared while it is there.
-    const row = await drive.db.getObject(grant.tenant_id, bucket, key);
-    if (!row || row.trashed_at) continue;
-    return drive.readObject(grant.tenant_id, bucket, key);
+    try {
+      return await drive.readObject(grant.tenant_id, bucket, key, { skipTrashed: true });
+    } catch (error) {
+      if (!(error instanceof HttpError) || error.status !== 404) throw error;
+    }
   }
   return null;
 }

@@ -2,7 +2,7 @@
 
 One product. Cumulus://Cloud is Cumulus Drive. The Exchange is Cumulus://Cloud.
 
-Opt-in datasets, explicit consent, an 85% owner share, and one soulbound CDAT license per sale. The ledger in this app is a local preview of Firmament. Military editions and government workloads stay off the product.
+Opt-in datasets, explicit consent, an 85% owner share, and one soulbound CDAT license per sale. The ledger in this app is a local preview of Firmament. Sovereign government workloads are the MIL edition under `cloud/mil/` (government region, deployable edge, air-gapped operation) and stay off these commercial hosts.
 
 Signed in for the demo as `alex@cumuluscloud.app`.
 
@@ -12,7 +12,7 @@ Drive storage code lives in `cloud/` and is not deployed by CI. The primary stor
 
 The console lists datasets on a Leaflet map, takes a per-scope opt-in that can be revoked, and runs license offer, accept, and revoke with an integer 85/15 split. CDAT rows are soulbound. The Firmament view is a local preview ledger. When `cloud/src/dev-preview.mjs` is present, Drive upload, download, share, and delete call `/api/drive`. Otherwise the Store screen uses this app's Better Auth session, a local byte directory, and file-backed PGLite (`docs/drive-storage.md`). That session store does not replace `cloud/` or Supabase mode. The address `demo.alex@cumuluscloud.app` is a browser label, not an account and not a mailbox. No card payment runs here.
 
-Infinitum Corporation®. Civilian and business cyber workloads only.
+Infinitum Corporation®. The commercial console is for civilian and business cyber workloads. The MIL edition is a separate Drive process (`cloud/mil/README.md`) and does not use these public hosts.
 
 ```sh
 npm install

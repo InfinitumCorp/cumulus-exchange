@@ -4,7 +4,7 @@
 // PNG is written; the service treats any non-zero exit as a gated skip and does
 // not download the file.
 import { chromium } from "playwright";
-import { checkedOutputPath, checkedUrl } from "./browser-guard.mjs";
+import { checkedOutputPath, checkedUrl, timeoutMs } from "./browser-guard.mjs";
 
 // The service always passes a loopback URL and a /tmp path; the checks keep that
 // true when the script is invoked by hand.
@@ -13,7 +13,7 @@ const outPng = checkedOutputPath(process.argv[3] || "/tmp/preview-thumbnail.png"
   "/tmp",
   "/workspace",
 ]);
-const timeoutMs = Number(process.env.PREVIEW_THUMBNAIL_TIMEOUT_MS || 45000);
+const timeout = timeoutMs(process.env.PREVIEW_THUMBNAIL_TIMEOUT_MS);
 
 const browser = await chromium.launch({
   headless: true,
@@ -25,7 +25,7 @@ try {
 
   // `domcontentloaded`, not `networkidle`: Vite keeps an HMR websocket open, so
   // networkidle never settles and would burn the whole timeout.
-  const resp = await page.goto(url, { waitUntil: "domcontentloaded", timeout: timeoutMs });
+  const resp = await page.goto(url, { waitUntil: "domcontentloaded", timeout });
   const status = resp?.status() ?? 0;
   await page.waitForTimeout(1000);
 

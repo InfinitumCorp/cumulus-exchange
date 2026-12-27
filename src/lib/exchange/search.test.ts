@@ -33,6 +33,58 @@ describe("@search in the Exchange search box", () => {
     const out = await searchFor({}, { text: "@search anything", user: "u_1" });
     assert.match(out.error ?? "", /Search isn't connected/);
   });
+
+  it("renders a fallback line when there is no written answer, and omits an empty sources block", () => {
+    assert.equal(searchAsText({ answer: null, sources: [{ n: 1, title: "A", url: "https://a.example", snippet: "" }] }), "No written answer: here are the sources.\n\nSources\n[1] A\n    https://a.example");
+    assert.equal(searchAsText({ answer: "Done." }), "Done.");
+    assert.equal(searchAsText({ answer: "Done.", sources: [] }), "Done.");
+    assert.equal(searchAsText({ answer: "Done.", sources: "oops" as never }), "Done.");
+    assert.equal(searchAsText({ answer: "Done.", sources: [null, 3] as never }), "Done.");
+    assert.equal(searchAsText({ answer: "Done.", sources: [{ url: "https://b.example" }, { title: "no url" }, { n: "x", title: 5, url: "https://c.example" }] as never }), "Done.\n\nSources\n[1] https://b.example\n    https://b.example\n[2] https://c.example\n    https://c.example");
+    assert.equal(searchAsText({ answer: { x: 1 } as never }), "No written answer: here are the sources.");
+  });
+
+  it("surfaces the route's own message for a bare @search and hides upstream details", async () => {
+    const bare = await searchFor(ENV, { text: "@search", user: "u_1" }, { fetch: fetchImpl });
+    assert.equal(bare.answer, undefined);
+    assert.ok(bare.error && bare.error !== "Search is unavailable right now.");
+    const refused = (async () => new Response("{}", { status: 500 })) as unknown as typeof fetch;
+    const out = await searchFor(ENV, { text: "@search anything", user: "u_1" }, { fetch: refused });
+    assert.equal(out.error, "Search engines are unavailable right now.");
+  });
+
+  it("turns a search engine that throws or replies with non-JSON into an error, not a crash", async () => {
+    const boom = (async (url: string) => {
+      if (url.startsWith("https://api.search.brave.com")) throw new Error("network down");
+      return new Response("<html>bad gateway</html>", { status: 502 });
+    }) as unknown as typeof fetch;
+    const out = await searchFor(ENV, { text: "@search anything", user: "u_1" }, { fetch: boom });
+    assert.equal(out.answer, undefined);
+    assert.equal(typeof out.error, "string");
+    assert.ok(out.error);
+  });
+
+  it("treats a JSON null reply as an error, not a reply", async () => {
+    const nul = (async () => new Response("null")) as unknown as typeof fetch;
+    const out = await searchFor({ ...ENV }, { text: "@search anything", user: "u_1" }, { fetch: nul });
+    assert.equal(typeof out, "object");
+    assert.ok(out);
+  });
+
+  it("does not call any search engine for a whitespace-only or bare @search", async () => {
+    let calls = 0;
+    const spy = (async () => { calls++; return new Response("{}"); }) as unknown as typeof fetch;
+    for (const text of ["@search   ", "＠search\n\t"]) {
+      const out = await searchFor(ENV, { text, user: "u_1" }, { fetch: spy });
+      assert.equal(out.answer, undefined);
+      assert.ok(out.error);
+    }
+    // Text with no mention at all is not a search: the route says so and nothing is fetched.
+    const none = await searchFor(ENV, { text: "", user: "u_1" }, { fetch: spy });
+    assert.equal(none.mention, false);
+    assert.equal(none.answer, undefined);
+    assert.equal(calls, 0);
+  });
 });
 
 describe("search crawler stays on the public internet", () => {

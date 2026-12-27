@@ -54,7 +54,7 @@ export function LedgerView() {
               <YAxis tick={{ fill: "var(--color-muted)", fontSize: 11 }} />
               <Tooltip />
               <Bar dataKey="owner" stackId="split" fill="var(--color-accent)" />
-              <Bar dataKey="platform" stackId="split" fill="var(--color-ink)" />
+              <Bar dataKey="platform" stackId="split" fill="var(--color-muted)" />
             </BarChart>
           </ResponsiveContainer>
         </div>

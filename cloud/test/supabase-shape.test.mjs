@@ -24,6 +24,15 @@ test("tenant writes are revoked and the access token hook is not installed", asy
   assert.equal(fn.includes("NotImplemented"), false);
 });
 
+test("authenticated cannot write Drive rows directly", async () => {
+  const sql = await readFile(new URL("supabase/migrations/20261214180000_drive_server_writes.sql", root), "utf8");
+  const revoke = sql.match(/revoke insert, update, delete, truncate on table([^;]*)from anon, authenticated;/);
+  assert.ok(revoke, "writes are revoked");
+  for (const table of ["objects", "shares", "versions", "grants", "activity"]) {
+    assert.ok(revoke[1].includes(`cumulus.${table}`), table);
+  }
+});
+
 test("an overwrite on the Edge Function updates the row in place and keeps its share links", async () => {
   const fn = await readFile(new URL("supabase/functions/drive/index.ts", root), "utf8");
   const start = fn.indexOf("async function putObject(");

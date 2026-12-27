@@ -1,0 +1,125 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { parseRoleGrants, rolesFor } from "./role-grants.ts";
+
+describe("role grants", () => {
+  it("user ids are case-sensitive and trimmed", () => {
+    const g = parseRoleGrants("  Alice =ops");
+    assert.deepEqual(rolesFor("Alice", g), ["trader", "ops"]);
+    assert.deepEqual(rolesFor("alice", g), ["trader"]);
+  });
+  it("parses users and roles", () => {
+    const g = parseRoleGrants("u1=ops,risk; u2 = agent ;");
+    assert.deepEqual(rolesFor("u1", g), ["trader", "ops", "risk"]);
+    assert.deepEqual(rolesFor("u2", g), ["trader", "agent"]);
+  });
+  it("whitespace-only input and empty role lists grant nothing", () => {
+    assert.equal(parseRoleGrants("   ;  ; ").size, 0);
+    const g = parseRoleGrants("u1=;u2= , ;=ops");
+    assert.equal(g.size, 0);
+    assert.deepEqual(rolesFor("u1", g), ["trader"]);
+  });
+  it("defaults to trader only", () => {
+    assert.deepEqual(rolesFor("nobody", parseRoleGrants(undefined)), ["trader"]);
+    assert.deepEqual(rolesFor("u", parseRoleGrants("")), ["trader"]);
+  });
+  it("ignores unknown roles, duplicates and malformed entries", () => {
+    const g = parseRoleGrants("u1=admin,ops,OPS,root;=ops;bad;u3=");
+    assert.deepEqual(rolesFor("u1", g), ["trader", "ops"]);
+    assert.equal(g.size, 1);
+  });
+  it("cannot grant trader or arbitrary roles", () => {
+    assert.deepEqual(rolesFor("u", parseRoleGrants("u=trader,superuser")), ["trader"]);
+  });
+});
+
+describe("role grants edge cases", () => {
+  it("later entry for the same user replaces the earlier one", () => {
+    const g = parseRoleGrants("u1=ops;u1=risk");
+    assert.deepEqual(rolesFor("u1", g), ["trader", "risk"]);
+  });
+  it("prototype-like user ids get no elevated roles", () => {
+    const g = parseRoleGrants("u1=ops");
+    assert.deepEqual(rolesFor("__proto__", g), ["trader"]);
+    assert.deepEqual(rolesFor("constructor", g), ["trader"]);
+  });
+});
+
+describe("role grants through the HTTP handler", () => {
+  async function build(raw: string | undefined) {
+    const { OntologyService, createOntologyHttpHandler } = await import("./agent-api.ts");
+    const service = OntologyService.seeded({ now: () => new Date("2026-12-21T12:00:00.000Z") });
+    for (const id of ["a1", "a2"]) {
+      service.store.upsert("Account", {
+        account_id: id,
+        display_name: `Acct ${id}`,
+        email: `${id}@example.test`,
+        tier: "retail",
+        status: "active",
+        created_at: "2026-12-01T00:00:00Z",
+      });
+    }
+    const grants = parseRoleGrants(raw);
+    // Same shape as src/routes/api/ontology/$.ts: id from the (test) session,
+    // roles only from server-side grants, never from the request.
+    const handle = createOntologyHttpHandler(service, {
+      authenticate: (req) => {
+        const id = req.headers.get("x-test-user");
+        return id ? { id, roles: rolesFor(id, grants), attributes: { account_id: id === "a1" ? "a1" : id } } : null;
+      },
+    });
+    const search = async (user: string, headers: Record<string, string> = {}) => {
+      const res = await handle(
+        new Request("http://localhost/api/ontology/tools/ontology_search", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-test-user": user, ...headers },
+          body: JSON.stringify({ objectType: "Account" }),
+        }),
+      );
+      return { status: res.status, body: ((await res.json()) as { result?: { total?: number } }).result ?? {} as { total?: number } };
+    };
+    return { search };
+  }
+
+  it("a plain signed-in user is a trader and sees only their own account", async () => {
+    const { search } = await build(undefined);
+    const r = await search("a1");
+    assert.equal(r.status, 200);
+    assert.equal(r.body.total, 1);
+  });
+
+  it("a granted ops user sees every account row", async () => {
+    const { search } = await build("ops-user=ops");
+    const r = await search("ops-user");
+    assert.equal(r.status, 200);
+    assert.equal(r.body.total, 2);
+  });
+
+  it("a role header or claim in the request cannot elevate a user", async () => {
+    const { search } = await build(undefined);
+    const r = await search("a1", { "x-roles": "ops", "x-ontology-roles": "ops,risk" });
+    assert.equal(r.body.total, 1);
+  });
+
+  it("an unauthenticated request is rejected with 401", async () => {
+    const { search } = await build("a1=ops");
+    const res = await search("");
+    assert.equal(res.status, 401);
+  });
+});
+
+describe("parseRoleGrants hardening", () => {
+  it("ignores unknown/admin roles, dedupes, lowercases and tolerates junk", () => {
+    const g = parseRoleGrants(" u1 = OPS, ops ,admin,root ;;=ops; noeq ; u2=admin ; __proto__=risk");
+    assert.deepEqual(g.get("u1"), ["ops"]);
+    assert.equal(g.has("u2"), false);
+    assert.equal(g.has("noeq"), false);
+    assert.deepEqual(rolesFor("__proto__", g), ["trader", "risk"]);
+    assert.deepEqual(rolesFor("nobody", g), ["trader"]);
+  });
+  it("dedupes roles, lowercases them and rejects unknown roles like admin", () => {
+    const g = parseRoleGrants("u1=OPS,ops,admin,Risk");
+    assert.deepEqual(rolesFor("u1", g), ["trader", "ops", "risk"]);
+    assert.deepEqual(rolesFor("nobody", g), ["trader"]);
+  });
+});

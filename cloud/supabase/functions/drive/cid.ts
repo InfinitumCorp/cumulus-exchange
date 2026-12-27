@@ -30,6 +30,19 @@ export class CidError extends Error {
 
 type JwtVerify = (token: string, keys: unknown, options: Record<string, unknown>) => Promise<{ payload: Record<string, unknown> }>;
 
+/** Same as `guardKeys` in `cloud/src/auth.mjs`: an unloadable key set is a 503, not a bad token. */
+export function guardKeys<Args extends unknown[], Key>(keys: (...args: Args) => Promise<Key>): (...args: Args) => Promise<Key> {
+  return async (...args) => {
+    try {
+      return await keys(...args);
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code;
+      if (code === "ERR_JWKS_NO_MATCHING_KEY" || code === "ERR_JWKS_MULTIPLE_MATCHING_KEYS") throw error;
+      throw new CidError(503, "ServiceUnavailable", "Sign-in keys could not be loaded");
+    }
+  };
+}
+
 export type CidVerifierOptions = {
   issuer: string;
   audiences: string[];
@@ -59,7 +72,8 @@ export function cidJwksUrl(issuer: string, override: string | undefined): string
 }
 
 export function createCidVerifier(options: CidVerifierOptions): (token: string) => Promise<string> {
-  const { issuer, audiences, keys, jwtVerify } = options;
+  const { issuer, audiences, jwtVerify } = options;
+  const keys = guardKeys(options.keys as (...args: unknown[]) => Promise<unknown>);
   const fetchImpl = options.fetchImpl ?? fetch;
   const cacheMs = options.cacheMs ?? 30_000;
   const now = options.now ?? (() => Date.now());
@@ -76,7 +90,8 @@ export function createCidVerifier(options: CidVerifierOptions): (token: string) 
         requiredClaims: ["sub", "exp"],
         currentDate: new Date(now()),
       }));
-    } catch {
+    } catch (error) {
+      if (error instanceof CidError) throw error;
       throw new CidError(401, "InvalidToken", "Cumulus ID token was rejected");
     }
     if (typeof payload.sub !== "string" || !CID.test(payload.sub)) {

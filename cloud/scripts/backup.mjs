@@ -1,10 +1,10 @@
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { atomicWrite } from "../src/atomic.mjs";
 import { sha256 } from "../src/crypto.mjs";
 import { openDatabase } from "../src/db.mjs";
-import { createFilesystemDriver } from "../src/storage.mjs";
+import { createFilesystemDriver, createS3Driver } from "../src/storage.mjs";
 
 /**
  * Columns restored per table. A column missing from an older backup takes the table default, so a
@@ -82,23 +82,74 @@ function manifestKey(relative) {
   return relative.split(/[\\/]+/).filter((part) => part && part !== ".").join("/");
 }
 
+/** How many fresh snapshots a backup takes before giving up on a Drive that keeps changing. */
+const SNAPSHOT_ATTEMPTS = 10;
+
+/**
+ * One table snapshot and a verified copy of every blob it names. A running server removes blobs on
+ * delete and overwrite; when that happens before a blob is copied, start again from a new snapshot
+ * (blobs never change, so those already copied are kept). A blob that is missing while the database
+ * still names it is real damage and fails the backup.
+ */
+async function snapshot({ db, storage, outDir }) {
+  const copied = new Map();
+  let dump = await db.dump();
+  for (let attempt = 1; attempt <= SNAPSHOT_ATTEMPTS; attempt++) {
+    const files = [];
+    let newer = null;
+    for (const row of blobRows(dump)) {
+      const relative = blobPath(row);
+      if (!copied.has(relative)) {
+        let bytes;
+        try {
+          bytes = await storage.get(row.tenant_id, row.blob_id);
+        } catch (error) {
+          const latest = await db.dump();
+          if (blobRows(latest).some((other) => blobPath(other) === relative)) throw error;
+          newer = latest;
+          break;
+        }
+        if (sha256(bytes) !== row.sha256) {
+          throw new Error(`Checksum mismatch for blob ${row.blob_id}`);
+        }
+        await atomicWrite(path.join(outDir, relative), bytes);
+        copied.set(relative, { path: relative, sha256: sha256(bytes), bytes: bytes.length });
+      }
+      files.push(copied.get(relative));
+    }
+    if (!newer) return { dump, files };
+    dump = newer;
+  }
+  throw new Error(`Drive kept changing during ${SNAPSHOT_ATTEMPTS} backup attempts; run the backup again`);
+}
+
+/**
+ * A database with no tenants has nothing to back up. Writing it over a backup that has some (a wrong
+ * --database-url, or a database that was recreated empty) would destroy the only copy of the tables.
+ */
+async function refuseEmptyOverBackup(dump, outDir) {
+  if (dump.tenants.length > 0) return;
+  let previous;
+  try {
+    previous = JSON.parse(await readFile(path.join(outDir, "tables.json"), "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT") return;
+    throw error;
+  }
+  if (previous?.tenants?.length) {
+    throw new Error(`This database has no tenants but the backup in ${outDir} does; nothing was replaced. Check the database, or use another --dir`);
+  }
+}
+
 /**
  * Copy metadata and ciphertext blobs (live objects and kept versions). The master key is not included.
+ * Safe to run while the server is writing.
  * @param {{ db: { dump: Function }, storage: { get: Function }, outDir: string }} input
  */
 export async function backupDrive({ db, storage, outDir }) {
-  const dump = await db.dump();
   await mkdir(outDir, { recursive: true, mode: 0o700 });
-  const files = [];
-  for (const row of blobRows(dump)) {
-    const bytes = await storage.get(row.tenant_id, row.blob_id);
-    if (sha256(bytes) !== row.sha256) {
-      throw new Error(`Checksum mismatch for blob ${row.blob_id}`);
-    }
-    const relative = blobPath(row);
-    await atomicWrite(path.join(outDir, relative), bytes);
-    files.push({ path: relative, sha256: sha256(bytes), bytes: bytes.length });
-  }
+  const { dump, files } = await snapshot({ db, storage, outDir });
+  await refuseEmptyOverBackup(dump, outDir);
   const tables = `${JSON.stringify(dump)}\n`;
   await atomicWrite(path.join(outDir, "tables.json"), tables);
   files.push({ path: "tables.json", sha256: sha256(Buffer.from(tables)), bytes: Buffer.byteLength(tables) });
@@ -149,6 +200,8 @@ export async function restoreDrive({ db, storage, backupDir }) {
     if (!bytes) throw new Error(`Backup is missing blob ${row.blob_id}`);
     return { row, bytes };
   });
+  // A restore onto a new host may have no bucket yet (the filesystem driver needs no setup).
+  await storage.ensureBucket?.();
   for (const { row, bytes } of blobs) {
     await storage.put(row.tenant_id, row.blob_id, bytes);
   }
@@ -170,14 +223,50 @@ function parseCli(argv) {
   return { command, map };
 }
 
+/**
+ * The blob store the server is configured with: CUMULUS_STORAGE_DRIVER and CUMULUS_S3_* from the
+ * environment (keys are never taken from the command line), otherwise the --blobs directory.
+ * @returns {{ error: string } | { open: () => object }}
+ */
+function storageFor(map, env) {
+  if (env.CUMULUS_STORAGE_DRIVER !== "s3") {
+    const root = map.get("--blobs");
+    return root ? { open: () => createFilesystemDriver(root) } : { error: "--blobs <dir> is required" };
+  }
+  if (map.has("--blobs")) return { error: "CUMULUS_STORAGE_DRIVER is s3: blobs are in the bucket, so remove --blobs" };
+  const missing = ["CUMULUS_S3_BUCKET", "CUMULUS_S3_ACCESS_KEY", "CUMULUS_S3_SECRET_KEY"].filter((name) => !env[name]);
+  if (missing.length) return { error: `CUMULUS_STORAGE_DRIVER is s3: set ${missing.join(", ")}` };
+  return {
+    open: () =>
+      createS3Driver({
+        endpoint: env.CUMULUS_S3_ENDPOINT,
+        region: env.CUMULUS_S3_REGION,
+        bucket: env.CUMULUS_S3_BUCKET,
+        accessKeyId: env.CUMULUS_S3_ACCESS_KEY,
+        secretAccessKey: env.CUMULUS_S3_SECRET_KEY,
+      }),
+  };
+}
+
 async function main() {
   const { command, map } = parseCli(process.argv);
-  if (!map.get("--blobs") || !map.get("--dir") || (!map.get("--sqlite") && !map.get("--database-url"))) {
-    console.error("Usage: node backup.mjs backup|restore --sqlite <file> --blobs <dir> --dir <backup>");
+  const blobStore = storageFor(map, process.env);
+  if (blobStore.error || !map.get("--dir") || (!map.get("--sqlite") && !map.get("--database-url"))) {
+    if (blobStore.error) console.error(blobStore.error);
+    console.error("Usage: node backup.mjs backup|restore --sqlite <file> --blobs <dir> --dir <backup> (no --blobs with CUMULUS_STORAGE_DRIVER=s3)");
     process.exit(2);
   }
+  // Opening a SQLite path creates it, so a mistyped one would be "backed up" as an empty Drive.
+  if (command === "backup" && !map.get("--database-url")) {
+    const file = await stat(map.get("--sqlite")).catch(() => null);
+    if (!file?.isFile()) {
+      console.error(`No database file at ${map.get("--sqlite")}; nothing was backed up`);
+      process.exit(1);
+    }
+  }
+  // The store is built first: a refused S3 target must not leave a new database file behind.
+  const storage = blobStore.open();
   const db = await openDatabase({ sqlitePath: map.get("--sqlite"), databaseUrl: map.get("--database-url") });
-  const storage = createFilesystemDriver(map.get("--blobs"));
   try {
     if (command === "backup") await backupDrive({ db, storage, outDir: map.get("--dir") });
     else await restoreDrive({ db, storage, backupDir: map.get("--dir") });

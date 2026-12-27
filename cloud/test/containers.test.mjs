@@ -142,3 +142,68 @@ nodeTest("postgres quotas and seaweedfs S3 stub stay on loopback", { skip: docke
   });
   assert.equal(gone.status, 404);
 });
+
+// Point CUMULUS_TEST_DATABASE_URL at any throwaway Postgres to run this without docker.
+const externalPostgres = process.env.CUMULUS_TEST_DATABASE_URL;
+
+nodeTest("two Drive processes on one postgres database keep quota and usage exact", { skip: externalPostgres || docker.status === 0 ? false : "docker is not installed" }, async (t) => {
+  if (!externalPostgres) await ensureContainers();
+  const keys = await testKeys();
+  const bootstrapToken = `boot_${randomBytes(12).toString("base64url")}`;
+  // An empty database, so that both instances also create the schema at the same moment.
+  const tag = randomBytes(4).toString("hex");
+  const { default: pg } = await import("pg");
+  const admin = new pg.Pool({ connectionString: externalPostgres ?? POSTGRES_URL });
+  await admin.query(`create database two_${tag}`);
+  const database = new URL(externalPostgres ?? POSTGRES_URL);
+  database.pathname = `/two_${tag}`;
+  const apps = [];
+  const servers = [];
+  t.after(async () => {
+    for (const server of servers) await server.close();
+    for (const app of apps) await app.close();
+    await admin.end();
+  });
+  const options = {
+    databaseUrl: database.href,
+    blobsDir: path.join(await mkdtemp(path.join(tmpdir(), "cumulus-pg2-")), "blobs"),
+    masterKey: randomBytes(32),
+    bootstrapToken,
+    shareSecret: `share_${randomBytes(12).toString("base64url")}`,
+    issuer: ISSUER,
+    audience: AUDIENCE,
+    authMode: "keycloak",
+    jwks: keys.jwks,
+  };
+  // Each instance has its own in-process lock, as two replicas of the server would.
+  const started = await Promise.allSettled([createServer(options), createServer(options)]);
+  for (const result of started) if (result.status === "fulfilled") apps.push(result.value);
+  assert.deepEqual(started.map((result) => result.reason?.message), [undefined, undefined]);
+  for (const app of apps) servers.push(await listen(app.handle));
+  const ports = servers.map((server) => server.port);
+
+  const cid = `cid_two_${tag}`;
+  const created = await createTenant(ports[0], bootstrapToken, { name: `two${tag}`, cid, quota: { maxBytes: 500, maxObjects: 100 } });
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  const token = await tokenFor(keys.privateKey, cid, ["drive.read", "drive.write"]);
+  const headers = (purpose) => ({ authorization: `Bearer ${token}`, "x-cumulus-purpose": purpose });
+  const usage = async () => JSON.parse((await call(ports[0], { path: "/v1/usage", headers: headers("drive.read") })).body);
+  const put = (i, key) => call(ports[i % 2], { method: "PUT", path: `/v1/objects/docs/${key}`, headers: headers("drive.write"), body: Buffer.alloc(100) });
+
+  const uploads = await Promise.all(Array.from({ length: 20 }, (_, i) => put(i, `f${i}`)));
+  const stored = uploads.flatMap((res, i) => (res.status === 200 ? [`f${i}`] : []));
+  assert.deepEqual([...new Set(uploads.map((res) => res.status))].sort(), [200, 403]);
+  assert.equal(stored.length, 5, "500 bytes of quota hold five 100-byte files");
+  let now = await usage();
+  assert.deepEqual([now.usedBytes, now.usedObjects], [500, 5]);
+
+  const removed = await Promise.all(stored.map((key, i) => call(ports[i % 2], { method: "DELETE", path: `/v1/objects/docs/${key}`, headers: headers("drive.write") })));
+  assert.deepEqual(removed.map((res) => res.status), [204, 204, 204, 204, 204]);
+  now = await usage();
+  assert.deepEqual([now.usedBytes, now.usedObjects], [0, 0]);
+
+  const same = await Promise.all(Array.from({ length: 8 }, (_, i) => put(i, "same")));
+  assert.deepEqual(same.map((res) => res.status), Array(8).fill(200));
+  now = await usage();
+  assert.deepEqual([now.usedBytes, now.usedObjects], [100, 1]);
+});

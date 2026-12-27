@@ -46,7 +46,7 @@ export function parsePersisted(raw: string): SavedBooks | null {
   if (!wallets || typeof wallets !== "object" || Array.isArray(wallets)) return null;
   if (!Object.values(wallets).every((cents) => typeof cents === "number" && Number.isFinite(cents))) return null;
   if (typeof books.platformCents !== "number" || !Number.isFinite(books.platformCents)) return null;
-  if (typeof books.nextOnchainId !== "number" || !Number.isInteger(books.nextOnchainId)) return null;
+  if (typeof books.nextOnchainId !== "number" || !Number.isSafeInteger(books.nextOnchainId) || books.nextOnchainId < 1) return null;
   return {
     datasets: books.datasets as Dataset[],
     consents: books.consents as ConsentRecord[],

@@ -34,9 +34,14 @@ function unwrapDek(master, packed) {
   const tag = raw.subarray(12, 28);
   const body = raw.subarray(28);
   if (nonce.length !== 12 || tag.length !== 16) throw new HttpError(500, "InvalidEnvelope", "Wrapped key is truncated");
-  const decipher = createDecipheriv("aes-256-gcm", master, nonce, { authTagLength: 16 });
-  decipher.setAuthTag(tag);
-  return Buffer.concat([decipher.update(body), decipher.final()]);
+  try {
+    const decipher = createDecipheriv("aes-256-gcm", master, nonce, { authTagLength: 16 });
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(body), decipher.final()]);
+  } catch {
+    // Wrong master key or corrupted wrapped key: do not leak the raw OpenSSL error to callers.
+    throw new HttpError(500, "DecryptFailed", "Object could not be decrypted");
+  }
 }
 
 /** Envelope encryption. The data key is random per object and stored only wrapped. */

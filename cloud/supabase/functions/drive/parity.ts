@@ -32,6 +32,7 @@ export function isShareId(value: unknown): value is string {
 export const PREVIEW_CLASSES = ["image", "pdf", "text", "video", "note", "other"];
 export const VIEWS = ["active", "trash", "starred", "photos"];
 const VERSION_ID = /^ver_[a-f0-9]{16}$/;
+const GRANT_ID = /^gr_[a-f0-9]{16}$/;
 
 /** PostgREST filters for a list view. Unknown views fall back to active files. */
 export function viewFilter(view: string | null): string {
@@ -70,10 +71,12 @@ export type ParityRequest =
   | { op: "star"; bucket: string; key: string; starred: boolean }
   | { op: "trash" | "restore"; bucket: string; key: string }
   | { op: "versions"; bucket: string; key: string }
-  | { op: "restore-version"; bucket: string; key: string; versionId: string }
+  | { op: "restore-version" | "delete-version"; bucket: string; key: string; versionId: string }
   | { op: "activity" }
   | { op: "security" }
   | { op: "shared" }
+  | { op: "grants" }
+  | { op: "revoke-invite"; id: string }
   | { op: "invite"; bucket: string; key: string; cid: string; role: "viewer" | "editor" };
 
 export class ParityError extends Error {
@@ -162,17 +165,25 @@ export function parseShareOptions(body: { ttlSeconds?: unknown; password?: unkno
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 
-/** Validate a parity call. GET carries op in the query; POST carries a JSON body. */
+/** Operations that only read (PARITY_READ_OPS in cloud/src/parity.mjs). Every other one changes data. */
+export const PARITY_READ_OPS: ReadonlySet<string> = new Set(["versions", "shared", "grants", "activity", "security"]);
+
+/** Validate a parity call. GET carries its fields in the query; POST carries a JSON body. */
 export function parseParity(method: string, query: URLSearchParams, body: Record<string, unknown> | null): ParityRequest {
   const reading = method === "GET";
   const op = reading ? query.get("op") ?? "" : text(body?.op);
-  if (reading) {
-    if (op === "activity" || op === "security") return { op };
-    throw new ParityError(404, "NotFound", "Unknown parity operation");
+  // GET only needs parity.read, so it may only read, as on the Node server.
+  if (reading && !PARITY_READ_OPS.has(op)) {
+    throw new ParityError(405, "MethodNotAllowed", "This parity operation needs POST");
   }
-  if (op === "activity" || op === "security" || op === "shared") return { op };
-  const bucket = text(body?.bucket);
-  const key = text(body?.key);
+  if (op === "activity" || op === "security" || op === "shared" || op === "grants") return { op };
+  if (op === "revoke-invite") {
+    const id = text(body?.id);
+    if (!GRANT_ID.test(id)) throw new ParityError(404, "NoSuchGrant", "Invite not found");
+    return { op, id };
+  }
+  const bucket = text(reading ? query.get("bucket") : body?.bucket);
+  const key = text(reading ? query.get("key") : body?.key);
   if (op === "invite") {
     const role = text(body?.role);
     const cid = text(body?.cid);
@@ -180,7 +191,7 @@ export function parseParity(method: string, query: URLSearchParams, body: Record
     if (!CID.test(cid)) throw new ParityError(400, "InvalidCid", "Cumulus://ID is not valid");
     return { op, bucket, key, cid, role };
   }
-  if (op === "restore-version") {
+  if (op === "restore-version" || op === "delete-version") {
     const versionId = text(body?.versionId);
     if (!VERSION_ID.test(versionId)) throw new ParityError(400, "NoSuchVersion", "Version not found");
     return { op, bucket, key, versionId };

@@ -41,6 +41,16 @@ export function checkedOutputPath(target, allowedDirs, label = "screenshot") {
   return abs;
 }
 
+/**
+ * A positive finite millisecond timeout from an env value, else `fallback`.
+ * `Number("abc")` is NaN and `Number("-1")` is negative; Playwright treats a 0
+ * timeout as "wait forever", so none of those may reach `goto`.
+ */
+export function timeoutMs(raw, fallback = 45000) {
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
 function fail(message) {
   console.error(JSON.stringify({ ok: false, error: message }, null, 2));
   process.exit(1);

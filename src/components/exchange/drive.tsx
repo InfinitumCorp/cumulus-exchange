@@ -6,8 +6,15 @@ import {
   DRIVE_BUCKET,
   driveHeaders,
   driveObjectUrl,
+  type FileVersion,
+  type Invite,
+  parseInvites,
+  parseShared,
+  parseVersions,
   previewShareHref,
   refusalReason,
+  type SharedFile,
+  sharedObjectUrl,
 } from "@/lib/exchange/drive-client";
 import { nameMatches, openedMediaType, previewClassFor } from "@/lib/drive/preview-class";
 import { deriveDriveKey, openContent, openName, SEAL_MEDIA_TYPE, sealContent, sealName, toArrayBuffer } from "@/lib/drive/seal";
@@ -99,10 +106,18 @@ function CloudDriveView() {
   const [note, setNote] = useState("");
   const [showNote, setShowNote] = useState(false);
   const [folderName, setFolderName] = useState("");
+  const [history, setHistory] = useState<{ key: string; label: string; versions: FileVersion[] } | null>(null);
+  const [invites, setInvites] = useState<Invite[] | null>(null);
+  const [shared, setShared] = useState<SharedFile[] | null>(null);
 
   // Only the newest listing may land: switching views quickly must not let a slower,
   // older response overwrite the view the person is now looking at.
   const loadGeneration = useRef(0);
+  // Same for History: a slow reply must not replace the panel of a file opened after it.
+  const historyGeneration = useRef(0);
+  // And for Invites: a slow reply must not reopen a closed panel or bring back a revoked row.
+  const invitesGeneration = useRef(0);
+  const sharedGeneration = useRef(0);
   // keepNotice: the reload after an action must not wipe that action's own message
   // ("X is stored.", "X was deleted.").
   const load = useCallback(async (access: string, nextView: string, driveKey: CryptoKey | null, keepNotice = false) => {
@@ -209,8 +224,14 @@ function CloudDriveView() {
       setNotice("That upload was refused.");
       return;
     }
-    setNotice(response.ok ? `${file.name} is stored.` : "That upload was refused.");
-    if (response.ok) await load(token, view, key, true);
+    if (!response.ok) {
+      // A refusal says why (version limit, quota, file cap); a server fault stays generic.
+      setNotice(response.status < 500 ? await refusalReason(response, "That upload was refused.") : "That upload was refused.");
+      return;
+    }
+    setNotice(`${file.name} is stored.`);
+    if (history?.key === objectKey) closeHistory(); // the overwrite added a version the panel lacks
+    await load(token, view, key, true);
   }
 
   async function downloadBytes(objectKey: string, name = "", previewClass: string | null = null) {
@@ -221,10 +242,8 @@ function CloudDriveView() {
     const bytes = await response.arrayBuffer().then((buffer) => new Uint8Array(buffer), () => null);
     if (!bytes) return null;
     const type = response.headers.get("content-type") || "application/octet-stream";
-    // Sealed: the declared type, or the full CMLS v1 header (a plain file that merely
-    // starts with "CM" is not sealed). A file that will not open is a failed download.
-    const sealed = type === SEAL_MEDIA_TYPE || (bytes.length > 4 && bytes[0] === 0x43 && bytes[1] === 0x4d && bytes[2] === 0x4c && bytes[3] === 0x53 && bytes[4] === 1);
-    if (key && sealed) {
+    // A file that will not open is a failed download.
+    if (key && isSealed(type, bytes)) {
       try {
         // The server only saw the sealed type: take the opened type from the name so
         // sealed PDFs and videos preview (script-capable types stay octet-stream).
@@ -313,6 +332,108 @@ function CloudDriveView() {
     return response.json().catch(() => ({}));
   }
 
+  function closeHistory() {
+    historyGeneration.current += 1;
+    setHistory(null);
+  }
+
+  async function openHistory(fileKey: string, label: string) {
+    const generation = ++historyGeneration.current;
+    const body = await parity("versions", { key: fileKey });
+    if (body === null || generation !== historyGeneration.current) return; // refused: parity already said why
+    const versions = parseVersions(body);
+    if (!versions) {
+      setNotice("That Drive action was refused.");
+      return;
+    }
+    setHistory({ key: fileKey, label, versions });
+    setNotice(versions.length ? "" : "No earlier version.");
+  }
+
+  async function changeVersion(op: "restore-version" | "delete-version", versionId: string) {
+    if (!token || !history) return;
+    if (op === "delete-version" && !window.confirm(`Delete this earlier version of ${history.label}? This cannot be undone.`)) return;
+    if ((await parity(op, { key: history.key, versionId })) === null) return;
+    await openHistory(history.key, history.label);
+    await load(token, view, key, true);
+    setNotice(op === "restore-version" ? `${history.label} was restored.` : "That version was deleted.");
+  }
+
+  function closeInvites() {
+    invitesGeneration.current += 1;
+    setInvites(null);
+  }
+
+  async function openInvites() {
+    if (!token) return;
+    const generation = ++invitesGeneration.current;
+    const response = await fetch(`${DRIVE_API}/v1/parity?op=grants`, { headers: driveHeaders(token, "drive.read") }).catch(() => null);
+    const found = response?.ok ? parseInvites(await response.json().catch(() => null)) : null;
+    if (generation !== invitesGeneration.current) return;
+    if (!found) {
+      setInvites(null);
+      setNotice("Drive could not list your invites.");
+      return;
+    }
+    setInvites(found);
+    setNotice(found.length ? "" : "No one is invited.");
+  }
+
+  async function sendInvite(object: Listed) {
+    const cid = invite.trim();
+    if (!cid) {
+      setNotice("Enter a Cumulus ID to invite.");
+      return;
+    }
+    if ((await parity("invite", { key: object.object_key, cid, role: "viewer" })) === null) return;
+    if (invites) await openInvites();
+    setNotice(`${cid} can now view ${object.label}.`);
+  }
+
+  async function revokeInvite(entry: Invite, label: string) {
+    if ((await parity("revoke-invite", { id: entry.id })) === null) return;
+    await openInvites();
+    setNotice(`${entry.cid} can no longer view ${label}.`);
+  }
+
+  function closeShared() {
+    sharedGeneration.current += 1;
+    setShared(null);
+  }
+
+  async function openShared() {
+    if (!token) return;
+    const generation = ++sharedGeneration.current;
+    const response = await fetch(`${DRIVE_API}/v1/parity?op=shared`, { headers: driveHeaders(token, "drive.read") }).catch(() => null);
+    const found = response?.ok ? parseShared(await response.json().catch(() => null)) : null;
+    if (generation !== sharedGeneration.current) return;
+    if (!found) {
+      setShared(null);
+      setNotice("Drive could not list the files shared with you.");
+      return;
+    }
+    setShared(found);
+    setNotice(found.length ? "" : "Nothing is shared with you.");
+  }
+
+  async function downloadShared(file: SharedFile) {
+    if (!token) return;
+    const name = file.key.slice(file.key.lastIndexOf("/") + 1) || "download";
+    const response = await fetch(sharedObjectUrl(file), { headers: driveHeaders(token, "drive.read") }).catch(() => null);
+    const bytes = response?.ok ? await response.arrayBuffer().then((buffer) => new Uint8Array(buffer), () => null) : null;
+    if (!response || !bytes) {
+      setNotice("Download failed.");
+      return;
+    }
+    const type = response.headers.get("content-type") || "application/octet-stream";
+    // The owner's passphrase never reaches this person, so sealed bytes would save as noise.
+    if (isSealed(type, bytes)) {
+      setNotice("That file is sealed with its owner's Drive passphrase and cannot be opened here.");
+      return;
+    }
+    saveBlob(bytes, name, type);
+  }
+
   async function showActivity() {
     if (!token) return;
     const read = async (op: string) => {
@@ -380,11 +501,13 @@ function CloudDriveView() {
         </button>
         <button className="btn" type="button" onClick={() => setShowNote((value) => !value)}>Note</button>
         {(["files", "photos", "starred", "trash"] as const).map((item) => (
-          <button key={item} className="btn" type="button" onClick={() => { setView(item); if (token) void load(token, item, key); }}>
+          <button key={item} className="btn" type="button" onClick={() => { setView(item); closeHistory(); if (token) void load(token, item, key); }}>
             {item[0].toUpperCase() + item.slice(1)}
           </button>
         ))}
         <button className="btn" type="button" onClick={() => void showActivity()}>Activity</button>
+        <button className="btn" type="button" onClick={() => void openInvites()}>Invites</button>
+        <button className="btn" type="button" onClick={() => void openShared()}>Shared with me</button>
         {prefix ? <button className="btn" type="button" onClick={() => setPrefix(prefix.replace(/[^/]+\/$/, ""))}>Up</button> : null}
       </div>
       <div className="filters">
@@ -413,6 +536,93 @@ function CloudDriveView() {
           {preview.kind === "pdf" ? <iframe title={preview.name} src={preview.url} /> : null}
           {preview.kind === "video" ? <video controls src={preview.url} /> : null}
           {preview.kind === "text" || preview.kind === "note" ? <pre className="mono">{preview.text}</pre> : null}
+        </div>
+      ) : null}
+      {history && history.versions.length > 0 ? (
+        <div className="card">
+          <p className="row-title">Earlier versions of {history.label}</p>
+          <HTMLTable compact striped className="drive-table">
+            <thead>
+              <tr>
+                <th>Saved</th>
+                <th>Size</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {history.versions.map((version) => (
+                <tr key={version.id}>
+                  <td>{version.createdAt.slice(0, 16).replace("T", " ")} UTC</td>
+                  <td>{formatBytes(version.sizeBytes)}</td>
+                  <td>
+                    <div className="actions">
+                      <button className="btn" type="button" onClick={() => void changeVersion("restore-version", version.id)}>Restore version</button>
+                      <button className="btn" type="button" onClick={() => void changeVersion("delete-version", version.id)}>Delete version</button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </HTMLTable>
+          <button className="btn" type="button" onClick={closeHistory}>Close</button>
+        </div>
+      ) : null}
+      {invites && invites.length > 0 ? (
+        <div className="card">
+          <p className="row-title">People you invited</p>
+          <HTMLTable compact striped className="drive-table">
+            <thead>
+              <tr>
+                <th>File</th>
+                <th>Cumulus ID</th>
+                <th>Role</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {invites.map((entry) => {
+                // The listing has the readable (unsealed) name; a file outside this view shows its key.
+                const label = (entry.bucket === DRIVE_BUCKET ? objects.find((object) => object.object_key === entry.key)?.label : undefined) ?? entry.key;
+                return (
+                  <tr key={entry.id}>
+                    <td>{label}</td>
+                    <td className="mono">{entry.cid}</td>
+                    <td>{entry.role}</td>
+                    <td>
+                      <button className="btn" type="button" onClick={() => void revokeInvite(entry, label)}>Revoke invite</button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </HTMLTable>
+          <button className="btn" type="button" onClick={closeInvites}>Close</button>
+        </div>
+      ) : null}
+      {shared && shared.length > 0 ? (
+        <div className="card">
+          <p className="row-title">Shared with you</p>
+          <HTMLTable compact striped className="drive-table">
+            <thead>
+              <tr>
+                <th>File</th>
+                <th>Role</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shared.map((file) => (
+                <tr key={file.id}>
+                  <td>{file.key}</td>
+                  <td>{file.role}</td>
+                  <td>
+                    <button className="btn" type="button" onClick={() => void downloadShared(file)}>Download shared file</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </HTMLTable>
+          <button className="btn" type="button" onClick={closeShared}>Close</button>
         </div>
       ) : null}
       <HTMLTable compact striped className="drive-table">
@@ -445,18 +655,15 @@ function CloudDriveView() {
                   <button className="btn" type="button" onClick={() => void share(object.object_key)}>Share</button>
                   <button className="btn" type="button" onClick={() => { void (async () => { if (await parity("star", { key: object.object_key, starred: object.starred ? 0 : 1 }) && token) await load(token, view, key); })(); }}>Star</button>
                   <button className="btn" type="button" onClick={() => { void (async () => { if (await parity(view === "trash" ? "restore" : "trash", { key: object.object_key }) && token) await load(token, view, key); })(); }}>{view === "trash" ? "Restore" : "Trash"}</button>
-                  <button className="btn" type="button" onClick={() => void parity("invite", { key: object.object_key, cid: invite, role: "viewer" })}>Invite</button>
+                  <button className="btn" type="button" onClick={() => void sendInvite(object)}>Invite</button>
                   <button className="btn" type="button" onClick={() => { void share(object.object_key); setNotice("Mail delivery is deferred. The share link is the handoff."); }}>Mail</button>
-                  <button className="btn" type="button" onClick={async () => {
-                    const body = await parity("versions", { key: object.object_key }, "drive.write");
-                    if (body === null) return; // refused: parity already said why
-                    const count = (body as { versions?: unknown[] } | null)?.versions?.length ?? 0;
-                    setNotice(count ? `${count} earlier version${count === 1 ? "" : "s"}.` : "No earlier version.");
-                  }}>History</button>
+                  <button className="btn" type="button" onClick={() => void openHistory(object.object_key, object.label)}>History</button>
                   <button className="btn" type="button" onClick={async () => {
                     if (!token) return;
                     const response = await fetch(driveObjectUrl(DRIVE_BUCKET, object.object_key), { method: "DELETE", headers: driveHeaders(token, "drive.write") }).catch(() => null);
                     setNotice(response?.ok ? `${object.label} was deleted.` : "Delete failed.");
+                    if (response?.ok && history?.key === object.object_key) closeHistory();
+                    if (response?.ok && invites) closeInvites();
                     if (response?.ok) await load(token, view, key, true);
                   }}>Delete</button>
                 </div>
@@ -785,6 +992,11 @@ function SessionDriveView() {
       )}
     </section>
   );
+}
+
+/** Sealed: the declared type, or the full CMLS v1 header (a plain file that merely starts with "CM" is not). */
+function isSealed(type: string, bytes: Uint8Array) {
+  return type === SEAL_MEDIA_TYPE || (bytes.length > 4 && bytes[0] === 0x43 && bytes[1] === 0x4d && bytes[2] === 0x4c && bytes[3] === 0x53 && bytes[4] === 1);
 }
 
 function formatBytes(bytes: number) {
