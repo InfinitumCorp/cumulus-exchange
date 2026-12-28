@@ -282,6 +282,14 @@ describe("ontology query engine: traversal", () => {
     assert.throws(() => q.paths(ops, { from: a1, to: a2, maxPaths: 0 }), OntologyValidationError);
   });
 
+  it("rejects maxDepth above the cap and non-integer depth", () => {
+    const { q } = world();
+    const from = { objectType: "Account", id: "a1" };
+    const to = { objectType: "Account", id: "a2" };
+    assert.throws(() => q.paths(ops, { from, to, maxDepth: QUERY_LIMITS.maxDepth + 1 }), OntologyValidationError);
+    assert.throws(() => q.paths(ops, { from, to, maxDepth: 1.5 }), OntologyValidationError);
+  });
+
   it("returns only simple paths (no repeated objects) and rejects maxPaths above the cap", () => {
     const { q } = world();
     const from = { objectType: "Account", id: "a1" };
