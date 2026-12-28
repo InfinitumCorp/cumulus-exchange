@@ -183,6 +183,14 @@ describe("parseRoleGrants role filtering", () => {
     assert.deepEqual(rolesFor("u1", g), ["trader", "ops", "risk"]);
     assert.deepEqual(rolesFor("u2", g), ["trader", "agent"]);
   });
+  it("rolesFor returns a fresh array so callers cannot mutate stored grants", () => {
+    const g = parseRoleGrants("u1=ops");
+    const first = rolesFor("u1", g);
+    first.push("risk");
+    first.length = 0;
+    assert.deepEqual(rolesFor("u1", g), ["trader", "ops"]);
+    assert.deepEqual(rolesFor("nobody", g), ["trader"]);
+  });
   it("an explicit 'trader' grant is ignored and not duplicated", () => {
     const g = parseRoleGrants("u1=trader,ops");
     assert.deepEqual(rolesFor("u1", g), ["trader", "ops"]);
