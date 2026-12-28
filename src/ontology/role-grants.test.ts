@@ -196,4 +196,8 @@ describe("parseRoleGrants role filtering", () => {
     assert.deepEqual(rolesFor("u1", g), ["trader", "ops"]);
     assert.equal(parseRoleGrants("u2=trader").size, 0);
   });
+  it("a repeated user entry is replaced by the last one, not merged", () => {
+    const g = parseRoleGrants("u1=ops;u1=risk");
+    assert.deepEqual(rolesFor("u1", g), ["trader", "risk"]);
+  });
 });
