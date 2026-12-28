@@ -165,4 +165,8 @@ describe("parseRoleGrants role filtering", () => {
     assert.deepEqual(rolesFor("constructor", g), ["trader", "agent"]);
     assert.deepEqual(rolesFor("toString", g), ["trader"]);
   });
+  it("a later entry with only unknown roles keeps the earlier valid grant", () => {
+    const g = parseRoleGrants("u1=ops;u1=admin,root");
+    assert.deepEqual(rolesFor("u1", g), ["trader", "ops"]);
+  });
 });
