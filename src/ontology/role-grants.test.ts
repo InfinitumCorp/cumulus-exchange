@@ -176,4 +176,11 @@ describe("parseRoleGrants role filtering", () => {
     assert.deepEqual(rolesFor("u2", g), ["trader", "agent"]);
     assert.deepEqual(rolesFor("", g), ["trader"]);
   });
+
+  it("handles several users with trailing separators and mixed-case roles", () => {
+    const g = parseRoleGrants("u1= OPS , Risk ;u2=agent;;");
+    assert.equal(g.size, 2);
+    assert.deepEqual(rolesFor("u1", g), ["trader", "ops", "risk"]);
+    assert.deepEqual(rolesFor("u2", g), ["trader", "agent"]);
+  });
 });
