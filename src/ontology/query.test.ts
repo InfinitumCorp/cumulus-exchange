@@ -116,6 +116,14 @@ describe("ontology query engine: search", () => {
     assert.deepEqual(open.objects.map((o) => o.order_id), ["o1", "o4"]);
   });
 
+  it("rejects zero, negative, fractional and over-max limits", () => {
+    const { q } = world();
+    for (const limit of [0, -1, 1.5, QUERY_LIMITS.maxLimit + 1]) {
+      assert.throws(() => q.search(ops, { objectType: "Order", limit }), OntologyValidationError);
+    }
+    assert.doesNotThrow(() => q.search(ops, { objectType: "Order", limit: QUERY_LIMITS.maxLimit }));
+  });
+
   it("rejects negative and non-integer offsets", () => {
     const { q } = world();
     assert.throws(() => q.search(ops, { objectType: "Order", offset: -1 }), OntologyValidationError);
