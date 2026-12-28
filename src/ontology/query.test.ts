@@ -443,3 +443,13 @@ describe("compareValues numeric edge cases", () => {
     assert.equal(compareValues(2, 1), 1);
   });
 });
+
+describe("compareValues string edge cases", () => {
+  it("orders the empty string before any non-empty string and is case-sensitive", () => {
+    assert.equal(compareValues("", "a"), -1);
+    assert.equal(compareValues("a", ""), 1);
+    assert.equal(compareValues("", ""), 0);
+    assert.equal(Math.sign(compareValues("A", "a")), -Math.sign(compareValues("a", "A")));
+    assert.notEqual(compareValues("A", "a"), 0);
+  });
+});
