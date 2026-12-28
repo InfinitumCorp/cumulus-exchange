@@ -453,3 +453,12 @@ describe("compareValues string edge cases", () => {
     assert.notEqual(compareValues("A", "a"), 0);
   });
 });
+
+describe("compareValues mixed number/string", () => {
+  it("compares a number with a numeric string lexicographically via String()", () => {
+    assert.equal(compareValues(10, "9"), -1);
+    assert.equal(compareValues("9", 10), 1);
+    assert.equal(compareValues(5, "5"), 0);
+    assert.equal(compareValues(Number.NaN, "NaN"), 0);
+  });
+});
