@@ -122,4 +122,8 @@ describe("parseRoleGrants hardening", () => {
     assert.deepEqual(rolesFor("u1", g), ["trader", "ops", "risk"]);
     assert.deepEqual(rolesFor("nobody", g), ["trader"]);
   });
+  it("a repeated user entry: last valid entry wins, an all-invalid one is ignored", () => {
+    const g = parseRoleGrants("u1=ops;u1=risk;u1=admin");
+    assert.deepEqual(rolesFor("u1", g), ["trader", "risk"]);
+  });
 });
