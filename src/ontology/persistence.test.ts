@@ -122,6 +122,20 @@ describe("ontology persistence", () => {
     assert.equal((await reopened.save(state)).generation, 4);
   });
 
+  it("a failed save rejects, leaves no temp file, and does not block later saves", async () => {
+    const dir = await tempDir();
+    // Parent path is a regular file, so mkdir/open must fail.
+    const blocker = join(dir, "blocker");
+    await writeFile(blocker, "x");
+    const bad = new OntologyFileStore(join(blocker, "sub", "ontology.json"), { now: fixedClock });
+    const state = seededState();
+    await assert.rejects(bad.save(state));
+    await assert.rejects(bad.save(state));
+    assert.deepEqual((await readdir(dir)).sort(), ["blocker"]);
+    const good = new OntologyFileStore(join(dir, "ok.json"), { now: fixedClock });
+    assert.equal((await good.save(state)).generation, 1);
+  });
+
   it("snapshots at save time, so later mutations are not written by that save", async () => {
     const path = join(await tempDir(), "ontology.json");
     const fs = new OntologyFileStore(path, { now: fixedClock });

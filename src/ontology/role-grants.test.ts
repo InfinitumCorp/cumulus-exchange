@@ -169,4 +169,23 @@ describe("parseRoleGrants role filtering", () => {
     const g = parseRoleGrants("u1=ops;u1=admin,root");
     assert.deepEqual(rolesFor("u1", g), ["trader", "ops"]);
   });
+
+  it("an entry with an empty user id before '=' grants nothing", () => {
+    const g = parseRoleGrants("=ops; =risk;u2=agent");
+    assert.equal(g.size, 1);
+    assert.deepEqual(rolesFor("u2", g), ["trader", "agent"]);
+    assert.deepEqual(rolesFor("", g), ["trader"]);
+  });
+
+  it("handles several users with trailing separators and mixed-case roles", () => {
+    const g = parseRoleGrants("u1= OPS , Risk ;u2=agent;;");
+    assert.equal(g.size, 2);
+    assert.deepEqual(rolesFor("u1", g), ["trader", "ops", "risk"]);
+    assert.deepEqual(rolesFor("u2", g), ["trader", "agent"]);
+  });
+  it("an explicit 'trader' grant is ignored and not duplicated", () => {
+    const g = parseRoleGrants("u1=trader,ops");
+    assert.deepEqual(rolesFor("u1", g), ["trader", "ops"]);
+    assert.equal(parseRoleGrants("u2=trader").size, 0);
+  });
 });

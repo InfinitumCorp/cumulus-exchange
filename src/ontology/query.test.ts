@@ -116,6 +116,32 @@ describe("ontology query engine: search", () => {
     assert.deepEqual(open.objects.map((o) => o.order_id), ["o1", "o4"]);
   });
 
+  it("rejects zero, negative, fractional and over-max limits", () => {
+    const { q } = world();
+    for (const limit of [0, -1, 1.5, QUERY_LIMITS.maxLimit + 1]) {
+      assert.throws(() => q.search(ops, { objectType: "Order", limit }), OntologyValidationError);
+    }
+    assert.doesNotThrow(() => q.search(ops, { objectType: "Order", limit: QUERY_LIMITS.maxLimit }));
+  });
+
+  it("rejects negative and non-integer offsets", () => {
+    const { q } = world();
+    assert.throws(() => q.search(ops, { objectType: "Order", offset: -1 }), OntologyValidationError);
+    assert.throws(() => q.search(ops, { objectType: "Order", offset: 0.5 }), OntologyValidationError);
+  });
+
+  it("returns an empty page with no nextOffset when offset is past the end", () => {
+    const { q } = world();
+    const past = q.search(ops, { objectType: "Order", offset: 100, limit: 5 });
+    assert.equal(past.total, 4);
+    assert.equal(past.offset, 100);
+    assert.deepEqual(past.objects, []);
+    assert.equal(past.nextOffset, undefined);
+    const exact = q.search(ops, { objectType: "Order", offset: 4 });
+    assert.deepEqual(exact.objects, []);
+    assert.equal(exact.nextOffset, undefined);
+  });
+
   it("applies row policies and column masking", () => {
     const { q } = world();
     const mine = q.search(alice, { objectType: "Order" });
@@ -282,6 +308,27 @@ describe("ontology query engine: traversal", () => {
     assert.throws(() => q.paths(ops, { from: a1, to: a2, maxPaths: 0 }), OntologyValidationError);
   });
 
+  it("rejects maxDepth above the cap and non-integer depth", () => {
+    const { q } = world();
+    const from = { objectType: "Account", id: "a1" };
+    const to = { objectType: "Account", id: "a2" };
+    assert.throws(() => q.paths(ops, { from, to, maxDepth: QUERY_LIMITS.maxDepth + 1 }), OntologyValidationError);
+    assert.throws(() => q.paths(ops, { from, to, maxDepth: 1.5 }), OntologyValidationError);
+  });
+
+  it("returns only simple paths (no repeated objects) and rejects maxPaths above the cap", () => {
+    const { q } = world();
+    const from = { objectType: "Account", id: "a1" };
+    const to = { objectType: "Account", id: "a2" };
+    const r = q.paths(ops, { from, to, maxDepth: QUERY_LIMITS.maxDepth, maxPaths: QUERY_LIMITS.maxPaths });
+    assert.ok(r.paths.length >= 1);
+    for (const path of r.paths) {
+      const ids = [`${from.objectType}:${from.id}`, ...path.steps.map((s) => `${s.to.objectType}:${s.to.id}`)];
+      assert.equal(new Set(ids).size, ids.length);
+    }
+    assert.throws(() => q.paths(ops, { from, to, maxPaths: QUERY_LIMITS.maxPaths + 1 }), OntologyValidationError);
+  });
+
   it("never routes paths through rows the caller cannot read", () => {
     const { q } = world();
     // alice can see t1 and o2 but not o3 (a2's order), so t1 -> o2 is the only hop.
@@ -420,5 +467,32 @@ describe("compareValues numeric edge cases", () => {
     assert.equal(compareValues(-0, 0), 0);
     assert.equal(compareValues(-1, 0), -1);
     assert.equal(compareValues(2, 1), 1);
+  });
+});
+
+describe("compareValues string edge cases", () => {
+  it("orders the empty string before any non-empty string and is case-sensitive", () => {
+    assert.equal(compareValues("", "a"), -1);
+    assert.equal(compareValues("a", ""), 1);
+    assert.equal(compareValues("", ""), 0);
+    assert.equal(Math.sign(compareValues("A", "a")), -Math.sign(compareValues("a", "A")));
+    assert.notEqual(compareValues("A", "a"), 0);
+  });
+});
+
+describe("compareValues mixed number/string", () => {
+  it("compares a number with a numeric string lexicographically via String()", () => {
+    assert.equal(compareValues(10, "9"), -1);
+    assert.equal(compareValues("9", 10), 1);
+    assert.equal(compareValues(5, "5"), 0);
+    assert.equal(compareValues(Number.NaN, "NaN"), 0);
+  });
+});
+
+describe("compareValues empty string vs nullish", () => {
+  it("ranks the empty string as a concrete value ahead of null and undefined", () => {
+    assert.equal(compareValues("", null), -1);
+    assert.equal(compareValues(undefined, ""), 1);
+    assert.equal(compareValues("", ""), 0);
   });
 });
