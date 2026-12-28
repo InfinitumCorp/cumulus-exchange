@@ -127,3 +127,12 @@ describe("parseRoleGrants hardening", () => {
     assert.deepEqual(rolesFor("u1", g), ["trader", "risk"]);
   });
 });
+
+describe("parseRoleGrants malformed separators", () => {
+  it("splits on the first '=' only, so 'ops=risk' is an unknown role and grants nothing", () => {
+    const g = parseRoleGrants("u1=ops=risk;u2=ops,,risk;u3=,");
+    assert.equal(g.has("u1"), false);
+    assert.deepEqual(rolesFor("u2", g), ["trader", "ops", "risk"]);
+    assert.equal(g.has("u3"), false);
+  });
+});
