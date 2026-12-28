@@ -200,4 +200,14 @@ describe("ontology lineage graph", () => {
     snap.edges.push({ from: "consumer:ghost", to: "metric:volume", kind: "reads", recordedAt: "2026-12-20T11:30:00.000Z" });
     assert.throws(() => LineageGraph.fromSnapshot(snap, { registry }), OntologyValidationError);
   });
+
+  it("impact results are deterministic across independent rebuilds and snapshot restores", () => {
+    const a = seeded().graph;
+    const b = seeded().graph;
+    const restored = LineageGraph.fromSnapshot(a.snapshot(), { registry: seeded().registry });
+    const start = "field:Trade.price_cents";
+    assert.deepEqual(ids(a.impactOf(start)), ids(b.impactOf(start)));
+    assert.deepEqual(ids(a.impactOf(start)), ids(restored.impactOf(start)));
+    assert.deepEqual(ids(a.upstreamOf("metric:volume")), ids(restored.upstreamOf("metric:volume")));
+  });
 });

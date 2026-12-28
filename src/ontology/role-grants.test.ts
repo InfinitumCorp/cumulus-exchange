@@ -127,3 +127,46 @@ describe("parseRoleGrants hardening", () => {
     assert.deepEqual(rolesFor("u1", g), ["trader", "risk"]);
   });
 });
+
+describe("parseRoleGrants malformed separators", () => {
+  it("splits on the first '=' only, so 'ops=risk' is an unknown role and grants nothing", () => {
+    const g = parseRoleGrants("u1=ops=risk;u2=ops,,risk;u3=,");
+    assert.equal(g.has("u1"), false);
+    assert.deepEqual(rolesFor("u2", g), ["trader", "ops", "risk"]);
+    assert.equal(g.has("u3"), false);
+  });
+});
+
+describe("parseRoleGrants input edge cases", () => {
+  it("returns empty grants for null/undefined/blank input and only the implicit trader role", () => {
+    for (const raw of [undefined, null, "", "   ", ";;;"]) {
+      const g = parseRoleGrants(raw);
+      assert.equal(g.size, 0);
+      assert.deepEqual(rolesFor("anyone", g), ["trader"]);
+    }
+  });
+  it("does not let a user id be matched by case or surrounding whitespace at lookup", () => {
+    const g = parseRoleGrants("Alice=ops");
+    assert.deepEqual(rolesFor("Alice", g), ["trader", "ops"]);
+    assert.deepEqual(rolesFor("alice", g), ["trader"]);
+    assert.deepEqual(rolesFor(" Alice", g), ["trader"]);
+  });
+});
+
+describe("parseRoleGrants role filtering", () => {
+  it("dedupes roles within an entry and never grants the implicit trader role twice", () => {
+    const g = parseRoleGrants("u1=ops,OPS, ops ,trader,risk");
+    assert.deepEqual(g.get("u1"), ["ops", "risk"]);
+    assert.deepEqual(rolesFor("u1", g), ["trader", "ops", "risk"]);
+  });
+  it("handles prototype-like user ids as plain keys", () => {
+    const g = parseRoleGrants("__proto__=ops;constructor=agent");
+    assert.deepEqual(rolesFor("__proto__", g), ["trader", "ops"]);
+    assert.deepEqual(rolesFor("constructor", g), ["trader", "agent"]);
+    assert.deepEqual(rolesFor("toString", g), ["trader"]);
+  });
+  it("a later entry with only unknown roles keeps the earlier valid grant", () => {
+    const g = parseRoleGrants("u1=ops;u1=admin,root");
+    assert.deepEqual(rolesFor("u1", g), ["trader", "ops"]);
+  });
+});
