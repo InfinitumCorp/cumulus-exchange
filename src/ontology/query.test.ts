@@ -282,6 +282,19 @@ describe("ontology query engine: traversal", () => {
     assert.throws(() => q.paths(ops, { from: a1, to: a2, maxPaths: 0 }), OntologyValidationError);
   });
 
+  it("returns only simple paths (no repeated objects) and rejects maxPaths above the cap", () => {
+    const { q } = world();
+    const from = { objectType: "Account", id: "a1" };
+    const to = { objectType: "Account", id: "a2" };
+    const r = q.paths(ops, { from, to, maxDepth: QUERY_LIMITS.maxDepth, maxPaths: QUERY_LIMITS.maxPaths });
+    assert.ok(r.paths.length >= 1);
+    for (const path of r.paths) {
+      const ids = [`${from.objectType}:${from.id}`, ...path.steps.map((s) => `${s.to.objectType}:${s.to.id}`)];
+      assert.equal(new Set(ids).size, ids.length);
+    }
+    assert.throws(() => q.paths(ops, { from, to, maxPaths: QUERY_LIMITS.maxPaths + 1 }), OntologyValidationError);
+  });
+
   it("never routes paths through rows the caller cannot read", () => {
     const { q } = world();
     // alice can see t1 and o2 but not o3 (a2's order), so t1 -> o2 is the only hop.
