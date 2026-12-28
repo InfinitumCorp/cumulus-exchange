@@ -136,3 +136,19 @@ describe("parseRoleGrants malformed separators", () => {
     assert.equal(g.has("u3"), false);
   });
 });
+
+describe("parseRoleGrants input edge cases", () => {
+  it("returns empty grants for null/undefined/blank input and only the implicit trader role", () => {
+    for (const raw of [undefined, null, "", "   ", ";;;"]) {
+      const g = parseRoleGrants(raw);
+      assert.equal(g.size, 0);
+      assert.deepEqual(rolesFor("anyone", g), ["trader"]);
+    }
+  });
+  it("does not let a user id be matched by case or surrounding whitespace at lookup", () => {
+    const g = parseRoleGrants("Alice=ops");
+    assert.deepEqual(rolesFor("Alice", g), ["trader", "ops"]);
+    assert.deepEqual(rolesFor("alice", g), ["trader"]);
+    assert.deepEqual(rolesFor(" Alice", g), ["trader"]);
+  });
+});
