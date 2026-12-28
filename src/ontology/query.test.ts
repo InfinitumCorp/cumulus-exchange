@@ -116,6 +116,12 @@ describe("ontology query engine: search", () => {
     assert.deepEqual(open.objects.map((o) => o.order_id), ["o1", "o4"]);
   });
 
+  it("rejects negative and non-integer offsets", () => {
+    const { q } = world();
+    assert.throws(() => q.search(ops, { objectType: "Order", offset: -1 }), OntologyValidationError);
+    assert.throws(() => q.search(ops, { objectType: "Order", offset: 0.5 }), OntologyValidationError);
+  });
+
   it("returns an empty page with no nextOffset when offset is past the end", () => {
     const { q } = world();
     const past = q.search(ops, { objectType: "Order", offset: 100, limit: 5 });
