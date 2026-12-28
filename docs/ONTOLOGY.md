@@ -112,6 +112,12 @@ ONTOLOGY_ROLE_GRANTS="user-id-1=ops,risk;service-user=agent"
 ```
 
 Only `ops`, `risk` and `agent` can be granted (`role-grants.ts`).
+Every principal keeps the implicit `trader` role, so granting `agent` adds the
+agent role on top of `trader`; it does not remove commit rights on that user's
+own account rows. For a read/dry-run-only service identity, use a dedicated
+service user that owns no account rows. Grant strings are matched
+case-sensitively on user id, role names are case-insensitive, unknown roles
+are dropped, and malformed entries are ignored.
 
 ## Extending
 
