@@ -488,3 +488,11 @@ describe("compareValues mixed number/string", () => {
     assert.equal(compareValues(Number.NaN, "NaN"), 0);
   });
 });
+
+describe("compareValues empty string vs nullish", () => {
+  it("ranks the empty string as a concrete value ahead of null and undefined", () => {
+    assert.equal(compareValues("", null), -1);
+    assert.equal(compareValues(undefined, ""), 1);
+    assert.equal(compareValues("", ""), 0);
+  });
+});
