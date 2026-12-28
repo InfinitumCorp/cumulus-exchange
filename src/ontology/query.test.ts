@@ -116,6 +116,18 @@ describe("ontology query engine: search", () => {
     assert.deepEqual(open.objects.map((o) => o.order_id), ["o1", "o4"]);
   });
 
+  it("returns an empty page with no nextOffset when offset is past the end", () => {
+    const { q } = world();
+    const past = q.search(ops, { objectType: "Order", offset: 100, limit: 5 });
+    assert.equal(past.total, 4);
+    assert.equal(past.offset, 100);
+    assert.deepEqual(past.objects, []);
+    assert.equal(past.nextOffset, undefined);
+    const exact = q.search(ops, { objectType: "Order", offset: 4 });
+    assert.deepEqual(exact.objects, []);
+    assert.equal(exact.nextOffset, undefined);
+  });
+
   it("applies row policies and column masking", () => {
     const { q } = world();
     const mine = q.search(alice, { objectType: "Order" });
