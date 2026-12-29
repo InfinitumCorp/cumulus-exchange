@@ -220,4 +220,12 @@ describe("parseRoleGrants role filtering", () => {
     assert.equal(parseRoleGrants(null).size, 0);
     assert.equal(parseRoleGrants("").size, 0);
   });
+  it("user ids are case-sensitive and entries without '=' or ids are skipped", () => {
+    const g = parseRoleGrants("U1=ops;u1=risk;=ops;noequals;;  ; u3=");
+    assert.deepEqual(rolesFor("U1", g), ["trader", "ops"]);
+    assert.deepEqual(rolesFor("u1", g), ["trader", "risk"]);
+    assert.equal(g.size, 2);
+    assert.equal(g.has(""), false);
+    assert.equal(g.has("u3"), false);
+  });
 });
