@@ -234,4 +234,10 @@ describe("parseRoleGrants role filtering", () => {
     assert.deepEqual(rolesFor("u3", g), ["trader", "agent"]);
     assert.equal(g.has("u2"), false);
   });
+  it("never grants an explicit 'trader' or admin-like role beyond the whitelist", () => {
+    const g = parseRoleGrants("u1=trader,admin,root,ops;u2=trader");
+    assert.deepEqual(rolesFor("u1", g), ["trader", "ops"]);
+    assert.equal(g.has("u2"), false);
+    assert.deepEqual(rolesFor("u2", g), ["trader"]);
+  });
 });
