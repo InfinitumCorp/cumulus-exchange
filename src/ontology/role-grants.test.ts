@@ -213,4 +213,11 @@ describe("parseRoleGrants role filtering", () => {
     assert.deepEqual(rolesFor("toString", g), ["trader"]);
     assert.equal(({} as Record<string, unknown>).risk, undefined);
   });
+  it("role names are case-insensitive, deduped, and null/undefined input grants nothing", () => {
+    const g = parseRoleGrants("u1=OPS, Ops ,Risk,ops,bogus");
+    assert.deepEqual(rolesFor("u1", g), ["trader", "ops", "risk"]);
+    assert.equal(parseRoleGrants(undefined).size, 0);
+    assert.equal(parseRoleGrants(null).size, 0);
+    assert.equal(parseRoleGrants("").size, 0);
+  });
 });
