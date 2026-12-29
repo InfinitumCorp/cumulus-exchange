@@ -205,4 +205,12 @@ describe("parseRoleGrants role filtering", () => {
     assert.equal(g.size, 0);
     assert.deepEqual(rolesFor("u1", g), ["trader"]);
   });
+  it("trims ids and treats prototype-like ids as plain keys", () => {
+    const g = parseRoleGrants("  u1  =ops;__proto__=risk;constructor=agent");
+    assert.deepEqual(rolesFor("u1", g), ["trader", "ops"]);
+    assert.deepEqual(rolesFor("__proto__", g), ["trader", "risk"]);
+    assert.deepEqual(rolesFor("constructor", g), ["trader", "agent"]);
+    assert.deepEqual(rolesFor("toString", g), ["trader"]);
+    assert.equal(({} as Record<string, unknown>).risk, undefined);
+  });
 });
