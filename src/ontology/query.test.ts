@@ -496,3 +496,15 @@ describe("compareValues empty string vs nullish", () => {
     assert.equal(compareValues("", ""), 0);
   });
 });
+
+describe("compareValues sort stability", () => {
+  it("produces the same order for any permutation of a same-typed list", () => {
+    const base = [3, -1, 0, 2.5, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 10];
+    const sorted = [...base].sort(compareValues);
+    for (let shift = 1; shift < base.length; shift++) {
+      const rotated = [...base.slice(shift), ...base.slice(0, shift)].sort(compareValues);
+      assert.deepEqual(rotated, sorted);
+    }
+    assert.deepEqual(sorted, [Number.NEGATIVE_INFINITY, -1, 0, 2.5, 3, 10, Number.POSITIVE_INFINITY]);
+  });
+});

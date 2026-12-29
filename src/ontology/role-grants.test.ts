@@ -183,9 +183,69 @@ describe("parseRoleGrants role filtering", () => {
     assert.deepEqual(rolesFor("u1", g), ["trader", "ops", "risk"]);
     assert.deepEqual(rolesFor("u2", g), ["trader", "agent"]);
   });
+  it("rolesFor returns a fresh array so callers cannot mutate stored grants", () => {
+    const g = parseRoleGrants("u1=ops");
+    const first = rolesFor("u1", g);
+    first.push("risk");
+    first.length = 0;
+    assert.deepEqual(rolesFor("u1", g), ["trader", "ops"]);
+    assert.deepEqual(rolesFor("nobody", g), ["trader"]);
+  });
   it("an explicit 'trader' grant is ignored and not duplicated", () => {
     const g = parseRoleGrants("u1=trader,ops");
     assert.deepEqual(rolesFor("u1", g), ["trader", "ops"]);
     assert.equal(parseRoleGrants("u2=trader").size, 0);
+  });
+  it("a repeated user entry is replaced by the last one, not merged", () => {
+    const g = parseRoleGrants("u1=ops;u1=risk");
+    assert.deepEqual(rolesFor("u1", g), ["trader", "risk"]);
+  });
+  it("splits on the first '=' only so later '=' makes the role unknown", () => {
+    const g = parseRoleGrants("u1=ops=risk");
+    assert.equal(g.size, 0);
+    assert.deepEqual(rolesFor("u1", g), ["trader"]);
+  });
+  it("trims ids and treats prototype-like ids as plain keys", () => {
+    const g = parseRoleGrants("  u1  =ops;__proto__=risk;constructor=agent");
+    assert.deepEqual(rolesFor("u1", g), ["trader", "ops"]);
+    assert.deepEqual(rolesFor("__proto__", g), ["trader", "risk"]);
+    assert.deepEqual(rolesFor("constructor", g), ["trader", "agent"]);
+    assert.deepEqual(rolesFor("toString", g), ["trader"]);
+    assert.equal(({} as Record<string, unknown>).risk, undefined);
+  });
+  it("role names are case-insensitive, deduped, and null/undefined input grants nothing", () => {
+    const g = parseRoleGrants("u1=OPS, Ops ,Risk,ops,bogus");
+    assert.deepEqual(rolesFor("u1", g), ["trader", "ops", "risk"]);
+    assert.equal(parseRoleGrants(undefined).size, 0);
+    assert.equal(parseRoleGrants(null).size, 0);
+    assert.equal(parseRoleGrants("").size, 0);
+  });
+  it("user ids are case-sensitive and entries without '=' or ids are skipped", () => {
+    const g = parseRoleGrants("U1=ops;u1=risk;=ops;noequals;;  ; u3=");
+    assert.deepEqual(rolesFor("U1", g), ["trader", "ops"]);
+    assert.deepEqual(rolesFor("u1", g), ["trader", "risk"]);
+    assert.equal(g.size, 2);
+    assert.equal(g.has(""), false);
+    assert.equal(g.has("u3"), false);
+  });
+  it("tolerates tabs/newlines around entries and roles; whitespace-only role lists grant nothing", () => {
+    const g = parseRoleGrants("\tu1\t=\tops\t,\trisk\n;\nu2 = \t ; u3=agent\n");
+    assert.deepEqual(rolesFor("u1", g), ["trader", "ops", "risk"]);
+    assert.deepEqual(rolesFor("u3", g), ["trader", "agent"]);
+    assert.equal(g.has("u2"), false);
+  });
+  it("never grants an explicit 'trader' or admin-like role beyond the whitelist", () => {
+    const g = parseRoleGrants("u1=trader,admin,root,ops;u2=trader");
+    assert.deepEqual(rolesFor("u1", g), ["trader", "ops"]);
+    assert.equal(g.has("u2"), false);
+    assert.deepEqual(rolesFor("u2", g), ["trader"]);
+  });
+
+  it("rolesFor never mutates the grants map and returns a fresh array", () => {
+    const g = parseRoleGrants("u1=ops");
+    const a = rolesFor("u1", g);
+    a.push("admin");
+    assert.deepEqual(rolesFor("u1", g), ["trader", "ops"]);
+    assert.deepEqual(g.get("u1"), ["ops"]);
   });
 });
