@@ -228,4 +228,10 @@ describe("parseRoleGrants role filtering", () => {
     assert.equal(g.has(""), false);
     assert.equal(g.has("u3"), false);
   });
+  it("tolerates tabs/newlines around entries and roles; whitespace-only role lists grant nothing", () => {
+    const g = parseRoleGrants("\tu1\t=\tops\t,\trisk\n;\nu2 = \t ; u3=agent\n");
+    assert.deepEqual(rolesFor("u1", g), ["trader", "ops", "risk"]);
+    assert.deepEqual(rolesFor("u3", g), ["trader", "agent"]);
+    assert.equal(g.has("u2"), false);
+  });
 });
