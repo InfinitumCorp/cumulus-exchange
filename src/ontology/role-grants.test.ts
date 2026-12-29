@@ -240,4 +240,12 @@ describe("parseRoleGrants role filtering", () => {
     assert.equal(g.has("u2"), false);
     assert.deepEqual(rolesFor("u2", g), ["trader"]);
   });
+
+  it("rolesFor never mutates the grants map and returns a fresh array", () => {
+    const g = parseRoleGrants("u1=ops");
+    const a = rolesFor("u1", g);
+    a.push("admin");
+    assert.deepEqual(rolesFor("u1", g), ["trader", "ops"]);
+    assert.deepEqual(g.get("u1"), ["ops"]);
+  });
 });
