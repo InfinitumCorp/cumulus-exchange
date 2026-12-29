@@ -508,3 +508,15 @@ describe("compareValues sort stability", () => {
     assert.deepEqual(sorted, [Number.NEGATIVE_INFINITY, -1, 0, 2.5, 3, 10, Number.POSITIVE_INFINITY]);
   });
 });
+
+describe("compareValues NaN handling", () => {
+  it("treats NaN as equal to NaN and ranks it after every real number, including Infinity", () => {
+    assert.equal(compareValues(Number.NaN, Number.NaN), 0);
+    assert.equal(compareValues(Number.NaN, Number.POSITIVE_INFINITY), 1);
+    assert.equal(compareValues(Number.POSITIVE_INFINITY, Number.NaN), -1);
+    assert.equal(compareValues(Number.NaN, Number.NEGATIVE_INFINITY), 1);
+    const sorted = [Number.NaN, 5, Number.POSITIVE_INFINITY, -2, Number.NaN].sort(compareValues);
+    assert.deepEqual(sorted.slice(0, 3), [-2, 5, Number.POSITIVE_INFINITY]);
+    assert.ok(Number.isNaN(sorted[3]) && Number.isNaN(sorted[4]));
+  });
+});
