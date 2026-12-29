@@ -115,4 +115,16 @@ describe("hashAuditEntry determinism", () => {
     assert.notEqual(h, hashAuditEntry("1".repeat(64), 0, a));
     assert.match(h, /^[0-9a-f]{64}$/);
   });
+
+  it("empty log verifies, restores to genesis, and snapshots are isolated copies", () => {
+    assert.deepEqual(AuditLog.verify([]), { ok: true });
+    const empty = AuditLog.fromSnapshot([]);
+    assert.equal(empty.head, AUDIT_GENESIS);
+    assert.equal(empty.list().length, 0);
+    const log = build(2);
+    const snap = log.snapshot();
+    snap[0].principal = "mallory";
+    assert.equal(log.list()[0].principal, "alice");
+    assert.deepEqual(AuditLog.verify(log.list()), { ok: true });
+  });
 });
