@@ -200,4 +200,9 @@ describe("parseRoleGrants role filtering", () => {
     const g = parseRoleGrants("u1=ops;u1=risk");
     assert.deepEqual(rolesFor("u1", g), ["trader", "risk"]);
   });
+  it("splits on the first '=' only so later '=' makes the role unknown", () => {
+    const g = parseRoleGrants("u1=ops=risk");
+    assert.equal(g.size, 0);
+    assert.deepEqual(rolesFor("u1", g), ["trader"]);
+  });
 });
