@@ -61,6 +61,14 @@ describe("groupAndAggregate", () => {
   });
 });
 
+describe("groupAndAggregate large groups", () => {
+  it("computes min/max over groups too large to spread into Math.min/max", () => {
+    const big = Array.from({ length: 300_000 }, (_, i) => ({ id: String(i), qty: i - 5 })) as unknown as OntologyObject[];
+    assert.equal(groupAndAggregate(def({ aggregation: "min", measure: "qty" }), big, [])[0]!.value, -5);
+    assert.equal(groupAndAggregate(def({ aggregation: "max", measure: "qty" }), big, [])[0]!.value, 299_994);
+  });
+});
+
 describe("measureProperties", () => {
   it("lists properties a measure reads", () => {
     assert.deepEqual(measureProperties(def({})), []);
