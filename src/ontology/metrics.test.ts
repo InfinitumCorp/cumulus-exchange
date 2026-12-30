@@ -61,6 +61,14 @@ describe("groupAndAggregate", () => {
   });
 });
 
+describe("groupAndAggregate large groups", () => {
+  it("computes min/max over groups too large to spread into Math.min/max", () => {
+    const big = Array.from({ length: 300_000 }, (_, i) => ({ id: String(i), qty: i - 5 })) as unknown as OntologyObject[];
+    assert.equal(groupAndAggregate(def({ aggregation: "min", measure: "qty" }), big, [])[0]!.value, -5);
+    assert.equal(groupAndAggregate(def({ aggregation: "max", measure: "qty" }), big, [])[0]!.value, 299_994);
+  });
+});
+
 describe("measureProperties", () => {
   it("lists properties a measure reads", () => {
     assert.deepEqual(measureProperties(def({})), []);
@@ -82,5 +90,26 @@ describe("computeMetric validation", () => {
     const store = new OntologyStore(seedExchangeOntology(new OntologyRegistry()));
     assert.throws(() => computeMetric(store, "nope"), OntologyValidationError);
     assert.throws(() => computeMetric(store, "volume", { groupBy: ["not_a_property"] }), OntologyValidationError);
+  });
+});
+
+describe("groupAndAggregate non-finite values", () => {
+  const odd = [
+    { id: "1", qty: Infinity },
+    { id: "2", qty: NaN },
+    { id: "3", qty: "7" },
+  ] as unknown as OntologyObject[];
+
+  it("ignores non-finite and non-numeric values; avg/min/max are null, sum is 0", () => {
+    for (const aggregation of ["avg", "min", "max"]) {
+      assert.equal(groupAndAggregate(def({ aggregation, measure: "qty" }), odd, [])[0]!.value, null);
+    }
+    assert.equal(groupAndAggregate(def({ aggregation: "sum", measure: "qty" }), odd, [])[0]!.value, 0);
+  });
+
+  it("keeps finite values when mixed with non-finite ones", () => {
+    const mixed = [...odd, { id: "4", qty: 4 }, { id: "5", qty: 8 }] as unknown as OntologyObject[];
+    assert.equal(groupAndAggregate(def({ aggregation: "avg", measure: "qty" }), mixed, [])[0]!.value, 6);
+    assert.equal(groupAndAggregate(def({ aggregation: "max", measure: "qty" }), mixed, [])[0]!.value, 8);
   });
 });
