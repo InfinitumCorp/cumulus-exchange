@@ -197,7 +197,7 @@ export const PRODUCT_LABEL: Record<ProductId, string> = {
   cumulus: "Cumulus://Cloud",
   scalus: "SCALVS.ai",
   spectre: "+SPCTR",
-  architect: "ARCHITECT",
+  architect: "CONDUCTOR",
   veil: "VEIL",
   fabric: "FabriC++",
   aether: "ÆTHER",

@@ -91,7 +91,7 @@ export function seedDatasets(): Dataset[] {
       id: "ds_architect",
       ...ALEX,
       product: "architect",
-      title: "Architect workflow aggregates",
+      title: "Conductor workflow aggregates",
       description: "Anonymized intent-to-completion rates and step counts.",
       schema: "intentType,completionRate,avgSteps",
       columns: ["intentType", "completionRate", "avgSteps"],
